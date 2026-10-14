@@ -296,8 +296,20 @@ export class VaporField {
     const n = Math.max(0, Math.round(p.count * allowance));
     for (let i = 0; i < n; i += 1) {
       if (this.particles.length >= this.baseCap) {
-        // FIFO 逐出最老的：不让整片突然消失
-        const old = this.particles.shift();
+        // 逐出最老的，但用 **swap-remove（O(1)）** 而非 shift()（O(n)）。
+        //
+        // 卡死修复：shift() 会把整个数组左移，代价随粒子数线性增长。
+        // 本次把 G0 接到核心命中路径（每次电子湮灭都发射），而该路径
+        // 有 7 处调用点、部分在「遍历所有敌人」的循环内 —— 于是每帧可能
+        // 触发上百次 shift，在 1400 上限下退化成 O(n²)，直接把帧时间
+        // 推到卡死。
+        //
+        // 粒子之间没有顺序语义（渲染按密度场累加，不依赖数组次序），
+        // 所以拿末尾元素填坑再 pop 完全等价。
+        const last = this.particles.length - 1;
+        const old = this.particles[0];
+        this.particles[0] = this.particles[last];
+        this.particles.pop();
         if (old) this.free.push(old);
       }
       let q = this.free.pop();
@@ -335,7 +347,11 @@ export class VaporField {
       const q = this.particles[i];
       q.life -= dt;
       if (q.life <= 0) {
-        this.particles.splice(i, 1);
+        // 同上：swap-remove 而非 splice(i,1)（O(n)）。
+        // 倒序遍历下，末尾元素已被处理过，换到 i 不会漏处理。
+        const last = this.particles.length - 1;
+        this.particles[i] = this.particles[last];
+        this.particles.pop();
         this.free.push(q);
         continue;
       }

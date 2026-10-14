@@ -113,6 +113,43 @@ export function bloomCost(tier: QualityTier): number {
 }
 
 /**
+ * 把两档尺度合并成**单个** Bloom 参数对象。
+ *
+ * ## 为什么不叠两条 pipeline（卡死修复）
+ *
+ * `Phaser.Actions.AddEffectBloom(camera, cfg)` 每调用一次就给相机挂一条
+ * **全屏 parallel filter链**（threshold → blur → blend）。原先按「近/远两档」
+ * 各调一次，等于在主相机上叠了**两条**全屏链，且远档 blurRadius 达 20px、
+ * blurSteps 4 —— 填充率直接翻倍再乘上一个大半径。
+ *
+ * 这在移动端 GPU 上表现为：进入战斗（粒子量激增、Bloom 生效）时直接卡死。
+ * 全屏 pass 是纯填充率开销，与场景复杂度无关，叠加两条在中低端机上是必卡的量级。
+ *
+ * 所以改为**一条 pipeline 内混合两档**：宽半径承载「远层泛光」，
+ * 阈值取近层值（灯芯必须能过阈），混合量按远近折中。
+ * 观感上仍是「有层次的发光」，但成本回到单条链。
+ *
+ * @returns 传给 AddEffectBloom 的单个参数对象；未启用时返回 null
+ */
+export function resolveBloomConfig(
+  tier: QualityTier,
+  bloomEnabled: boolean
+): BloomScale | null {
+  const spec = BLOOM_TIERS[tier] ?? BLOOM_TIERS.medium;
+  if (!bloomEnabled || !spec.enabled) return null;
+  if (spec.scales < 2) return { ...spec.near };
+  // 单链混合：半径取远层（决定铺开的范围），阈值取近层（决定多亮才发光），
+  // 步数取两者较大值，混合量按远近加权折中。
+  return {
+    threshold: spec.near.threshold,
+    blurRadius: spec.far.blurRadius,
+    blurSteps: Math.max(spec.near.blurSteps, spec.far.blurSteps),
+    blurQuality: Math.max(spec.near.blurQuality, spec.far.blurQuality),
+    blendAmount: (spec.near.blendAmount + spec.far.blendAmount) / 2
+  };
+}
+
+/**
  * 档位是否应当被启用。
  *
  * 除了档位与用户开关，还要求 WebGL 与 `glowLayers >= 3` —— 与既有

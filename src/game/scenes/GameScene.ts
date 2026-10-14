@@ -17,7 +17,7 @@ import {
 import { HP_PER_VALENCE } from '../combat/derivedStats';
 import { contactShadow } from '../visual/AoBaker';
 import {
-  resolveBloomScales,
+  resolveBloomConfig,
   shouldApplyCameraBloom,
   type QualityTier
 } from '../visual/BloomComposer';
@@ -1011,10 +1011,12 @@ export class GameScene extends Phaser.Scene {
     // 避免为 Bloom 再单独存一份「质量档」而出现两处定义漂移。
     const tier: QualityTier = profile.glowLayers >= 4 ? 'high' : profile.glowLayers >= 3 ? 'medium' : 'low';
     if (shouldApplyCameraBloom(tier, profile, getSettings().bloomEnabled, isWebGL)) {
-      const scales = resolveBloomScales(tier, getSettings().bloomEnabled);
-      for (const scale of scales) {
-        Phaser.Actions.AddEffectBloom(this.cameras.main, scale);
-      }
+      // 卡死修复：只挂**一条**全屏 Bloom 链。
+      // 每调一次 AddEffectBloom 就给相机加一条 threshold+blur+blend 全屏链；
+      // 按远近两档各调一次会叠成两条（且远档半径 20px/4 步），填充率翻倍，
+      // 在移动端表现为进入战斗即卡死。层次改由单链内的参数混合承担。
+      const bloomCfg = resolveBloomConfig(tier, getSettings().bloomEnabled);
+      if (bloomCfg) Phaser.Actions.AddEffectBloom(this.cameras.main, bloomCfg);
     }
     this.createParallaxFog();
   }
