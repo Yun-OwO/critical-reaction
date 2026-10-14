@@ -41,6 +41,26 @@ export class RunRng {
     return this.next();
   }
 
+  /**
+   * **已绑定**的 `[0,1)` 取值函数，可安全地作为回调传给纯函数层
+   * （如 `buildComposition(cfg, n, rng, ...)`）。
+   *
+   * ## 为什么不直接传 `this.rng.float`
+   *
+   * `float()` 内部读 `this.next`。把方法**裸引用**传出去会丢失 `this`：
+   *
+   *   const fn = rng.float;   // this === undefined
+   *   fn();                    // TypeError: Cannot read properties of
+   *                           //                undefined (reading 'next')
+   *
+   * 这个错误只在回调**被调用时**才爆，而回调通常在别处触发
+   * （本项目是敌人波次生成 = 进入战斗时），所以极难定位——
+   * 表现为「一进战斗就崩/卡住」，与出错行相隔很远。
+   *
+   * 代价只是一次闭包分配，相对每帧的取数开销可忽略。
+   */
+  readonly floatFn: () => number = (): number => this.next();
+
   /** [min,max] 闭区间整数，等价于 Phaser.Math.Between(min,max)。 */
   between(min: number, max: number): number {
     if (max <= min) return min;
