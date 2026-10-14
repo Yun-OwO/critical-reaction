@@ -8,6 +8,11 @@ import { COMBAT_POOL, EXTRACTION_DEFS, ROOM_THEMES, buildComposition, generateRo
 import type { EnemyKind, ExtractionDef, InstrumentOffer, RoomDef, RoomEnemyDef, RoomReward, RoomType } from '../data/rooms';
 import { availableEvents, optionAvailable, rollEvent, type EventContext, type EventDef, type EventOption, type EventOutcome } from '../data/events';
 import { contactShadow } from '../visual/AoBaker';
+import {
+  resolveBloomScales,
+  shouldApplyCameraBloom,
+  type QualityTier
+} from '../visual/BloomComposer';
 import { canSpend, couponsForChest, couponsForRoom, nextSpectrumGoal, rollShop, settleCoupons, spendCoupons, unlockedSpectrum, type ShopSlot } from '../data/shop';
 import { computeEvolutionStats, describeEvolution, NEUTRAL_EVOLUTION_STATS, type EvolutionStats } from '../data/evolution';
 
@@ -992,14 +997,16 @@ export class GameScene extends Phaser.Scene {
     this.scene.launch('UIScene');
     this.cameras.main.fadeIn(1200, 10, 14, 26);
     const profile = getVisualProfile();
-    if (profile.bloomEnabled && getSettings().bloomEnabled) {
-      Phaser.Actions.AddEffectBloom(this.cameras.main, {
-        threshold: 0.3,
-        blurRadius: 6,
-        blurSteps: 3,
-        blurQuality: 1,
-        blendAmount: 0.35
-      });
+    // Bloom 参数按「光影质量」档解析（T05），不再是三个档共用同一份写死值。
+    const isWebGL = (this.sys.game.renderer as { type?: number } | undefined)?.type === Phaser.WEBGL;
+    // 档位由 glowLayers 推断：它与 bloomEnabled 同源于 quality.ts 的三档，
+    // 避免为 Bloom 再单独存一份「质量档」而出现两处定义漂移。
+    const tier: QualityTier = profile.glowLayers >= 4 ? 'high' : profile.glowLayers >= 3 ? 'medium' : 'low';
+    if (shouldApplyCameraBloom(tier, profile, getSettings().bloomEnabled, isWebGL)) {
+      const scales = resolveBloomScales(tier, getSettings().bloomEnabled);
+      for (const scale of scales) {
+        Phaser.Actions.AddEffectBloom(this.cameras.main, scale);
+      }
     }
     this.createParallaxFog();
   }
