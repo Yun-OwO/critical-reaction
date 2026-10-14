@@ -18,7 +18,9 @@
 
 import { describe, expect, it } from 'vitest';
 import {
+  HP_PER_VALENCE,
   computeEhpMax,
+  hpDeltaForValence,
   forfeitInvestment,
   planInvestment,
   projectedInvestment,
@@ -27,6 +29,8 @@ import {
 } from '../src/game/combat/derivedStats';
 import { SPECTRUM_ENTRIES, unlockedSpectrum } from '../src/game/data/shop';
 import { NEUTRAL_EVOLUTION_STATS, computeEvolutionStats } from '../src/game/data/evolution';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 
 describe('T14 最大电子 HP：装备加值只算一次', () => {
   it('无加值时倍率生效', () => {
@@ -202,5 +206,83 @@ describe('T14 解锁计数', () => {
     expect(after).toBe(spent);
     expect(unlockedDelta(0, after, unlockedSpectrum))
       .toBe(unlockedSpectrum(spent).length);
+  });
+});
+describe('T14 聚合加固（c-sp-fortify）只补增量，不抹掉其他加成', () => {
+  // 回归点：原实现是 `ehpMax = valence * 80`，整值覆盖会把
+  // 装备 maxEhp、染色 hpMult、sp-vitality、事件加成全部清零。
+  // 玩家表现是「拿了祝福之后血量上限反而变低」，面板还照常显示加成。
+  const addDelta = (ehpMax: number, prev: number, next: number) => {
+    const d = hpDeltaForValence(prev, next);
+    return d === 0 ? ehpMax : Math.max(1, ehpMax + d);
+  };
+
+  it('加价电子时保留既有加成（不会被重算覆盖）', () => {
+    // 玩家已有 300 上限（其中含装备/进化加成），valence 1→2
+    expect(addDelta(300, 1, 2)).toBe(380);
+    // 旧写法会给 160 —— 既抹掉加成、又与原有基准不一致
+    expect(addDelta(300, 1, 2)).not.toBe(160);
+  });
+
+  it('既有加成越大，保留得越多（增量法天然不覆盖）', () => {
+    const small = addDelta(120, 1, 2);
+    const large = addDelta(1000, 1, 2);
+    expect(large - 1000).toBe(small - 120);
+  });
+
+  it('valence 被下限 1 钳住时不白给血', () => {
+    // valence 已为 1，再减也还是 1 → 无变化
+    expect(addDelta(300, 1, 1)).toBe(300);
+    expect(hpDeltaForValence(1, 1)).toBe(0);
+  });
+
+  it('实际变化量决定增量，不看 sign', () => {
+    expect(hpDeltaForValence(3, 5)).toBe(HP_PER_VALENCE * 2);
+    expect(hpDeltaForValence(5, 3)).toBe(-HP_PER_VALENCE * 2);
+  });
+
+  it('减价电子时上限同步下降且不低于 1', () => {
+    expect(addDelta(300, 3, 1)).toBe(300 - HP_PER_VALENCE * 2);
+    expect(addDelta(10, 3, 1)).toBeGreaterThanOrEqual(1);
+  });
+
+  it('GameScene 里不再有整值覆盖的写法', () => {
+    const src = readFileSync(resolve(__dirname, '..', 'src/game/scenes/GameScene.ts'), 'utf8');
+    expect(src, 'c-sp-fortify 不得再整值覆盖 ehpMax').not.toMatch(/ehpMax\s*=\s*gameState\.valence\s*\*\s*80/);
+  });
+});
+
+describe('T14 价电子加成不再抹掉其它血量来源', () => {
+  it('只补价电子带来的增量，保留既有加成（回归：曾整值覆盖 ehpMax）', () => {
+    // 玩家已有：装备 +20、进化 ×1.2 → ehpMax = (100 + 20) * 1.2 = 144
+    const withGear = computeEhpMax(100, 20, 1.2);
+    expect(withGear).toBe(144);
+
+    // 再拿「聚合加固」+1 价电子（= +80 HP），应叠加而不是重算
+    const afterFortify = withGear + hpDeltaForValence(3, 4);
+    expect(afterFortify).toBe(224);
+
+    // 旧实现 `ehpMax = valence * 80` 得到 320：数值更大，但语义全错——
+    // 装备加值与进化倍率被整体换掉了。
+    expect(computeEhpMax(4 * 80, 0, 1)).not.toBe(afterFortify);
+  });
+
+  it('价电子增量恒为 HP_PER_VALENCE 的整数倍', () => {
+    for (const [a, b] of [[1, 2], [3, 4], [2, 5], [7, 7]] as Array<[number, number]>) {
+      expect(hpDeltaForValence(a, b)).toBe((b - a) * HP_PER_VALENCE);
+    }
+  });
+
+  it('价电子不变则增量为 0（不白给血）', () => {
+    expect(hpDeltaForValence(3, 3)).toBe(0);
+  });
+
+  it('降价电子产生负增量（撤销祝福能正确回退）', () => {
+    expect(hpDeltaForValence(4, 3)).toBe(-HP_PER_VALENCE);
+  });
+
+  it('被下限 1 钳制时不应白给血（用实际生效值而非 sign*v）', () => {
+    // valence 已为 1，撤销 -1 会被钳回 1 → 实际变化 0 → 不加不减
+    expect(hpDeltaForValence(1, 1)).toBe(0);
   });
 });

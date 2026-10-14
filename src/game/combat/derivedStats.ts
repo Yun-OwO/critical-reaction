@@ -128,3 +128,20 @@ export function unlockedDelta(
 ): number {
   return Math.max(0, listUnlocked(totalAfter).length - listUnlocked(totalBefore).length);
 }
+
+/** 每点价电子对应的基础电子 HP。 */
+export const HP_PER_VALENCE = 80;
+
+/**
+ * 价电子变化带来的 HP 增量。
+ *
+ * 用「增量」而非「重算总值」是刻意的：ehpMax 上挂着多个来源
+ * （装备加值、染色进化倍率、觉醒祝福、事件加成），任何一处写
+ * `ehpMax = 某公式` 都会把其余来源抹掉。
+ *
+ * @param prev 上限钳制前的价电子数
+ * @param next 实际生效的价电子数（可能因下限 1 而小于预期）
+ */
+export function hpDeltaForValence(prev: number, next: number): number {
+  return (next - prev) * HP_PER_VALENCE;
+}

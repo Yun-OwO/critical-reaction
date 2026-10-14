@@ -14,6 +14,7 @@ import {
   settleInvestment,
   unlockedDelta
 } from '../combat/derivedStats';
+import { HP_PER_VALENCE } from '../combat/derivedStats';
 import { contactShadow } from '../visual/AoBaker';
 import {
   resolveBloomScales,
@@ -3061,12 +3062,27 @@ export class GameScene extends Phaser.Scene {
       case 'c-sp-wall':
         this.boonWallDuration += sign * v;
         break;
-      case 'c-sp-fortify':
+      // 用花括号包住 case 体：里面的 const 属于本 case 的块级作用域，
+      // 否则 switch 整个 body 共享一个词法作用域，同名 const 在别的 case
+      // 里再声明一次就会编译报错。
+      case 'c-sp-fortify': {
         gameState.maxValence += sign * v;
+        // 真实缺陷（T14 复盘第三处）：原先是 `ehpMax = valence * 80`，
+        // 整值覆盖会把**别的来源**全部抹掉——装备 maxEhp、染色进化 hpMult、
+        // sp-vitality 与事件的 ehpMax 加成都被清零。也就是说玩家拿了
+        // 「聚合加固」，之前攒的血量加成集体消失，看起来像游戏在坑人。
+        //
+        // 改为只补「价电子变化」带来的增量。valence 有下限 1 的钳制，
+        // 所以用实际变化量而不是 sign*v ——被钳住时不应白给血。
+        const prevValence = gameState.valence;
         gameState.valence = Math.max(1, gameState.valence + sign * v);
-        gameState.ehpMax = gameState.valence * 80;
-        gameState.ehp = gameState.ehpMax;
+        const hpDelta = (gameState.valence - prevValence) * HP_PER_VALENCE;
+        if (hpDelta !== 0) {
+          gameState.ehpMax = Math.max(1, gameState.ehpMax + hpDelta);
+          gameState.ehp = Phaser.Math.Clamp(gameState.ehp + hpDelta, 1, gameState.ehpMax);
+        }
         break;
+      }
       case 'c-dash-barrier':
         this.boonDashShield += sign * v;
         break;
