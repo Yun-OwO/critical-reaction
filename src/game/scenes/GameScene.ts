@@ -1671,6 +1671,16 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
+  /**
+   * 当前逸散光雾微粒数（供开发浮层排查「进入战斗后卡死」用）。
+   *
+   * 单独暴露是因为这类卡死最常见的成因是**随帧累积**而非启动开销，
+   * 累积量必须能直接读到——靠猜是查不出来的。
+   */
+  public vaporParticleCount(): number {
+    return this.vapor.particles.length;
+  }
+
   /** 播放一次玩家挤压（攻击/受击）或拉伸（冲刺），给动作加上重量感。 */
   private playPlayerSquash(strength: number, duration: number, stretch = false): void {
     // 已在播放时不打断更强烈的形变
