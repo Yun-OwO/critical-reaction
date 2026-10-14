@@ -217,6 +217,16 @@ export interface RayHitResult {
 
 export interface SolveOptions {
   steps: number;
+  /**
+   * 射线前进方向对应的深度符号。
+   *
+   * 必须显式给出，不能假设「深度总是变大」：
+   * 本项目的等距投影里 **世界 +Y（向上）映射为 +vd（远离相机）**，
+   * 于是地面法线反射出的射线 `R.vd < 0`，是**朝相机**行进的。
+   * 若沿用「命中=深度变大」的旧判据，反射永远命中不到任何东西
+   * （表现为 SSR 全黑，而代码看上去完全正常）。
+   */
+  depthSign?: number;
   /** 每步在屏幕平面上的位移（格单位） */
   stepCells: number;
   /** 掠射自交偏置（视图单位） */
@@ -252,8 +262,10 @@ export function solveReflection(
     if (!buf.inBounds(ci, cj)) return { hit: false, cell: -1, depth: 0, confidence: 0, steps: s };
     const there = buf.sample(ci, cj);
     if (!there.valid) continue;
-    // 命中条件：沿前进方向深度显著增大（更靠近相机 → 说明前面有东西挡着）
-    if (there.depth - here.depth > opts.bias + opts.thickness) {
+    // 命中条件：沿射线**行进方向**深度显著变化。
+    // 符号由 depthSign 决定：+1 = 远离相机，-1 = 靠近相机。
+    const sign = opts.depthSign === undefined ? 1 : (opts.depthSign >= 0 ? 1 : -1);
+    if ((there.depth - here.depth) * sign > opts.bias + opts.thickness) {
       const travel = Math.hypot(ci - startI, cj - startJ);
       if (travel < opts.minTravel) continue;
       // 边缘置信度：靠近缓冲边缘反射源可能被裁出

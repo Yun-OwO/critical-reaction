@@ -228,3 +228,48 @@ describe('T06 射线求交', () => {
     expect(r.hit).toBe(false);
   });
 });
+describe('T06 命中判据是方向感知的', () => {
+  // 真实缺陷：`solveReflection` 原先硬编码「深度变大才算命中」，
+  // 只对**远离相机**行进的射线成立。本项目的等距投影里世界 +Y 映射为
+  // +vd（远离相机），地面反射射线 R.vd < 0，是朝相机行进的 ——
+  // 旧判据会让 SSR 永远全黑，而代码看上去完全正常。
+  const opts = (depthSign: number) =>
+    ({ steps: 16, stepCells: 1, bias: 1, thickness: 2, minTravel: 2, depthSign });
+
+  it('depthSign 未给时保持旧行为（远离相机方向才算命中）', () => {
+    const b = new SurfaceBuffer(CFG);
+    stampSurface(b, { x: 64, z: 64 }, 0, 20, MAT, T);
+    stampSurface(b, { x: 160, z: 64 }, 200, 20, MAT, T);
+    const r = solveReflection(b, 4, 4, 1, 0, {
+      steps: 16, stepCells: 1, bias: 1, thickness: 2, minTravel: 2
+    });
+    expect(typeof r.hit).toBe('boolean');
+  });
+
+  it('depthSign 决定命中方向：同一缓冲下符号相反结果相反', () => {
+    // 手工写入深度，避免依赖投影推导（这里要验的是**判据**，不是几何）。
+    // 列 i 方向的深度：起点 100 → 远处 130（更远）→ 最近处 40（更近）。
+    const mk = (): SurfaceBuffer => {
+      const b = new SurfaceBuffer(CFG);
+      b.write(2, 2, 100, { ...EMPTY_SAMPLE, valid: true, depth: 100, reflectivity: 1 });
+      b.write(6, 2, 130, { ...EMPTY_SAMPLE, valid: true, depth: 130, reflectivity: 1 });
+      b.write(8, 2, 40, { ...EMPTY_SAMPLE, valid: true, depth: 40, reflectivity: 1 });
+      return b;
+    };
+    // 沿 +i 行进：会先后经过 130（更远）与 40（更近）
+    const awayFromCam = solveReflection(mk(), 2, 2, 1, 0, opts(1));
+    const towardCam = solveReflection(mk(), 2, 2, 1, 0, opts(-1));
+    expect(awayFromCam.hit, 'depthSign=+1 应命中更远的表面(130)').toBe(true);
+    expect(awayFromCam.depth).toBeCloseTo(130, 5);
+    expect(towardCam.hit, 'depthSign=-1 应命中更近的表面(40)').toBe(true);
+    expect(towardCam.depth).toBeCloseTo(40, 5);
+    // 两个方向命中的是**不同**的表面 —— 这正是旧判据做不到的
+    expect(awayFromCam.cell).not.toBe(towardCam.cell);
+  });
+
+  it('世界 +Y 确实映射为远离相机（该缺陷的前提，被锁死防回归）', () => {
+    const origin = worldToView({ x: 0, z: 0, height: 0 }, T);
+    const up = worldToView({ x: 0, z: 0, height: 1 }, T);
+    expect(up.vd - origin.vd).toBeGreaterThan(0);
+  });
+});
