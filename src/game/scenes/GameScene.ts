@@ -7,6 +7,7 @@ import { getGear, pickGearDrop, GEAR_RARITY_META } from '../data/gear';
 import { COMBAT_POOL, EXTRACTION_DEFS, ROOM_THEMES, buildComposition, generateRoomDoors, generateStartRoom, makeCombatWaves, getLayerName, getLayerProgress, getLayerHpScale, getLayerSpeedScale, createFinalBossRoom, pickExtraction, settleExtractionSamples } from '../data/rooms';
 import type { EnemyKind, ExtractionDef, InstrumentOffer, RoomDef, RoomEnemyDef, RoomReward, RoomType } from '../data/rooms';
 import { availableEvents, optionAvailable, rollEvent, type EventContext, type EventDef, type EventOption, type EventOutcome } from '../data/events';
+import { contactShadow } from '../visual/AoBaker';
 import { canSpend, couponsForChest, couponsForRoom, nextSpectrumGoal, rollShop, settleCoupons, spendCoupons, unlockedSpectrum, type ShopSlot } from '../data/shop';
 import { computeEvolutionStats, describeEvolution, NEUTRAL_EVOLUTION_STATS, type EvolutionStats } from '../data/evolution';
 
@@ -860,16 +861,31 @@ export class GameScene extends Phaser.Scene {
     // 发光交给独立光晕层（playerGlow/playerGlowOuter/playerInnerGlow + Bloom），
     // 那些层保持 ADD：发光是辅助，不是主体本身。
     this.player.setBlendMode(Phaser.BlendModes.NORMAL);
+    // 接地阴影走 MULTIPLY（T07 / AoBaker.contactShadow）。
+    //
+    // 真实缺陷：原先这三层用 ADD + 深色（0x003355 等）。ADD 只会**加亮**像素，
+    // 所以它们从来不是阴影，而是三圈极淡的青色辉光贴在脚下——既不压暗地面，
+    // 又在主体下方制造了不需要的加法色雾，正是「主体亮背景暗」被破坏的来源之一。
+    // MULTIPLY 下颜色趋近黑，alpha 才等于遮蔽比例。
     const shadowAlpha = getVisualProfile().shadowAlpha;
-    this.playerShadowOuter = this.add.ellipse(this.player.x, this.player.y + 40, 180, 54, 0x003355, shadowAlpha * 0.25)
-      .setBlendMode(Phaser.BlendModes.ADD)
-      .setDepth(-1);
-    this.playerShadowMid = this.add.ellipse(this.player.x, this.player.y + 38, 130, 40, 0x002244, shadowAlpha * 0.45)
-      .setBlendMode(Phaser.BlendModes.ADD)
-      .setDepth(-1);
-    this.playerShadowInner = this.add.ellipse(this.player.x, this.player.y + 36, 96, 30, 0x001133, shadowAlpha * 0.7)
-      .setBlendMode(Phaser.BlendModes.ADD)
-      .setDepth(-1);
+    const cs = contactShadow(0, 92, {
+      radius: 16,
+      strength: 0.28,
+      contactAlpha: shadowAlpha
+    });
+    const shade = 0x0a0f1a;
+    this.playerShadowOuter = this.add.ellipse(
+      this.player.x, this.player.y + cs.outer.offsetY,
+      cs.outer.displayWidth, cs.outer.displayHeight, shade, cs.outer.alpha
+    ).setBlendMode(Phaser.BlendModes.MULTIPLY).setDepth(-1);
+    this.playerShadowMid = this.add.ellipse(
+      this.player.x, this.player.y + cs.inner.offsetY,
+      cs.inner.displayWidth * 1.18, cs.inner.displayHeight * 1.25, shade, cs.inner.alpha * 0.55
+    ).setBlendMode(Phaser.BlendModes.MULTIPLY).setDepth(-1);
+    this.playerShadowInner = this.add.ellipse(
+      this.player.x, this.player.y + cs.inner.offsetY,
+      cs.inner.displayWidth, cs.inner.displayHeight, shade, cs.inner.alpha
+    ).setBlendMode(Phaser.BlendModes.MULTIPLY).setDepth(-1);
     // 真实 Glow 滤镜（WebGL + 中高质量档）：在既有硬边 ADD 光晕之上再叠一层柔和外发光
     this.playerFilterGlow = this.attachGlow(this.player);
     this.playerGlowOuter = this.add.circle(this.player.x, this.player.y, 80, this.orbitColor, 0.06)
@@ -1366,9 +1382,13 @@ export class GameScene extends Phaser.Scene {
     this.ambientLight.setFillStyle((Math.round(red) << 16) | (Math.round(green) << 8) | Math.round(blue), ambientAlpha);
     const shadowOn = profile.shadowsEnabled && getSettings().shadowEnabled;
     const sa = shadowOn ? profile.shadowAlpha : 0;
-    this.playerShadowOuter.setPosition(this.player.x, this.player.y + 40).setAlpha(sa * 0.25).setDepth(depthFromXZ(this.player.y, 80));
-    this.playerShadowMid.setPosition(this.player.x, this.player.y + 38).setAlpha(sa * 0.45).setDepth(depthFromXZ(this.player.y, 80));
-    this.playerShadowInner.setPosition(this.player.x, this.player.y + 36).setAlpha(sa * 0.7).setDepth(depthFromXZ(this.player.y, 80));
+    // 阴影偏移与 alpha 沿用 AoBaker 的接地模型，保证创建时与逐帧更新一致
+    // （此前两处各写一套常量，是这类「看起来没对齐」的典型来源）。
+    const csNow = contactShadow(0, 92, { radius: 16, strength: 0.28, contactAlpha: sa });
+    const sd = depthFromXZ(this.player.y, 80);
+    this.playerShadowOuter.setPosition(this.player.x, this.player.y + csNow.outer.offsetY).setAlpha(csNow.outer.alpha).setDepth(sd);
+    this.playerShadowMid.setPosition(this.player.x, this.player.y + csNow.inner.offsetY).setAlpha(csNow.inner.alpha * 0.55).setDepth(sd);
+    this.playerShadowInner.setPosition(this.player.x, this.player.y + csNow.inner.offsetY).setAlpha(csNow.inner.alpha).setDepth(sd);
     this.playerGlow.setPosition(this.player.x, this.player.y).setFillStyle(this.orbitColor, 0.12).setDepth(depthFromXZ(this.player.y, 98));
     this.playerInnerGlow.setPosition(this.player.x, this.player.y).setFillStyle(this.orbitColor, 0.18).setDepth(depthFromXZ(this.player.y, 98));
     this.playerGlowOuter.setPosition(this.player.x, this.player.y).setFillStyle(this.orbitColor, 0.06).setDepth(depthFromXZ(this.player.y, 97));
