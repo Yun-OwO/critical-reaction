@@ -6803,7 +6803,10 @@ export class GameScene extends Phaser.Scene {
     this.bombs = this.bombs.filter((bomb) => {
       bomb.ttl -= delta;
       const p = 1 - Math.max(0, bomb.ttl / bomb.total);
-      // 抛物线轨迹：x/y 线性插值，高度随 p 波动
+      // 直线插值轨迹：屏幕上就是一条线，没有高度项。
+      // （原注释写「抛物线…高度随 p 波动」但代码里并无该项，
+      //   注释与实现自相矛盾；此处如实描述实现，不擅自改成真抛物线——
+      //   那属于玩法/观感改动，需另行确认。）
       const x = bomb.fromX + (bomb.toX - bomb.fromX) * p;
       const y = bomb.fromY + (bomb.toY - bomb.fromY) * p;
       bomb.view.setPosition(x, y);
@@ -7161,7 +7164,13 @@ export class GameScene extends Phaser.Scene {
         this.showFloatingText(boss.view.x, boss.view.y - 120, '高温熔毁！', '#FF3B30');
       } else if (boss.config.id === 'electrolysis') {
         boss.stunTimer = 3;
-        this.showFloatingText(boss.view.x, boss.view.y - 120, '全屏麻痹！', '#67E8F9');
+        // 真实缺陷：提示写「全屏麻痹！」，但 boss.stunTimer 的唯一消费者
+        // （updateBoss 里的移动分支）只会让 **Boss 自己**停下 3 秒，
+        // 玩家完全不受影响。也就是说这条提示宣告了一个根本不存在的威胁，
+        // 而实际给玩家的却是 3 秒免费输出窗口——提示与效果方向相反。
+        // 先把话说准：如实描述为 Boss 过载锁定。若确实想要「麻痹玩家」，
+        // 那是玩法改动（涉及输入锁定，须评估是否恶心），不夹带在此修复里。
+        this.showFloatingText(boss.view.x, boss.view.y - 120, '电解过载！锁定 3 秒', '#67E8F9');
         this.cameras.main.flash(500, 100, 200, 255);
       } else if (boss.config.id === 'chain') {
         this.showFloatingText(boss.view.x, boss.view.y - 120, '全屏聚合！', '#FDE047');
