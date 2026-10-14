@@ -245,10 +245,21 @@ export const EMIT_PRESETS = {
     count: 24, spread: 0.45, speedMin: 40, speedMax: 120,
     lifeMin: 0.25, lifeMax: 0.55, sizeMin: 1.5, sizeMax: 3.5
   },
-  /** G2/G3 华丽余韵 */
+  /** G1 主角级：冲刺拖尾 / 反应炮喷口 / 模式切换。
+   *  比 g0 明显更浓更慢，但还够不上「华丽」——它是常态战斗的手感来源。 */
+  g1: {
+    count: 72, spread: 0.7, speedMin: 60, speedMax: 170,
+    lifeMin: 0.4, lifeMax: 0.85, sizeMin: 1.8, sizeMax: 4.2
+  },
+  /** G2 Boss 招式级：大范围、快、密。 */
   g2: {
     count: 180, spread: 0.9, speedMin: 80, speedMax: 220,
     lifeMin: 0.6, lifeMax: 1.1, sizeMin: 2, sizeMax: 5
+  },
+  /** G3 阶段转换 / 终结级：最慢最浓，留出长时间可见的光雾尾巴。 */
+  g3: {
+    count: 320, spread: 1.4, speedMin: 40, speedMax: 260,
+    lifeMin: 0.9, lifeMax: 1.9, sizeMin: 2.6, sizeMax: 6.5
   }
 } as const;
 

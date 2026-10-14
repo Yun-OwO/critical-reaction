@@ -1438,10 +1438,18 @@ export class GameScene extends Phaser.Scene {
     tint: number,
     countScale = 1
   ): void {
-    const p = tier === 'G0' || tier === 'G1' ? EMIT_PRESETS.g0 : EMIT_PRESETS.g2;
+    // 四档各有自己的预设。此前 G1 与 G0 共用、G3 与 G2 共用，
+    // 于是「主角级」与「Boss 阶段级」在观感上完全不存在差别。
+    const p =
+      tier === 'G0' ? EMIT_PRESETS.g0
+        : tier === 'G1' ? EMIT_PRESETS.g1
+          : tier === 'G2' ? EMIT_PRESETS.g2
+            : EMIT_PRESETS.g3;
     this.vapor.setBudget(getVisualProfile().maxParticles);
     // 重要反馈不因预算被削减；装饰余韵在收紧时先让位（规格 §F3）
-    const decorative = tier === 'G0' || tier === 'G1';
+    // 只有 G0 视为装饰：G1 起都是玩家/Boss 会主动注意到的反馈，
+    // 不该在负载收紧时被悄悄砍掉（规格 §F3）。
+    const decorative = tier === 'G0';
     const allowance = decorative || this.loadMonitor.loadLevel < 2 ? 1 : 0.4;
     this.vapor.emit(
       {
@@ -5970,6 +5978,8 @@ export class GameScene extends Phaser.Scene {
     const index = this.pickOrbitArcIndexToward(target, hitX, hitY);
     if (index < 0) {
       this.registerHit(target, hitX - target.view.x, hitY - target.view.y);
+      // 打空也给极淡的一缕：完全无反馈会让"我明明打到了"变成怀疑
+      this.emitVapor('G0', hitX, hitY, this.rng.float() * Math.PI * 2, 0x475569, 0.35);
       return;
     }
     const px = hitX;
@@ -5985,6 +5995,13 @@ export class GameScene extends Phaser.Scene {
     // 一次有效击中形成一对：仅抵消一颗
     annihilatePair(orbit);
     this.gainReactionLayers(1);
+    // G0 普通命中：全场最高频的反馈点，落在被湮灭的那颗电子轨道上。
+    //
+    // 真实缺口：G0 此前**零调用点**——除了旋风斩、反应炮、Boss Slam
+    // 这几处高光时刻，最核心、最高频的那一下攻击根本没有逸散光雾。
+    // 规格 §F 要的「大量微粒构成的流体云雾」在日常手感里根本不出现。
+    // 用最低档 g0：高频事件若用高档位会把粒子预算瞬间打满。
+    this.emitVapor('G0', ax, ay, Math.atan2(target.view.y - ay, target.view.x - ax), 0xE0AAFF, 1);
     // 电子对立即从轨道脱离：对应轨道槽位渐隐
     this.tweens.add({
       targets: arc,
@@ -6502,6 +6519,8 @@ export class GameScene extends Phaser.Scene {
   private playerDeath(): void {
     if (this.playerDying) return;
     this.playerDying = true;
+    // 死亡：唯一一次「代价」级别的演出，给足光雾让玩家看清发生了什么
+    this.emitVapor('G3', this.player.x, this.player.y, this.rng.float() * Math.PI * 2, 0xff3b5c, 1);
     this.upgradeSelectionActive = false;
     this.removeBoonKeyHandler();
     this.playSfx('hurt', 1);
@@ -7111,6 +7130,8 @@ export class GameScene extends Phaser.Scene {
     // ===== 阶段转换 =====
     if (boss.phase === 1 && phaseCfg.transitionElectronThreshold !== undefined && this.bossElectronCount(boss) <= phaseCfg.transitionElectronThreshold) {
       boss.phase = 2;
+      // 阶段转换：全屏级别的转折点，必须与普通招式区分开
+      this.emitVapor('G3', boss.view.x, boss.view.y, this.rng.float() * Math.PI * 2, boss.config.color, 1);
       boss.view.setTint(Phaser.Display.Color.Interpolate.ColorWithColor(
         Phaser.Display.Color.IntegerToColor(boss.config.color),
         Phaser.Display.Color.IntegerToColor(0xffffff), 100, 30
@@ -7133,6 +7154,7 @@ export class GameScene extends Phaser.Scene {
     // 阶段3转换（阶段2→3，电子数≤10）
     if (boss.phase === 2 && this.bossElectronCount(boss) <= 10) {
       boss.phase = 3;
+      this.emitVapor('G3', boss.view.x, boss.view.y, this.rng.float() * Math.PI * 2, 0xffffff, 1.2);
       boss.view.setTint(0xffffff);
       if (boss.config.id === 'oxidation') {
         boss.meltdownTimer = 60;
@@ -7547,6 +7569,8 @@ export class GameScene extends Phaser.Scene {
       onComplete: () => {
         inhale.destroy();
         this.spawnModeBurst(color);
+        // 模式切换是玩家主动发起的强反馈，值得一档华丽余韵
+        this.emitVapor('G3', this.player.x, this.player.y, -Math.PI / 2, color, 0.7);
       }
     });
     this.cameras.main.flash(150, Math.round(flash[0] * 0.4), Math.round(flash[1] * 0.4), Math.round(flash[2] * 0.4));
