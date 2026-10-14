@@ -45,11 +45,11 @@ export interface InstrumentOffer {
 
 /** 事件房仪器池：全部为纯数据，便于单测与平衡调整。 */
 export const INSTRUMENT_OFFERS: InstrumentOffer[] = [
-  { id: 'bunsen', name: '本生灯', icon: '🔥', desc: '加热：温度 +25，样本 +4', temperature: 25, samples: 4 },
-  { id: 'ice-bath', name: '冰浴', icon: '❄', desc: '降温：温度 -25，样本 +1', temperature: -25, samples: 1 },
-  { id: 'still', name: '蒸馏器', icon: '⚗', desc: '提纯：样本 +3', temperature: 0, samples: 3 },
-  { id: 'electrolytic', name: '电解池', icon: '⚡', desc: '还原充能：补满价电子并回满电子HP', temperature: 0, samples: 0, refill: true },
-  { id: 'reactor', name: '核反应堆', icon: '☢', desc: '高危：温度 +35，样本 +8', temperature: 35, samples: 8 }
+  { id: 'bunsen', name: '本生灯', icon: 'burner', desc: '加热：温度 +25，样本 +4', temperature: 25, samples: 4 },
+  { id: 'ice-bath', name: '冰浴', icon: 'icebath', desc: '降温：温度 -25，样本 +1', temperature: -25, samples: 1 },
+  { id: 'still', name: '蒸馏器', icon: 'still', desc: '提纯：样本 +3', temperature: 0, samples: 3 },
+  { id: 'electrolytic', name: '电解池', icon: 'electrolytic', desc: '还原充能：补满价电子并回满电子HP', temperature: 0, samples: 0, refill: true },
+  { id: 'reactor', name: '核反应堆', icon: 'reactor', desc: '高危：温度 +35，样本 +8', temperature: 35, samples: 8 }
 ];
 
 /** 随机取一台仪器（rng 可注入保证确定性）。 */
@@ -111,10 +111,10 @@ export const ROOM_THEMES: Record<RoomType, RoomTheme> = {
   shop: { boundary: 0xa78bfa, banner: '商店房', icon: '币' },
   extraction: { boundary: 0x06b6d4, banner: '撤离房', icon: '门' },
   boss: { boundary: 0xff4d6d, banner: 'Boss', icon: '骷' },
-  finalBoss: { boundary: 0xff2200, banner: '最终决战', icon: '★' },
+  finalBoss: { boundary: 0xff2200, banner: '最终决战', icon: 'awaken' },
   pool: { boundary: 0x34d399, banner: '水池', icon: '水' },
-  elite: { boundary: 0xffb020, banner: '精英房', icon: '☠' },
-  event: { boundary: 0xe879f9, banner: '事件房', icon: '?' },
+  elite: { boundary: 0xffb020, banner: '精英房', icon: 'vitality' },
+  event: { boundary: 0xe879f9, banner: '事件房', icon: 'terminal' },
   dye: { boundary: 0xc084fc, banner: '染料房', icon: '染' }
 };
 
@@ -413,21 +413,21 @@ export const EXTRACTION_DEFS: Record<ExtractionKind, ExtractionDef> = {
     desc: '任意温度可用 · 样本损坏 30%'
   },
   stabilize: {
-    id: 'stabilize', name: '稳定化反应', icon: '⚗',
+    id: 'stabilize', name: '稳定化反应', icon: 'still',
     maxTemperature: null, minTemperature: null,
     reagentCost: 1, bossKills: 0,
     rewardMult: 1.4, lossRate: 0, holdSeconds: 8, color: 0x34d399,
     desc: '消耗 1 自由电子 · 样本完好'
   },
   hot: {
-    id: 'hot', name: '高温撤离', icon: '🔥',
+    id: 'hot', name: '高温撤离', icon: 'burner',
     maxTemperature: null, minTemperature: 80,
     reagentCost: 0, bossKills: 0,
     rewardMult: 2, lossRate: 0.15, holdSeconds: 10, color: 0xff8a4c,
     desc: '温度 >80 · 双倍奖励'
   },
   hidden: {
-    id: 'hidden', name: '隐藏撤离', icon: '★',
+    id: 'hidden', name: '隐藏撤离', icon: 'awaken',
     maxTemperature: null, minTemperature: null,
     reagentCost: 0, bossKills: 1,
     rewardMult: 2.5, lossRate: 0, holdSeconds: 12, color: 0xffd700,

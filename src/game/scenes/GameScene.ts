@@ -655,7 +655,7 @@ export class GameScene extends Phaser.Scene {
     const gearHtml = (['armor', 'core', 'bag', 'boots'] as const).map((slot) => {
       const id = profileState.loadout[slot];
       const def = id ? getGear(id) : null;
-      const meta = { armor: '🛡', core: '⚛', bag: '🎒', boots: '🥾' }[slot];
+      const meta = { armor: 'armor', core: 'core', bag: 'bag', boots: 'boots' }[slot];
       return `<span class="status-boon${def ? '' : '" style="border-style:dashed;opacity:.4'}">${meta} ${def ? def.name : slot + ' 空'}</span>`;
     }).join('');
     const lootCount = gameState.carriedGear.length;

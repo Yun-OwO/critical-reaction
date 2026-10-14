@@ -50,13 +50,13 @@ export interface ElementPalette {
 
 export const ELEMENT_COLORS: Record<string, ElementPalette> = {
   H: { name: '氢', primary: 0xe8f4ff, secondary: 0xa8e6ff, glyph: '○' },
-  C: { name: '碳', primary: 0x3d3d4a, secondary: 0x1a1a24, glyph: '⬡' },
+  C: { name: '碳', primary: 0x3d3d4a, secondary: 0x1a1a24, glyph: 'schoolC' },
   O: { name: '氧', primary: 0xff3b30, secondary: 0xff6b35, glyph: '○' },
   Na: { name: '钠', primary: 0xffd60a, secondary: 0xffb800, glyph: '△' },
   Cl: { name: '氯', primary: 0x34c759, secondary: 0xa8e05f, glyph: '◇' },
   Fe: { name: '铁', primary: 0xc97b3a, secondary: 0x8b4513, glyph: '□' },
-  U: { name: '铀', primary: 0x39ff14, secondary: 0x9d4edd, glyph: '⬡' },
-  cat: { name: '催化剂', primary: 0x9d4edd, secondary: 0xe040fb, glyph: '⚡' }
+  U: { name: '铀', primary: 0x39ff14, secondary: 0x9d4edd, glyph: 'schoolC' },
+  cat: { name: '催化剂', primary: 0x9d4edd, secondary: 0xe040fb, glyph: 'schoolCat' }
 };
 
 /** 光谱色板（§15.5）：每种染料一个可区分色 + 发光色 + 形状冗余。 */

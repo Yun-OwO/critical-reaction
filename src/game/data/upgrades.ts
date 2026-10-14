@@ -53,12 +53,12 @@ export const SCHOOL_NAMES: Record<ElementSchool, string> = {
 };
 
 export const SCHOOL_SYMBOLS: Record<ElementSchool, string> = {
-  H: '⚛', O: '◎', C: '⬡', cat: '⚡'
+  H: 'schoolH', O: 'schoolO', C: 'schoolC', cat: 'schoolCat'
 };
 
 export const SLOT_ICONS: Record<BoonSlot, string> = {
-    vitality: '❤', awaken: '✦', capacity: '⚛', might: '⚔', swift: '💨',
-  attack: '🗡', special: '🔮', dash: '💨', passive: '🛡'
+    vitality: 'vitality', awaken: 'awaken', capacity: 'capacity', might: 'might', swift: 'swift',
+  attack: 'attack', special: 'special', dash: 'dash', passive: 'passive'
 };
 
 export const SLOT_NAMES: Record<BoonSlot, string> = {
@@ -79,54 +79,54 @@ export const BOON_POOL: BoonDef[] = [
   // ===== 氢·爆裂 (H) — 直接电子夺取 =====
   {
     id: 'h-atk-overload', name: '过载打击', desc: '氧化攻击额外夺取 {n} 颗电子',
-    icon: '💥', slot: 'attack', school: 'H', rarity: 'common',
+    icon: 'attack', slot: 'attack', school: 'H', rarity: 'common',
     rarityScale: {common: 1, rare: 1, epic: 1, mythic: 2}
   },
   {
     id: 'h-atk-chain', name: '链式反应', desc: '氧化命中后弹射夺取最近敌人 {n} 颗电子',
-    icon: '⚡', slot: 'attack', school: 'H', rarity: 'rare',
+    icon: 'attack', slot: 'attack', school: 'H', rarity: 'rare',
     rarityScale: {common: 0, rare: 1, epic: 1, mythic: 1}
   },
   {
     id: 'h-sp-fission', name: '裂变冲击', desc: '特殊攻击命中时，对周围敌人各夺取 {n} 颗电子',
-    icon: '☢', slot: 'special', school: 'H', rarity: 'common',
+    icon: 'special', slot: 'special', school: 'H', rarity: 'common',
     rarityScale: {common: 1, rare: 1, epic: 1, mythic: 2}
   },
   {
     id: 'h-sp-nuke', name: '核聚变', desc: '特殊攻击夺取电子数 ×{n}',
-    icon: '🔥', slot: 'special', school: 'H', rarity: 'rare',
+    icon: 'special', slot: 'special', school: 'H', rarity: 'rare',
     rarityScale: {common: 0, rare: 2, epic: 2, mythic: 3}
   },
   {
     id: 'h-dash-detonate', name: '引爆冲刺', desc: '冲刺结束爆炸，夺取范围内敌人各 {n} 颗电子',
-    icon: '💣', slot: 'dash', school: 'H', rarity: 'common',
+    icon: 'dash', slot: 'dash', school: 'H', rarity: 'common',
     rarityScale: {common: 1, rare: 1, epic: 1, mythic: 2}
   },
   {
     id: 'h-pass-glass', name: '玻璃大炮', desc: '氧化夺取 +{n} 颗电子，但受伤额外失去1个价电子',
-    icon: '💎', slot: 'passive', school: 'H', rarity: 'epic',
+    icon: 'passive', slot: 'passive', school: 'H', rarity: 'epic',
     rarityScale: {common: 0, rare: 0, epic: 1, mythic: 2}
   },
 
   // ===== 氧·氧化 (O) — 持续/范围电子效果 =====
   {
     id: 'o-atk-ignite', name: '点燃', desc: '攻击附加燃烧，{n} 秒内每秒夺取1颗电子',
-    icon: '🔥', slot: 'attack', school: 'O', rarity: 'common',
+    icon: 'attack', slot: 'attack', school: 'O', rarity: 'common',
     rarityScale: { common: 3, rare: 3, epic: 4, mythic: 5 }
   },
   {
     id: 'o-atk-acid', name: '酸蚀', desc: '攻击降低敌人50%移速2秒，{n}秒内每秒额外夺取1颗电子',
-    icon: '🧪', slot: 'attack', school: 'O', rarity: 'rare',
+    icon: 'attack', slot: 'attack', school: 'O', rarity: 'rare',
     rarityScale: {common: 0, rare: 1, epic: 1, mythic: 1}
   },
   {
     id: 'o-sp-corrode', name: '腐蚀扩散', desc: '特殊攻击留下酸池，范围内每秒夺取 {n} 颗电子',
-    icon: '💧', slot: 'special', school: 'O', rarity: 'common',
+    icon: 'special', slot: 'special', school: 'O', rarity: 'common',
     rarityScale: { common: 1, rare: 1, epic: 2, mythic: 2 }
   },
   {
     id: 'o-sp-plasma', name: '等离子体', desc: '特殊攻击范围 +50%，命中额外夺取 {n} 颗电子',
-    icon: '🌀', slot: 'special', school: 'O', rarity: 'rare',
+    icon: 'special', slot: 'special', school: 'O', rarity: 'rare',
     rarityScale: { common: 0, rare: 1, epic: 1, mythic: 2 },
     // 近战吃的是挥斩半径，远程光束长度固定已满屏、实际吃的是光束宽度
     weaponDesc: {
@@ -136,61 +136,61 @@ export const BOON_POOL: BoonDef[] = [
   },
   {
     id: 'o-dash-mist', name: '氧化雾', desc: '冲刺留下毒雾，范围内每秒夺取 {n} 颗电子',
-    icon: '🌫', slot: 'dash', school: 'O', rarity: 'common',
+    icon: 'dash', slot: 'dash', school: 'O', rarity: 'common',
     rarityScale: { common: 1, rare: 1, epic: 1, mythic: 2 }
   },
   {
     id: 'o-pass-temp', name: '散热涂层', desc: '温度上升 -{n}%，温度每低10度氧化夺取 +1',
-    icon: '❄', slot: 'passive', school: 'O', rarity: 'rare',
+    icon: 'passive', slot: 'passive', school: 'O', rarity: 'rare',
     rarityScale: { common: 0, rare: 30, epic: 40, mythic: 50 }
   },
 
   // ===== 碳·结构 (C) — 电子防御/恢复 =====
   {
     id: 'c-atk-shield', name: '碳键护甲', desc: '攻击命中生成 {v} 点护盾（先于EHP吸收伤害）',
-    icon: '🛡', slot: 'attack', school: 'C', rarity: 'common',
+    icon: 'attack', slot: 'attack', school: 'C', rarity: 'common',
     rarityScale: { common: 1, rare: 1, epic: 1, mythic: 1 }
   },
   {
     id: 'c-atk-lattice', name: '晶格冲击', desc: '攻击20%概率眩晕1秒，眩晕期间额外夺取 {n} 颗电子',
-    icon: '🔷', slot: 'attack', school: 'C', rarity: 'rare',
+    icon: 'attack', slot: 'attack', school: 'C', rarity: 'rare',
     rarityScale: {common: 0, rare: 1, epic: 2, mythic: 2}
   },
   {
     id: 'c-sp-wall', name: '分子壁垒', desc: '特殊攻击生成护盾墙，阻挡弹幕 {n} 秒',
-    icon: '🧱', slot: 'special', school: 'C', rarity: 'common',
+    icon: 'special', slot: 'special', school: 'C', rarity: 'common',
     rarityScale: { common: 3, rare: 3, epic: 4, mythic: 5 }
   },
   {
     id: 'c-sp-fortify', name: '聚合加固', desc: '永久 +{n} 个价电子上限（+{v} 最大HP）',
-    icon: '❤', slot: 'special', school: 'C', rarity: 'rare',
+    icon: 'special', slot: 'special', school: 'C', rarity: 'rare',
     rarityScale: { common: 0, rare: 1, epic: 2, mythic: 2 }
   },
   {
     id: 'c-dash-barrier', name: '碳纤冲刺', desc: '冲刺时获得 {n} 点护盾',
-    icon: '🛡', slot: 'dash', school: 'C', rarity: 'common',
+    icon: 'dash', slot: 'dash', school: 'C', rarity: 'common',
     rarityScale: { common: 5, rare: 9, epic: 14, mythic: 20 }
   },
   {
     id: 'c-pass-heal', name: '自修复', desc: '每清完一个房间恢复 {n} HP',
-    icon: '💚', slot: 'passive', school: 'C', rarity: 'epic',
+    icon: 'passive', slot: 'passive', school: 'C', rarity: 'epic',
     rarityScale: { common: 0, rare: 0, epic: 8, mythic: 15 }
   },
 
   // ===== 催化剂 (cat) — 速度/功能性 =====
   {
     id: 'cat-atk-speed', name: '催化加速', desc: '攻击冷却 -{n}%',
-    icon: '⚡', slot: 'attack', school: 'cat', rarity: 'common',
+    icon: 'attack', slot: 'attack', school: 'cat', rarity: 'common',
     rarityScale: { common: 25, rare: 25, epic: 30, mythic: 35 }
   },
   {
     id: 'cat-atk-crit', name: '活性位点', desc: '攻击 {n}% 概率暴击，夺取2颗电子（而非1颗）',
-    icon: '✦', slot: 'attack', school: 'cat', rarity: 'rare',
+    icon: 'attack', slot: 'attack', school: 'cat', rarity: 'rare',
     rarityScale: { common: 0, rare: 15, epic: 20, mythic: 25 }
   },
   {
     id: 'cat-sp-homing', name: '分子间力', desc: '特殊攻击自动追踪最近敌人',
-    icon: '🧲', slot: 'special', school: 'cat', rarity: 'common',
+    icon: 'special', slot: 'special', school: 'cat', rarity: 'common',
     rarityScale: { common: 1, rare: 1, epic: 1, mythic: 1 },
     // 近战特殊是 360° 全周挥斩，本就全方向命中，「追踪」无从谈起；
     // 取名称本义（分子间作用力＝吸引）改为把敌人朝玩家牵引，与挥斩击退相反、负责聚怪
@@ -201,7 +201,7 @@ export const BOON_POOL: BoonDef[] = [
   },
   {
     id: 'cat-sp-multi', name: '多相催化', desc: '特殊攻击额外发射 {n} 发弹体',
-    icon: '✦', slot: 'special', school: 'cat', rarity: 'rare',
+    icon: 'special', slot: 'special', school: 'cat', rarity: 'rare',
     rarityScale: { common: 0, rare: 1, epic: 2, mythic: 3 },
     weaponDesc: {
       melee: '挥斩同时向外甩出 {n} 发弹体',
@@ -210,12 +210,12 @@ export const BOON_POOL: BoonDef[] = [
   },
   {
     id: 'cat-dash-echo', name: '共振冲刺', desc: '冲刺后下一次攻击夺取电子 ×{n}',
-    icon: '🔊', slot: 'dash', school: 'cat', rarity: 'common',
+    icon: 'dash', slot: 'dash', school: 'cat', rarity: 'common',
     rarityScale: { common: 3, rare: 3, epic: 4, mythic: 5 }
   },
   {
     id: 'cat-pass-movespeed', name: '降低活化能', desc: '移动速度 +{n}%',
-    icon: '🏃', slot: 'passive', school: 'cat', rarity: 'rare',
+    icon: 'passive', slot: 'passive', school: 'cat', rarity: 'rare',
     rarityScale: { common: 0, rare: 20, epic: 25, mythic: 30 }
   }
 ];
@@ -300,27 +300,27 @@ export function pickBoons(
 
 export const SPECIAL_BOONS: BoonDef[] = [
   {
-    id: 'sp-vitality', name: '生机迸发', icon: '❤', slot: 'vitality', school: 'O',
+    id: 'sp-vitality', name: '生机迸发', icon: 'vitality', slot: 'vitality', school: 'O',
     rarity: 'epic', desc: '电子HP上限 +20，并立即回复 20',
     rarityScale: { common: 20, rare: 20, epic: 20, mythic: 20 }
   },
   {
-    id: 'sp-awaken', name: '觉醒扩展', icon: '✦', slot: 'awaken', school: 'cat',
+    id: 'sp-awaken', name: '觉醒扩展', icon: 'awaken', slot: 'awaken', school: 'cat',
     rarity: 'epic', desc: '祝福槽位 +1（可多装备一个普通祝福）',
     rarityScale: { common: 1, rare: 1, epic: 1, mythic: 1 }
   },
   {
-    id: 'sp-capacity', name: '超价层', icon: '⚛', slot: 'capacity', school: 'H',
+    id: 'sp-capacity', name: '超价层', icon: 'capacity', slot: 'capacity', school: 'H',
     rarity: 'epic', desc: '自由电子上限 +1',
     rarityScale: { common: 1, rare: 1, epic: 1, mythic: 1 }
   },
   {
-    id: 'sp-might', name: '催化威能', icon: '⚔', slot: 'might', school: 'cat',
+    id: 'sp-might', name: '催化威能', icon: 'might', slot: 'might', school: 'cat',
     rarity: 'epic', desc: '全局伤害 +8%',
     rarityScale: { common: 0.08, rare: 0.08, epic: 0.08, mythic: 0.08 }
   },
   {
-    id: 'sp-swift', name: '分子迁速', icon: '💨', slot: 'swift', school: 'C',
+    id: 'sp-swift', name: '分子迁速', icon: 'swift', slot: 'swift', school: 'C',
     rarity: 'epic', desc: '移动速度 +10%',
     rarityScale: { common: 10, rare: 10, epic: 10, mythic: 10 }
   }

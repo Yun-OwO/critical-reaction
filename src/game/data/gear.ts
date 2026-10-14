@@ -47,10 +47,10 @@ export interface GearDef {
 }
 
 export const GEAR_SLOT_META: Record<GearSlot, { name: string; icon: string }> = {
-  armor: { name: '护甲', icon: '🛡' },
-  core: { name: '核心', icon: '⚛' },
-  bag: { name: '背包', icon: '🎒' },
-  boots: { name: '靴子', icon: '🥾' }
+  armor: { name: '护甲', icon: 'armor' },
+  core: { name: '核心', icon: 'core' },
+  bag: { name: '背包', icon: 'bag' },
+  boots: { name: '靴子', icon: 'boots' }
 };
 
 /** 槽位顺序（UI 与效果遍历的唯一来源，避免各处硬编码顺序）。 */
@@ -69,54 +69,54 @@ export const GEAR_RARITY_META: Record<GearRarity, { name: string; color: string 
 export const gears: GearDef[] = [
   // ── 护甲：换生存 ──
   {
-    id: 'armor-plate', name: '钛合金护板', icon: '🛡', slot: 'armor', rarity: 'common', price: 10,
+    id: 'armor-plate', name: '钛合金护板', icon: 'armor', slot: 'armor', rarity: 'common', price: 10,
     desc: '最大电子HP +25', effects: { maxEhp: 25 }
   },
   {
-    id: 'armor-lead', name: '铅衬夹层', icon: '🛡', slot: 'armor', rarity: 'rare', price: 26,
+    id: 'armor-lead', name: '铅衬夹层', icon: 'armor', slot: 'armor', rarity: 'rare', price: 26,
     desc: '最大电子HP +60 · 护盾上限 +30', effects: { maxEhp: 60, maxShield: 30 }
   },
   {
-    id: 'armor-tungsten', name: '钨钢装甲', icon: '🛡', slot: 'armor', rarity: 'epic', price: 60,
+    id: 'armor-tungsten', name: '钨钢装甲', icon: 'armor', slot: 'armor', rarity: 'epic', price: 60,
     desc: '最大电子HP +120 · 护盾上限 +60', effects: { maxEhp: 120, maxShield: 60 }
   },
   // ── 核心：换输出 ──
   {
-    id: 'core-platinum', name: '铂催化剂', icon: '⚛', slot: 'core', rarity: 'common', price: 12,
+    id: 'core-platinum', name: '铂催化剂', icon: 'core', slot: 'core', rarity: 'common', price: 12,
     desc: '全局伤害 +8%', effects: { damageMult: 1.08 }
   },
   {
-    id: 'core-iridium', name: '铱催化剂', icon: '⚛', slot: 'core', rarity: 'rare', price: 30,
+    id: 'core-iridium', name: '铱催化剂', icon: 'core', slot: 'core', rarity: 'rare', price: 30,
     desc: '全局伤害 +18%', effects: { damageMult: 1.18 }
   },
   {
-    id: 'core-palladium', name: '钯核芯', icon: '⚛', slot: 'core', rarity: 'epic', price: 66,
+    id: 'core-palladium', name: '钯核芯', icon: 'core', slot: 'core', rarity: 'epic', price: 66,
     desc: '全局伤害 +30%', effects: { damageMult: 1.3 }
   },
   // ── 背包：换容量（= 更耐得住贪） ──
   {
-    id: 'bag-canvas', name: '帆布采样包', icon: '🎒', slot: 'bag', rarity: 'common', price: 8,
+    id: 'bag-canvas', name: '帆布采样包', icon: 'bag', slot: 'bag', rarity: 'common', price: 8,
     desc: '背包容量 +30', effects: { bagCapacity: 30 }
   },
   {
-    id: 'bag-crate', name: '强化采样箱', icon: '🎒', slot: 'bag', rarity: 'rare', price: 20,
+    id: 'bag-crate', name: '强化采样箱', icon: 'bag', slot: 'bag', rarity: 'rare', price: 20,
     desc: '背包容量 +70', effects: { bagCapacity: 70 }
   },
   {
-    id: 'bag-cryo', name: '低温样本仓', icon: '🎒', slot: 'bag', rarity: 'epic', price: 46,
+    id: 'bag-cryo', name: '低温样本仓', icon: 'bag', slot: 'bag', rarity: 'epic', price: 46,
     desc: '背包容量 +130 · 样本收益 +10%', effects: { bagCapacity: 130, sampleMult: 1.1 }
   },
   // ── 靴子：换机动 ──
   {
-    id: 'boots-grip', name: '防滑胶靴', icon: '🥾', slot: 'boots', rarity: 'common', price: 8,
+    id: 'boots-grip', name: '防滑胶靴', icon: 'boots', slot: 'boots', rarity: 'common', price: 8,
     desc: '移速 +6%', effects: { moveSpeedPct: 6 }
   },
   {
-    id: 'boots-maglev', name: '磁悬浮鞋', icon: '🥾', slot: 'boots', rarity: 'rare', price: 22,
+    id: 'boots-maglev', name: '磁悬浮鞋', icon: 'boots', slot: 'boots', rarity: 'rare', price: 22,
     desc: '移速 +14% · 冲刺冷却 -10%', effects: { moveSpeedPct: 14, dashCdReduce: 0.1 }
   },
   {
-    id: 'boots-plasma', name: '等离子推进器', icon: '🥾', slot: 'boots', rarity: 'epic', price: 52,
+    id: 'boots-plasma', name: '等离子推进器', icon: 'boots', slot: 'boots', rarity: 'epic', price: 52,
     desc: '移速 +22% · 冲刺冷却 -20%', effects: { moveSpeedPct: 22, dashCdReduce: 0.2 }
   }
 ];

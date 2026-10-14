@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { loadGameAssets } from '../utils/AssetLoader';
 import { loadProfileFromStorage } from '../state/ProfileState';
 import { loadBundledFonts, type FontLoadReport } from '../visual/FontLoader';
+import { ICON_NAMES, iconKey } from '../visual/IconSet';
 import { ensureFallbackTextures, TERRAIN_TEXTURE_KEYS } from '../utils/TextureGuard';
 
 /**
@@ -44,6 +45,12 @@ export class BootScene extends Phaser.Scene {
       this.settle(true);
     }, LOAD_TIMEOUT_SEC * 1000);
     loadGameAssets(this);
+    // 内置几何 SVG 图标（R21：关键图标不许用 Emoji/字符）。
+    // 挂到同一个 loader 上，与其它资源共用进度条与超时兜底。
+    this.load.svg; // 类型确认
+    for (const name of ICON_NAMES) {
+      this.load.svg(iconKey(name), `${import.meta.env.BASE_URL}assets/icons/${name}.svg`, { width: 48, height: 48 });
+    }
   }
 
   /** 统一收口：complete 与超时都走这里，保证 finishLoad 只调一次。 */
