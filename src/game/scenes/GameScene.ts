@@ -2224,7 +2224,7 @@ export class GameScene extends Phaser.Scene {
     }
     const hpScale = (getLayerHpScale(room.layer) + this.runWaveCounter * 0.18) * (cfg.elite ? 2 : 1) * this.nextCombatHpMult;
     const speedBonus = getLayerSpeedScale(room.layer) + (cfg.elite ? 14 : 0);
-    const roster = buildComposition(cfg, cfg.count, Math.random, BALANCE.combat.equivalentSwapChance);
+    const roster = buildComposition(cfg, cfg.count, this.rng.float, BALANCE.combat.equivalentSwapChance);
     for (const def of roster) {
       let angle = this.rng.float() * Math.PI * 2;
       let dist = 600 + this.rng.float() * 800;
@@ -2504,7 +2504,7 @@ export class GameScene extends Phaser.Scene {
   private rollBoonChoices(count: number): BoonDef[] {
     const maxed = new Set(gameState.equippedBoons.filter((b) => b.level >= 2).map((b) => b.id));
     for (const id of gameState.disabledBoons) maxed.add(id); // 本局禁用祝福不进卡池
-    const picked = pickBoons(count, Math.random, maxed);
+    const picked = pickBoons(count, this.rng.float, maxed);
     return picked.length > 0 ? picked : pickBoons(count);
   }
 
@@ -3359,7 +3359,7 @@ export class GameScene extends Phaser.Scene {
   /** 抽取一个当前局况可出现的事件并打开面板。 */
   private openEventOverlay(): void {
     if (this.eventOverlayActive) return;
-    const def = rollEvent(this.eventContext(), Math.random);
+    const def = rollEvent(this.eventContext(), this.rng.float);
     if (!def) return;
     this.eventOverlayActive = true;
     this.eventResolved = false;
@@ -3432,7 +3432,7 @@ export class GameScene extends Phaser.Scene {
   /** 结算一个选项：把 resolve 的纯增量落到 gameState 上。 */
   private chooseEventOption(opt: EventOption): void {
     if (!this.eventResolved && this.activeEvent) {
-      const outcome = opt.resolve(this.eventContext(), Math.random);
+      const outcome = opt.resolve(this.eventContext(), this.rng.float);
       this.applyEventOutcome(outcome);
       this.eventResolved = true;
       this.recordEventSeen(this.activeEvent.id);
@@ -3861,7 +3861,7 @@ export class GameScene extends Phaser.Scene {
     this.roomProps.push(title);
 
     // 货架按层数推进内容，并每层保底稀有（对标 Hades 的骷髅房提稀有）
-    const slots = rollShop(gameState.layer, this.eventContext(), Math.random);
+    const slots = rollShop(gameState.layer, this.eventContext(), this.rng.float);
     const stands: MerchantStand[] = slots.map((slot, i) => {
       // 货架横排在摊位下方，避免 4 个可交互物互相压住
       const dx = (i - (slots.length - 1) / 2) * 132;
