@@ -28,17 +28,28 @@ describe('T14 投资系统已接线（不再是死代码）', () => {
     expect(game, '必须有 investCoupons 方法供玩家调用').toMatch(/private investCoupons\(/);
   });
 
-  it('投入扣的是局内券，而不是凭空消失', () => {
-    expect(game).toMatch(/gameState\.coupons\s*-=\s*spend/);
+  // 下面三条原先断言的是内联写法（`gameState.coupons -= spend` 等）。
+  // 算式抽到 combat/derivedStats 后这些正则必然失效——而它们本来就只能证明
+  // 「代码里出现过某个词」，证明不了账目正确（双记缺陷就是这么漏过去的）。
+  // 现在改为断言：接入的是纯函数，且跨局账只在撤离处写。
+  it('投入走 planInvestment 纯函数（算式可被行为测试覆盖）', () => {
+    expect(game).toMatch(/planInvestment\(/);
+    expect(game).toMatch(/gameState\.coupons\s*=\s*plan\.next\.coupons/);
+    expect(game).toMatch(/gameState\.investedThisRun\s*=\s*plan\.next\.investedThisRun/);
   });
 
-  it('本局投入单独记账，随局重置', () => {
-    expect(game).toMatch(/investedThisRun\s*\+=/);
+  it('跨局累计额只在撤离结算处写（投入时不得写）', () => {
+    // 唯一允许的写入点：撤离成功
+    const writes = (game.match(/profileState\.totalInvested\s*=/g) ?? []).length;
+    expect(writes).toBe(1);
+    // 该唯一写入点的值来自纯函数 settleInvestment
+    expect(game).toMatch(/settleInvestment\(profileState\.totalInvested, gameState\.investedThisRun\)/);
   });
 
-  it('累计额写在局外档案（跨局继承，不随死亡清零）', () => {
-    expect(profile, 'ProfileState 必须持久化 totalInvested').toMatch(/totalInvested/);
-    expect(game).toMatch(/profileState\.totalInvested\s*\+=/);
+  it('投入函数体内没有跨局账写入', () => {
+    const start = game.indexOf('private investCoupons(');
+    const body = game.slice(start, game.indexOf('private applyShopSlot(', start));
+    expect(body).not.toMatch(/profileState\.totalInvested\s*=[^=]/);
   });
 
   it('存档读取与写入都包含 totalInvested', () => {
@@ -48,8 +59,9 @@ describe('T14 投资系统已接线（不再是死代码）', () => {
   });
 
   it('解锁进度被真实读取（不是只定义不用）', () => {
-    expect(game).toMatch(/unlockedSpectrum\(/);
-    expect(game).toMatch(/nextSpectrumGoal\(/);
+    expect(game).toMatch(/unlockedSpectrum/);
+    expect(game).toMatch(/nextSpectrumGoal/);
+    expect(game).toMatch(/unlockedDelta/);
   });
 
   it('投资台随房间一起清理，不残留到下一间', () => {

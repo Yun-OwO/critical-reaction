@@ -7,6 +7,13 @@ import { getGear, pickGearDrop, GEAR_RARITY_META } from '../data/gear';
 import { COMBAT_POOL, EXTRACTION_DEFS, ROOM_THEMES, buildComposition, generateRoomDoors, generateStartRoom, makeCombatWaves, getLayerName, getLayerProgress, getLayerHpScale, getLayerSpeedScale, createFinalBossRoom, pickExtraction, settleExtractionSamples } from '../data/rooms';
 import type { EnemyKind, ExtractionDef, InstrumentOffer, RoomDef, RoomEnemyDef, RoomReward, RoomType } from '../data/rooms';
 import { availableEvents, optionAvailable, rollEvent, type EventContext, type EventDef, type EventOption, type EventOutcome } from '../data/events';
+import {
+  computeEhpMax,
+  planInvestment,
+  projectedInvestment,
+  settleInvestment,
+  unlockedDelta
+} from '../combat/derivedStats';
 import { contactShadow } from '../visual/AoBaker';
 import {
   resolveBloomScales,
@@ -2829,11 +2836,9 @@ export class GameScene extends Phaser.Scene {
     this.gearMaxShield = eff.maxShield;
     // 背包容量与最大 EHP 是即时生效的派生值：扩容直接降低 §4.3 负载档位
     gameState.bagCapacity += eff.bagCapacity;
-    gameState.ehpMax += eff.maxEhp;
-    // 装备的 maxEhp 是「加成值」，染色进化的 hpMult 是「倍率」——
-    // 两者要相加后再乘，否则 UI 显示更耐打、实际血量没变。
-    // （T14 对账：此前 hpMult 只参与浮字比较，从未进入 ehpMax）
-    gameState.ehpMax = Math.round((gameState.ehpMax + eff.maxEhp) * Math.max(0.1, this.evolutionStats.hpMult));
+    // 算式见 computeEhpMax。装备给的是加值、进化给的是倍率，先加后乘；
+    // 这里曾经把 eff.maxEhp 加了两遍（T14 复盘），故算式与测试都外置。
+    gameState.ehpMax = computeEhpMax(gameState.ehpMax, eff.maxEhp, this.evolutionStats.hpMult);
     gameState.ehp = gameState.ehpMax;
     if (this.gearMaxShield > 0) {
       gameState.shieldHp = Math.min(gameState.shieldHp + this.gearMaxShield, this.shieldCap());
@@ -3962,23 +3967,26 @@ export class GameScene extends Phaser.Scene {
       this.showFloatingText(x, y - 60, '没有可投入的券', '#94A3B8');
       return;
     }
-    // shop.ts 的 investCoupons 带 investReserveCap（余额上限）语义，
-    // 但本项目的余额就是玩家手上的券，天然受「券总量」约束，
-    // 因此这里直接按券数扣，不额外套一层余额上限。
-    const spend = Math.min(
-      gameState.coupons,
-      all ? gameState.coupons : BALANCE.economy2.investUnit
+    // 算式与边界见 planInvestment。关键约束：跨局账在这里**一个字都不能动**——
+    // 累计额只在撤离成功时入账，否则「死亡作废」落空、投资就变成了无风险出口
+    //（T14 复盘：此前当场入账 + 撤离再入账，同一笔被记两遍）。
+    const plan = planInvestment(
+      { coupons: gameState.coupons, investedThisRun: gameState.investedThisRun },
+      BALANCE.economy2.investUnit,
+      all
     );
-    if (spend <= 0) {
+    if (plan.spend <= 0) {
       this.showFloatingText(x, y - 60, '没有可投入的券', '#94A3B8');
       return;
     }
-    gameState.coupons -= spend;
-    gameState.investedThisRun += spend;
-    profileState.totalInvested += spend;
-    const next = nextSpectrumGoal(profileState.totalInvested);
-    const tip = next ? `（距「${next.name}」还差 ${next.cost - profileState.totalInvested}）` : '（图鉴已全解锁）';
-    this.showFloatingText(x, y - 70, `投入 ${spend} 券 · 累计 ${profileState.totalInvested}${tip}`, '#B07CFF');
+    gameState.coupons = plan.next.coupons;
+    gameState.investedThisRun = plan.next.investedThisRun;
+    const projected = projectedInvestment(profileState.totalInvested, gameState.investedThisRun);
+    const next = nextSpectrumGoal(projected);
+    const tip = next
+      ? `（待兑现 ${gameState.investedThisRun} · 距「${next.name}」还差 ${next.cost - projected}）`
+      : '（图鉴已全解锁）';
+    this.showFloatingText(x, y - 70, `投入 ${plan.spend} 券 · 撤离后累计 ${projected}${tip}`, '#B07CFF');
     this.playSfx('upgrade', 0.7);
     this.emitVapor('G1', x, y, -Math.PI / 2, 0xB07CFF, 0.5);
   }
@@ -7707,12 +7715,10 @@ export class GameScene extends Phaser.Scene {
         profileState.samples += gained;
         // 定向投资兑现：投入的券**不吃结算折扣**，也不折成样本——
         // 它换的是跨局解锁进度。死亡则一并作废（investedThisRun 随局重置）。
-        if (gameState.investedThisRun > 0) {
-          const before = unlockedSpectrum(profileState.totalInvested).length;
-          profileState.totalInvested += gameState.investedThisRun;
-          const gained2 = unlockedSpectrum(profileState.totalInvested).length - before;
-          if (gained2 > 0) this.showFloatingText(this.player.x, this.player.y - 170, `色谱图鉴解锁 ×${gained2}`, '#B07CFF');
-        }
+        const totalAfter = settleInvestment(profileState.totalInvested, gameState.investedThisRun);
+        const gained2 = unlockedDelta(profileState.totalInvested, totalAfter, unlockedSpectrum);
+        profileState.totalInvested = totalAfter;
+        if (gained2 > 0) this.showFloatingText(this.player.x, this.player.y - 170, `色谱图鉴解锁 ×${gained2}`, '#B07CFF');
         applyProgress({
           samples: gained,
           kills: gameState.kills,
