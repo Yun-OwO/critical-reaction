@@ -19,6 +19,7 @@ import {
   freeElectronPositions
 } from './electronCoreGeometry';
 import type { ElectronDot } from './electronCoreGeometry';
+import { FONT_STACK } from '../visual/FontLoader';
 
 export type { ElectronDot };
 export {
@@ -104,13 +105,13 @@ export class ElectronCoreWidget {
       .setBlendMode(Phaser.BlendModes.ADD).setDepth(depth + 3);
 
     this.countText = scene.add.text(cx, cy, '', {
-      color: '#FFFFFF', fontFamily: 'monospace', fontSize: `${Math.round(radius * 0.62)}px`, fontStyle: 'bold'
+      color: '#FFFFFF', fontFamily: FONT_STACK, fontSize: `${Math.round(radius * 0.62)}px`, fontStyle: 'bold'
     }).setOrigin(0.5).setDepth(depth + 4);
     this.maxText = scene.add.text(cx + radius * 0.52, cy + radius * 0.42, '', {
-      color: '#9FD8E8', fontFamily: 'monospace', fontSize: `${Math.round(radius * 0.3)}px`
+      color: '#9FD8E8', fontFamily: FONT_STACK, fontSize: `${Math.round(radius * 0.3)}px`
     }).setOrigin(0.5).setDepth(depth + 4);
     this.freeLabel = scene.add.text(cx, cy + radius * ORBIT_TILT + radius * 0.55, '自由电子', {
-      color: '#67E8F9', fontFamily: 'monospace', fontSize: `${Math.round(radius * 0.26)}px`
+      color: '#67E8F9', fontFamily: FONT_STACK, fontSize: `${Math.round(radius * 0.26)}px`
     }).setOrigin(0.5, 0).setDepth(depth + 4).setAlpha(0.75);
   }
 

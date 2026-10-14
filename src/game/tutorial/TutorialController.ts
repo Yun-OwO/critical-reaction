@@ -3,6 +3,7 @@ import { gameState } from '../state/GameState';
 import { profileState, saveProfile } from '../state/ProfileState';
 import { on } from '../events/EventBus';
 import { isTouchDevice } from '../ui/uiScale';
+import { FONT_STACK } from '../visual/FontLoader';
 
 /**
  * 新手引导（首次进入游戏后逐步骤解锁，完成/跳过后永久关闭）。
@@ -159,14 +160,14 @@ export class TutorialController {
       .setStrokeStyle(1.5, 0x67e8f9, 0.55)
       .setOrigin(0.5, 0);
     this.titleText = this.scene.add.text(0, (20 + 12) * s, '', {
-      color: '#67E8F9', fontFamily: 'monospace', fontSize: `${Math.round(17 * s * touch)}px`, fontStyle: 'bold'
+      color: '#67E8F9', fontFamily: FONT_STACK, fontSize: `${Math.round(17 * s * touch)}px`, fontStyle: 'bold'
     }).setOrigin(0.5, 0);
     this.descText = this.scene.add.text(0, (20 + 40) * s, '', {
-      color: '#C9DCE4', fontFamily: 'monospace', fontSize: `${Math.round(13 * s * touch)}px`,
+      color: '#C9DCE4', fontFamily: FONT_STACK, fontSize: `${Math.round(13 * s * touch)}px`,
       align: 'center', wordWrap: { width: panelW - 50 * s }
     }).setOrigin(0.5, 0);
     this.counterText = this.scene.add.text(panelW / 2 - 16 * s, (20 + 10) * s, '', {
-      color: '#5C8FA3', fontFamily: 'monospace', fontSize: `${Math.round(11 * s * touch)}px`
+      color: '#5C8FA3', fontFamily: FONT_STACK, fontSize: `${Math.round(11 * s * touch)}px`
     }).setOrigin(1, 0);
     this.container.add([this.bannerBg, this.titleText, this.descText, this.counterText]);
 
@@ -177,7 +178,7 @@ export class TutorialController {
     });
 
     this.skipBtn = this.scene.add.text(W - 24 * s, H - 30 * s, this.isTouch ? '跳过教程 ×' : '跳过教程 (Esc)', {
-      color: '#7FA3B0', fontFamily: 'monospace', fontSize: `${Math.round(13 * s * touch)}px`
+      color: '#7FA3B0', fontFamily: FONT_STACK, fontSize: `${Math.round(13 * s * touch)}px`
     }).setOrigin(1, 1).setScrollFactor(0).setDepth(9500)
       .setInteractive({ useHandCursor: true })
       .on('pointerdown', () => this.complete(true));

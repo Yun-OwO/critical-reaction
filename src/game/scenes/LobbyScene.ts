@@ -8,6 +8,7 @@ import { mobileInput, resetQueuedActions } from '../input/mobileInput';
 import { computeUiScale, currentViewportMetrics, isTouchDevice } from '../ui/uiScale';
 import { TutorialController } from '../tutorial/TutorialController';
 import { BgmManager } from '../utils/BgmManager';
+import { FONT_STACK } from '../visual/FontLoader';
 
 interface LobbyPoint {
   /** XZ world coordinate (isometric ground plane). */
@@ -97,13 +98,13 @@ export class LobbyScene extends Phaser.Scene {
     this.uiScale = computeUiScale(currentViewportMetrics(this.scale.width, this.scale.height, isMobileDevice));
     const ui = this.uiScale;
     this.prompt = this.add.text(this.cx, this.worldHeight - 60, '', {
-      color: '#FDE047', fontFamily: 'monospace', fontSize: `${Math.round(20 * ui)}px`
+      color: '#FDE047', fontFamily: FONT_STACK, fontSize: `${Math.round(20 * ui)}px`
     }).setOrigin(0.5).setDepth(9999);
     this.add.text(40 * ui, 40 * ui, '反应站 / LOBBY', {
-      color: '#FFFFFF', fontFamily: 'monospace', fontSize: `${Math.round(24 * ui)}px`
+      color: '#FFFFFF', fontFamily: FONT_STACK, fontSize: `${Math.round(24 * ui)}px`
     }).setDepth(9999).setScrollFactor(0);
     this.add.text(40 * ui, 78 * ui, isMobileDevice ? '摇杆移动　E 交互' : 'WASD 移动　E 交互', {
-      color: '#67E8F9', fontFamily: 'monospace', fontSize: `${Math.round(16 * ui)}px`
+      color: '#67E8F9', fontFamily: FONT_STACK, fontSize: `${Math.round(16 * ui)}px`
     }).setDepth(9999).setScrollFactor(0);
     this.cameras.main.fadeIn(1000, 7, 21, 34);
     const profile = getVisualProfile();
@@ -462,7 +463,7 @@ export class LobbyScene extends Phaser.Scene {
         : point.action === 'gear' ? '装备库'
         : '设置终端';
       this.add.text(scr.x, scr.y - ry - 12, shortLabel, {
-        color: '#D4E8EE', fontFamily: 'monospace', fontSize: `${Math.round(18 * this.uiScale)}px`
+        color: '#D4E8EE', fontFamily: FONT_STACK, fontSize: `${Math.round(18 * this.uiScale)}px`
       }).setOrigin(0.5).setDepth(depthFromXZ(scr.depth, 2));
     });
   }

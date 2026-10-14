@@ -101,6 +101,7 @@ import { LoadMonitor } from '../utils/Quality';
 import { generateTerrain } from '../world/biomes';
 import { addLayers, claimMilestones, isRunawayCancel, reactionDamageMult } from '../combat/reaction';
 import { TutorialController } from '../tutorial/TutorialController';
+import { FONT_STACK } from '../visual/FontLoader';
 
 interface RuntimeEnemy {
   view: Phaser.GameObjects.Image;
@@ -708,7 +709,7 @@ export class GameScene extends Phaser.Scene {
       return t;
     }
     return this.add.text(0, 0, '', {
-      fontFamily: 'monospace', fontSize: '22px', fontStyle: 'bold',
+      fontFamily: FONT_STACK, fontSize: '22px', fontStyle: 'bold',
       color: '#FFFFFF', stroke: '#0A0E1A', strokeThickness: 4
     }).setOrigin(0.5).setDepth(999).setActive(true);
   }
@@ -993,12 +994,12 @@ export class GameScene extends Phaser.Scene {
       const _isMob = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
       this.add.text(40 * this.uiScale, 40 * this.uiScale, '反应釜 / 房间探索', {
         color: '#FFFFFF',
-        fontFamily: 'monospace',
+        fontFamily: FONT_STACK,
         fontSize: `${Math.round(24 * this.fontScale)}px`
       });
       this.add.text(40 * this.uiScale, 78 * this.uiScale, _isMob ? '摇杆移动   攻击   冲刺   R 状态   E 互动' : 'WASD 移动   左键/空格攻击   长按蓄力特殊攻击(消耗自由电子强化)   右键冲刺   R 状态   E 互动', {
         color: '#67E8F9',
-        fontFamily: 'monospace',
+        fontFamily: FONT_STACK,
         fontSize: `${Math.round(16 * this.fontScale)}px`
       });
     }
@@ -2421,7 +2422,7 @@ export class GameScene extends Phaser.Scene {
     // 等比单调字体的字宽约 0.6em，留 0.9 的屏宽余量即 (W*0.9)/(len*0.6)。
     const fit = (this.scale.width * 0.9) / Math.max(1, text.length * 0.6);
     const flash = this.add.text(this.diamondCx, this.diamondCy - 160, text, {
-      color, fontFamily: 'monospace', fontSize: `${Math.round(Math.min(30 * this.fontScale, fit))}px`
+      color, fontFamily: FONT_STACK, fontSize: `${Math.round(Math.min(30 * this.fontScale, fit))}px`
     }).setOrigin(0.5).setDepth(9999).setAlpha(0);
     this.tweens.add({
       targets: flash, alpha: { from: 0, to: 1 }, y: flash.y - 30, duration: 500, ease: 'Cubic.out',
@@ -3213,12 +3214,12 @@ export class GameScene extends Phaser.Scene {
       });
       const icon = this.add.text(pos.x, pos.y - 30, theme.icon, {
         color: `#${theme.boundary.toString(16).padStart(6, '0')}`,
-        fontFamily: 'monospace', fontSize: '34px'
+        fontFamily: FONT_STACK, fontSize: '34px'
       }).setOrigin(0.5).setDepth(6);
       const extra = target.type === 'finalBoss' ? ' 最终决战' : target.type === 'boss' ? ' Boss' : '';
       const layerHint = target.layer !== this.roomDef.layer ? ` · ${getLayerName(target.layer)}` : '';
       const label = this.add.text(pos.x, pos.y + 28, `${theme.banner}${extra}${layerHint} [E]`, {
-        color: '#D4E8EE', fontFamily: 'monospace', fontSize: '17px'
+        color: '#D4E8EE', fontFamily: FONT_STACK, fontSize: '17px'
       }).setOrigin(0.5).setDepth(6);
       this.roomDoors.push({ x: pos.x, y: pos.y, target, platform, icon, label });
     });
@@ -3335,7 +3336,7 @@ export class GameScene extends Phaser.Scene {
       const lvl = gameState.dyeEvolution[dyeId] ?? 0;
       const label = this.add.text(pos.x, pos.y - 74,
         dye.name + ' 染料 [E]\n' + dye.effect + '\n进化 Lv.' + lvl + ' → ' + (lvl + 1), {
-          color: dye.color, fontFamily: 'monospace', fontSize: '16px', align: 'center'
+          color: dye.color, fontFamily: FONT_STACK, fontSize: '16px', align: 'center'
         }).setOrigin(0.5).setDepth(7);
       this.dyeStations.push({ x: pos.x, y: pos.y, dyeId, view, halo, label });
     });
@@ -3414,11 +3415,11 @@ export class GameScene extends Phaser.Scene {
     this.roomProps.push(glow);
     this.tweens.add({ targets: glow, alpha: { from: 0.1, to: 0.24 }, scaleX: { from: 0.9, to: 1.18 }, duration: 1400, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
     const icon = this.add.text(pos.x, pos.y - 4, '▤', {
-      color: '#67E8F9', fontFamily: 'monospace', fontSize: '30px'
+      color: '#67E8F9', fontFamily: FONT_STACK, fontSize: '30px'
     }).setOrigin(0.5).setDepth(7);
     this.roomProps.push(icon);
     const label = this.add.text(pos.x, pos.y - 64, '实验日志 [E]\n未知事件', {
-      color: '#67E8F9', fontFamily: 'monospace', fontSize: '16px', align: 'center'
+      color: '#67E8F9', fontFamily: FONT_STACK, fontSize: '16px', align: 'center'
     }).setOrigin(0.5).setDepth(7);
     this.roomProps.push(label);
     this.eventTerminal = { view, label, used: false };
@@ -3609,11 +3610,11 @@ export class GameScene extends Phaser.Scene {
     this.tweens.add({ targets: glow, alpha: { from: 0.1, to: 0.26 }, scaleX: { from: 0.9, to: 1.2 }, duration: 1500, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
     this.roomProps.push(glow);
     const icon = this.add.text(pos.x, pos.y - 8, offer.icon, {
-      color: '#F5D0FE', fontFamily: 'monospace', fontSize: '30px'
+      color: '#F5D0FE', fontFamily: FONT_STACK, fontSize: '30px'
     }).setOrigin(0.5).setDepth(7);
     this.roomProps.push(icon);
     const label = this.add.text(pos.x, pos.y - 62, `${offer.name} [E]\n${offer.desc}`, {
-      color: '#E879F9', fontFamily: 'monospace', fontSize: '16px', align: 'center'
+      color: '#E879F9', fontFamily: FONT_STACK, fontSize: '16px', align: 'center'
     }).setOrigin(0.5).setDepth(7);
     this.instrument = { view, label, offer, used: false };
   }
@@ -3676,7 +3677,7 @@ export class GameScene extends Phaser.Scene {
       this.tweens.add({ targets: spark, y: spark.y - 34, alpha: 0, duration: 1400 + i * 260, repeat: -1, delay: i * 380, ease: 'Sine.out' });
     }
     const label = this.add.text(pos.x, pos.y - 56, '🧰 宝箱 [E]', {
-      color: '#FDE047', fontFamily: 'monospace', fontSize: '18px'
+      color: '#FDE047', fontFamily: FONT_STACK, fontSize: '18px'
     }).setOrigin(0.5).setDepth(7);
     this.roomProps.push(label);
     this.chest = { view, label, reward: this.roomDef.reward ?? { kind: 'samples', amount: 3 }, gearDrop: this.roomDef.gearDrop, opened: false };
@@ -3708,7 +3709,7 @@ export class GameScene extends Phaser.Scene {
 
     // 提示文字
     const label = this.add.text(pos.x, pos.y - 60, special ? '✦ 觉醒祝福 [E]' : '祝福 [E]', {
-      color: school.light, fontFamily: 'monospace', fontSize: special ? '18px' : '16px'
+      color: school.light, fontFamily: FONT_STACK, fontSize: special ? '18px' : '16px'
     }).setOrigin(0.5).setDepth(13).setAlpha(0);
     this.roomProps.push(label);
 
@@ -3763,10 +3764,10 @@ export class GameScene extends Phaser.Scene {
       });
     }
     const label = this.add.text(pos.x, pos.y - 90, '恢复水池', {
-      color: '#34d399', fontFamily: 'monospace', fontSize: '22px'
+      color: '#34d399', fontFamily: FONT_STACK, fontSize: '22px'
     }).setOrigin(0.5).setDepth(7);
     const hint = this.add.text(pos.x, pos.y + 80, '接触恢复 HP · 降温', {
-      color: '#6ee7b7', fontFamily: 'monospace', fontSize: '14px'
+      color: '#6ee7b7', fontFamily: FONT_STACK, fontSize: '14px'
     }).setOrigin(0.5).setDepth(7).setAlpha(0.7);
     this.roomProps.push(label, hint);
     // 仅触发一次的恢复
@@ -3853,7 +3854,7 @@ export class GameScene extends Phaser.Scene {
       .setDepth(7);
     this.tweens.add({ targets: halo, scale: { from: 2.4, to: 1 }, alpha: { from: 0, to: 1 }, duration: 320, ease: 'Cubic.out' });
     const icon = this.add.text(pos.x, pos.y - 30, def.icon, {
-      fontFamily: 'monospace', fontSize: '22px', color: rarityColor,
+      fontFamily: FONT_STACK, fontSize: '22px', color: rarityColor,
       stroke: '#0A0E1A', strokeThickness: 3
     }).setOrigin(0.5).setDepth(8);
     this.gearDrops.push({ beam, halo, icon, def, x: pos.x, y: pos.y });
@@ -3919,12 +3920,12 @@ export class GameScene extends Phaser.Scene {
     this.roomProps.push(platform, glow, innerStroke);
     this.tweens.add({ targets: glow, alpha: { from: 0.1, to: 0.25 }, scaleX: { from: 0.9, to: 1.2 }, duration: 1500, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
     const icon = this.add.text(pos.x, pos.y - 4, '⚗', {
-      color: '#D8B4FE', fontFamily: 'monospace', fontSize: '30px'
+      color: '#D8B4FE', fontFamily: FONT_STACK, fontSize: '30px'
     }).setOrigin(0.5).setDepth(7);
     this.roomProps.push(icon);
     this.tweens.add({ targets: icon, y: icon.y - 8, duration: 1200, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
     const title = this.add.text(pos.x, pos.y - 68, `⚗ 诡商 · 持有 ${gameState.coupons} 券`, {
-      color: '#D8B4FE', fontFamily: 'monospace', fontSize: '16px', align: 'center'
+      color: '#D8B4FE', fontFamily: FONT_STACK, fontSize: '16px', align: 'center'
     }).setOrigin(0.5).setDepth(7);
     this.roomProps.push(title);
 
@@ -3939,7 +3940,7 @@ export class GameScene extends Phaser.Scene {
       const sview = this.add.rectangle(sp.x, sp.y, 104, 74, 0x1a1030, 0.5)
         .setStrokeStyle(2, rarityHex, 0.9).setDepth(6);
       const slabel = this.add.text(sp.x, sp.y - 52, this.shopSlotText(slot), {
-        color: rarityColor, fontFamily: 'monospace', fontSize: '14px', align: 'center'
+        color: rarityColor, fontFamily: FONT_STACK, fontSize: '14px', align: 'center'
       }).setOrigin(0.5).setDepth(7);
       this.roomProps.push(sview, slabel);
       return { slot, view: sview, label: slabel, bought: false };
@@ -3951,7 +3952,7 @@ export class GameScene extends Phaser.Scene {
     const investView = this.add.rectangle(ip.x, ip.y, 116, 58, 0x1a1030, 0.55)
       .setStrokeStyle(2, 0xb07cff, 0.9).setDepth(6);
     const investLabel = this.add.text(ip.x, ip.y, '◈ 定向投资\n[E] 投入 1 券', {
-      color: '#B07CFF', fontFamily: 'monospace', fontSize: '13px', align: 'center'
+      color: '#B07CFF', fontFamily: FONT_STACK, fontSize: '13px', align: 'center'
     }).setOrigin(0.5).setDepth(7);
     this.roomProps.push(investView, investLabel);
     this.merchant = { view, title, stands, investStand: { view: investView, label: investLabel } };
@@ -4389,7 +4390,7 @@ export class GameScene extends Phaser.Scene {
         .setBlendMode(Phaser.BlendModes.ADD)
         .setDepth(110);
       const label = this.add.text(this.player.x, this.player.y - 84, '蓄力中', {
-        fontFamily: 'monospace',
+        fontFamily: FONT_STACK,
         fontSize: '15px',
         color: '#FDE047'
       }).setOrigin(0.5).setDepth(111).setAlpha(0);
@@ -7659,7 +7660,7 @@ export class GameScene extends Phaser.Scene {
       .setStrokeStyle(2, def.color, 0.85)
       .setBlendMode(Phaser.BlendModes.ADD);
     this.extractionText = this.add.text(pos.x, pos.y, this.extractionLabel(), {
-      color: `#${def.color.toString(16).padStart(6, '0')}`, fontFamily: 'monospace', fontSize: '18px', align: 'center'
+      color: `#${def.color.toString(16).padStart(6, '0')}`, fontFamily: FONT_STACK, fontSize: '18px', align: 'center'
     }).setOrigin(0.5);
   }
 

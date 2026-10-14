@@ -1,0 +1,54 @@
+{
+  "generatedBy": "tools/build-fonts.mjs",
+  "charsetSize": 1773,
+  "fonts": [
+    {
+      "id": "noto-sans-sc",
+      "suffix": "cjk",
+      "weight": 400,
+      "file": "assets/fonts/noto-sans-sc-cjk-400.woff2",
+      "bytes": 233684,
+      "hash": "a30de664e5db0aea"
+    },
+    {
+      "id": "noto-sans-sc",
+      "suffix": "latin",
+      "weight": 400,
+      "file": "assets/fonts/noto-sans-sc-latin-400.woff2",
+      "bytes": 8560,
+      "hash": "ab2e547e71a1ae13"
+    },
+    {
+      "id": "noto-sans-sc",
+      "suffix": "cjk",
+      "weight": 600,
+      "file": "assets/fonts/noto-sans-sc-cjk-600.woff2",
+      "bytes": 237844,
+      "hash": "e420f9a8a463febd"
+    },
+    {
+      "id": "noto-sans-sc",
+      "suffix": "latin",
+      "weight": 600,
+      "file": "assets/fonts/noto-sans-sc-latin-600.woff2",
+      "bytes": 8580,
+      "hash": "0abc1ae8994ed89b"
+    },
+    {
+      "id": "zcool-qingke-huangyou",
+      "suffix": "cjk",
+      "weight": 400,
+      "file": "assets/fonts/zcool-qingke-huangyou-cjk-400.woff2",
+      "bytes": 384788,
+      "hash": "269735665ff6480f"
+    },
+    {
+      "id": "zcool-qingke-huangyou",
+      "suffix": "latin",
+      "weight": 400,
+      "file": "assets/fonts/zcool-qingke-huangyou-latin-400.woff2",
+      "bytes": 9472,
+      "hash": "c05c95265668cf69"
+    }
+  ]
+}
