@@ -99,6 +99,8 @@ export interface GameState {
    * 否则就变成了第二套局外货币，投资系统也就没有存在意义了。
    */
   coupons: number;
+  /** 本局已投入的催化券总数（撤离成功时累加进局外累计，用于解锁色谱图鉴） */
+  investedThisRun: number;
   /** 本局已触发过的事件 id（供 `once` 事件与事件链判定） */
   seenEvents: string[];
 }
@@ -106,6 +108,7 @@ export interface GameState {
 export const gameState: GameState = {
   valence: 1,
   maxValence: 1,
+  investedThisRun: 0,
   ehp: 100,
   ehpMax: 100,
   inner: 0,
@@ -234,6 +237,7 @@ export function resetRun(): void {
     bagCapacity: BASE_BAG_CAPACITY,
     carriedGear: [],
     coupons: 0,
+    investedThisRun: 0,
     seenEvents: []
   });
 }

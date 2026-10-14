@@ -31,6 +31,13 @@ const STORAGE_KEY = 'profile';
 
 export interface ProfileState {
   samples: number;
+  /**
+   * 跨局累计投资额（对标集成战略「前瞻性投资」的储备余额）。
+   *
+   * 存放在局外档案而非局内 state：它是**进度**而不是可消费的局内资源，
+   * 因此不会被死亡清零。解锁进度由它驱动（见 data/shop.ts 的 SPECTRUM_ENTRIES）。
+   */
+  totalInvested: number;
   equippedDyeId: string;
   /** 染色工作台选择的副染料（与主染料一起混色写入底槽） */
   equippedDyeSubId: string | null;
@@ -64,6 +71,7 @@ export interface ProfileState {
 
 export const profileState: ProfileState = {
   samples: 0,
+  totalInvested: 0,
   equippedDyeId: dyes[0]?.id ?? '',
   equippedDyeSubId: null,
   progress: { ...EMPTY_RELIC_PROGRESS },
@@ -83,6 +91,10 @@ export async function loadProfileFromStorage(): Promise<boolean> {
     const stored = await storageGet<Partial<ProfileState>>(STORAGE_KEY);
     if (!stored) return false;
     if (typeof stored.samples === 'number') profileState.samples = Math.max(0, stored.samples);
+    // 旧存档没有该字段：缺失时按 0 处理，解锁进度自然回退到未解锁
+    if (typeof stored.totalInvested === 'number' && Number.isFinite(stored.totalInvested)) {
+      profileState.totalInvested = Math.max(0, Math.floor(stored.totalInvested));
+    }
     if (typeof stored.equippedDyeId === 'string' && dyes.some((d) => d.id === stored.equippedDyeId)) {
       profileState.equippedDyeId = stored.equippedDyeId;
     }
@@ -151,6 +163,7 @@ export async function saveProfile(): Promise<void> {
   try {
     await storageSet(STORAGE_KEY, {
       samples: profileState.samples,
+      totalInvested: profileState.totalInvested,
       equippedDyeId: profileState.equippedDyeId,
       equippedDyeSubId: profileState.equippedDyeSubId,
       progress: profileState.progress,

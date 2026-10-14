@@ -7,7 +7,7 @@ import { getGear, pickGearDrop, GEAR_RARITY_META } from '../data/gear';
 import { COMBAT_POOL, EXTRACTION_DEFS, ROOM_THEMES, buildComposition, generateRoomDoors, generateStartRoom, makeCombatWaves, getLayerName, getLayerProgress, getLayerHpScale, getLayerSpeedScale, createFinalBossRoom, pickExtraction, settleExtractionSamples } from '../data/rooms';
 import type { EnemyKind, ExtractionDef, InstrumentOffer, RoomDef, RoomEnemyDef, RoomReward, RoomType } from '../data/rooms';
 import { availableEvents, optionAvailable, rollEvent, type EventContext, type EventDef, type EventOption, type EventOutcome } from '../data/events';
-import { canSpend, couponsForChest, couponsForRoom, rollShop, settleCoupons, spendCoupons, type ShopSlot } from '../data/shop';
+import { canSpend, couponsForChest, couponsForRoom, nextSpectrumGoal, rollShop, settleCoupons, spendCoupons, unlockedSpectrum, type ShopSlot } from '../data/shop';
 import { computeEvolutionStats, describeEvolution, NEUTRAL_EVOLUTION_STATS, type EvolutionStats } from '../data/evolution';
 
 /**
@@ -23,6 +23,8 @@ interface MerchantStall {
   view: Phaser.GameObjects.Rectangle;
   title: Phaser.GameObjects.Text;
   stands: MerchantStand[];
+  /** 定向投资台（与货架分开的第 5 个交互物） */
+  investStand?: { view: Phaser.GameObjects.Rectangle; label: Phaser.GameObjects.Text };
 }
 
 interface MerchantStand {
@@ -793,6 +795,10 @@ export class GameScene extends Phaser.Scene {
       gameState.dyeColor = equipped.hex;
       this.orbitColor = equipped.hex;
     }
+    // 染色进化必须**先于**装备/遗物效果结算：
+    // applyGearEffects() 里的 ehpMax 要乘 evolutionStats.hpMult，
+    // 若此时 stats 还是 NEUTRAL(1.0)，该倍率会被静默丢弃。
+    this.refreshEvolutionStats();
     // 应用染色槽效果（主/副/底三槽）
     this.applyDyeSlotEffects();
     // 应用遗物效果
@@ -1561,7 +1567,9 @@ export class GameScene extends Phaser.Scene {
       const changed = prev.filledSlots === 0
         || Math.abs(prev.damageMult - this.evolutionStats.damageMult) > 0.005
         || Math.abs(prev.hpMult - this.evolutionStats.hpMult) > 0.005;
-      if (changed) {
+      // create() 早期会先算一次进化（供 applyGearEffects 读 hpMult），
+      // 那时 player 还没建好 —— 没有落点就没有浮字位置，直接跳过。
+      if (changed && this.player) {
         this.showFloatingText(this.player.x, this.player.y - 150, `进化 · ${lines}`, '#67E8F9');
       }
     }
@@ -2787,6 +2795,10 @@ export class GameScene extends Phaser.Scene {
     // 背包容量与最大 EHP 是即时生效的派生值：扩容直接降低 §4.3 负载档位
     gameState.bagCapacity += eff.bagCapacity;
     gameState.ehpMax += eff.maxEhp;
+    // 装备的 maxEhp 是「加成值」，染色进化的 hpMult 是「倍率」——
+    // 两者要相加后再乘，否则 UI 显示更耐打、实际血量没变。
+    // （T14 对账：此前 hpMult 只参与浮字比较，从未进入 ehpMax）
+    gameState.ehpMax = Math.round((gameState.ehpMax + eff.maxEhp) * Math.max(0.1, this.evolutionStats.hpMult));
     gameState.ehp = gameState.ehpMax;
     if (this.gearMaxShield > 0) {
       gameState.shieldHp = Math.min(gameState.shieldHp + this.gearMaxShield, this.shieldCap());
@@ -3189,6 +3201,17 @@ export class GameScene extends Phaser.Scene {
         if (near && interactPressed) {
           resetQueuedActions();
           this.buyShopSlot(stand);
+          return;
+        }
+      }
+      // 投资台：与货架同用 E，但作用完全相反（花券换跨局进度而非战力）
+      const inv = this.merchant.investStand;
+      if (inv) {
+        const nearInv = Phaser.Math.Distance.Between(this.player.x, this.player.y, inv.view.x, inv.view.y) < 130;
+        inv.label.setAlpha(nearInv ? 1 : 0.45);
+        if (nearInv && interactPressed) {
+          resetQueuedActions();
+          this.investCoupons(inv.view.x, inv.view.y, false);
           return;
         }
       }
@@ -3854,7 +3877,16 @@ export class GameScene extends Phaser.Scene {
       return { slot, view: sview, label: slabel, bought: false };
     });
 
-    this.merchant = { view, title, stands };
+    // 投资台：货架之外的第 5 个交互物。刻意与货架分开摆放——
+    // 「花钱换战力」和「花钱换跨局进度」是相反的抉择，视觉上不该挨在一起。
+    const ip = this.clampToPlayArea(pos.x, pos.y + 290);
+    const investView = this.add.rectangle(ip.x, ip.y, 116, 58, 0x1a1030, 0.55)
+      .setStrokeStyle(2, 0xb07cff, 0.9).setDepth(6);
+    const investLabel = this.add.text(ip.x, ip.y, '◈ 定向投资\n[E] 投入 1 券', {
+      color: '#B07CFF', fontFamily: 'monospace', fontSize: '13px', align: 'center'
+    }).setOrigin(0.5).setDepth(7);
+    this.roomProps.push(investView, investLabel);
+    this.merchant = { view, title, stands, investStand: { view: investView, label: investLabel } };
   }
 
   /** 货架文案：价格必须一眼可见且能心算（定价全是 5 的倍数，见 data/shop.ts）。 */
@@ -3878,6 +3910,42 @@ export class GameScene extends Phaser.Scene {
     this.applyShopSlot(slot, stand.view.x, stand.view.y);
     this.playSfx('click', 0.8);
     this.cameraShake(40, 0.0015);
+  }
+
+  /**
+   * 定向投资（对标集成战略「前瞻性投资」，规格 H1.3）。
+   *
+   * 核心取舍：**1 券 → 1 投资储备**，券从局内消失，不折成样本。
+   * 这是一次故意的自我削弱——用本局战力换跨局解锁进度，所以它必须
+   * 「贵」到让玩家犹豫，而不是一个无脑刷的出口。
+   *
+   * 投入在撤离成功时才累加进 profileState.totalInvested；死亡则随局重置作废，
+   * 与「券只在活着撤离时兑现」保持同一套生死代价。
+   */
+  private investCoupons(x: number, y: number, all: boolean): void {
+    if (gameState.coupons <= 0) {
+      this.showFloatingText(x, y - 60, '没有可投入的券', '#94A3B8');
+      return;
+    }
+    // shop.ts 的 investCoupons 带 investReserveCap（余额上限）语义，
+    // 但本项目的余额就是玩家手上的券，天然受「券总量」约束，
+    // 因此这里直接按券数扣，不额外套一层余额上限。
+    const spend = Math.min(
+      gameState.coupons,
+      all ? gameState.coupons : BALANCE.economy2.investUnit
+    );
+    if (spend <= 0) {
+      this.showFloatingText(x, y - 60, '没有可投入的券', '#94A3B8');
+      return;
+    }
+    gameState.coupons -= spend;
+    gameState.investedThisRun += spend;
+    profileState.totalInvested += spend;
+    const next = nextSpectrumGoal(profileState.totalInvested);
+    const tip = next ? `（距「${next.name}」还差 ${next.cost - profileState.totalInvested}）` : '（图鉴已全解锁）';
+    this.showFloatingText(x, y - 70, `投入 ${spend} 券 · 累计 ${profileState.totalInvested}${tip}`, '#B07CFF');
+    this.playSfx('upgrade', 0.7);
+    this.emitVapor('G1', x, y, -Math.PI / 2, 0xB07CFF, 0.5);
   }
 
   /** 把货架商品的载荷落到 gameState 上（每个 kind 的效果都映射到既有状态字段）。 */
@@ -3971,6 +4039,11 @@ export class GameScene extends Phaser.Scene {
       this.chest = null;
     }
     if (this.merchant) {
+      // 投资台必须一起拆：它是 roomProps 里的常驻对象，
+      // 只清 display list 会让它换房后仍留在场上（与展台同样的坑）
+      this.merchant.investStand?.view.destroy();
+      this.merchant.investStand?.label.destroy();
+      this.merchant.investStand = undefined;
       this.merchant.view.destroy();
       this.merchant.title.destroy();
       // 展台也要拆，否则切房间后货架会跟着残留在场上
@@ -5949,7 +6022,12 @@ export class GameScene extends Phaser.Scene {
     // 暴击判定（活性位点 + 遗物「量子共振器」）
     // 进化的暴击率加成（S1.4）：纯度越高暴击率越高，与活性位点/遗物加算
     const isCrit = this.rng.float() < (this.boonCritChanceVal + this.relicCritChance / 100 + this.evolutionStats.critRateBonus);
-    const critExtra = isCrit ? this.boonCritBonus : 0;    // 祝福额外夺取：过载打击/链式反应/玻璃大炮 + 共振冲刺倍率
+    // 本作的「暴击」不是伤害倍率，而是额外夺取电子层（见 describeEvolution 的文案）。
+    // 因此 EvolutionStats.critMult（主通道强度）作用在暴击的额外层数上，
+    // 而不是套一个不存在的暴击伤害系数 —— 否则该属性就是永远不生效的死属性。
+    const critExtra = isCrit
+      ? this.boonCritBonus * Math.max(0.1, this.evolutionStats.critMult)
+      : 0;
     const extraHits = Math.floor((this.boonExtraElectronOxidize + this.relicOxidizeBonus / 10 + critExtra) * this.electronMult);
     for (let i = 0; i < extraHits && orbit.count > 0; i++) {
       annihilatePair(orbit);
@@ -7567,6 +7645,14 @@ export class GameScene extends Phaser.Scene {
         }
         gameState.samples = gained;
         profileState.samples += gained;
+        // 定向投资兑现：投入的券**不吃结算折扣**，也不折成样本——
+        // 它换的是跨局解锁进度。死亡则一并作废（investedThisRun 随局重置）。
+        if (gameState.investedThisRun > 0) {
+          const before = unlockedSpectrum(profileState.totalInvested).length;
+          profileState.totalInvested += gameState.investedThisRun;
+          const gained2 = unlockedSpectrum(profileState.totalInvested).length - before;
+          if (gained2 > 0) this.showFloatingText(this.player.x, this.player.y - 170, `色谱图鉴解锁 ×${gained2}`, '#B07CFF');
+        }
         applyProgress({
           samples: gained,
           kills: gameState.kills,
