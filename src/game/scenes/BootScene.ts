@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import { loadGameAssets } from '../utils/AssetLoader';
 import { loadProfileFromStorage } from '../state/ProfileState';
 import { loadBundledFonts, type FontLoadReport } from '../visual/FontLoader';
-import { ICON_NAMES, iconKey } from '../visual/IconSet';
+import { bakeIconTextures, type IconBakeReport } from '../visual/IconBaker';
 import { ensureFallbackTextures, TERRAIN_TEXTURE_KEYS } from '../utils/TextureGuard';
 
 /**
@@ -21,6 +21,8 @@ export class BootScene extends Phaser.Scene {
   private settled = false;
   /** 内置字体加载结果，供验收/开发浮层查看（规格要求中文加载失败即为验收失败）。 */
   public fontLoadReport: FontLoadReport | null = null;
+  /** 图标烘焙结果，供验收查看。 */
+  public iconBakeReport: IconBakeReport | null = null;
 
   public constructor() {
     super('BootScene');
@@ -45,12 +47,6 @@ export class BootScene extends Phaser.Scene {
       this.settle(true);
     }, LOAD_TIMEOUT_SEC * 1000);
     loadGameAssets(this);
-    // 内置几何 SVG 图标（R21：关键图标不许用 Emoji/字符）。
-    // 挂到同一个 loader 上，与其它资源共用进度条与超时兜底。
-    this.load.svg; // 类型确认
-    for (const name of ICON_NAMES) {
-      this.load.svg(iconKey(name), `${import.meta.env.BASE_URL}assets/icons/${name}.svg`, { width: 48, height: 48 });
-    }
   }
 
   /** 统一收口：complete 与超时都走这里，保证 finishLoad 只调一次。 */
@@ -77,6 +73,16 @@ export class BootScene extends Phaser.Scene {
     // 描边占位块顶替。缺了纹理至少还是「一块该在位置上的几何体」，
     // 而不是 Phaser 那张绿/洋红棋盘格（在暗背景下特别扎眼，且尺寸也未对齐）。
     ensureFallbackTextures(this, TERRAIN_TEXTURE_KEYS);
+
+    // 内置几何图标纹理（R21：关键图标不许用 Emoji/字符）。
+    // 用 Path2D + Canvas 烘焙，不走资源加载器 —— 实测 Phaser 的 SVG loader
+    // 在本项目环境下对全部图标静默失败（详见 IconBaker.ts 顶部说明）。
+    this.iconBakeReport = bakeIconTextures(document, (key, canvas) => {
+      this.textures.addCanvas(key, canvas);
+    });
+    if (!this.iconBakeReport.ok) {
+      console.warn('[icon] 烘焙失败：', this.iconBakeReport.failed);
+    }
 
     // 字体必须**先加载完再建文本**（规格 G2 MUST）：
     // Phaser 用回退字体量好文本宽度后再换字体，不会重新排版，

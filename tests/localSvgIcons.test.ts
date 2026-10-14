@@ -106,3 +106,28 @@ describe('T12 内联 SVG 渲染正确', () => {
     }
   });
 });
+describe('T12 图标纹理烘焙路径不依赖资源加载器', () => {
+  const boot = readFileSync(resolve(ROOT, 'src/game/scenes/BootScene.ts'), 'utf8');
+
+  it('不再使用 Phaser 的 load.svg（实测对本项目全部图标静默失败）', () => {
+    expect(boot, 'Phaser SVGFile.onProcess 会抛 hasAttribute 错且纹理一个都建不出来').not.toMatch(/load\.svg\(/);
+    expect(boot).not.toContain("load.svg;");
+  });
+
+  it('改为 Path2D + Canvas 烘焙，且在 create() 阶段完成', () => {
+    expect(boot).toContain('bakeIconTextures');
+    // 烘焙必须发生在 preload 之外：加载器链路已被证明不可靠
+    expect(boot).toMatch(/public create\(\)[\s\S]*?bakeIconTextures/);
+  });
+
+  it('烘焙结果有记录，失败必须可见（图标缺失不可静默）', () => {
+    expect(boot).toContain('iconBakeReport');
+    expect(boot).toMatch(/iconBakeReport\.ok|!this\.iconBakeReport\.ok/);
+  });
+
+  it('路径数据仍以 iconPaths 为唯一来源（烘焙与内联 SVG 同源）', () => {
+    const baker = readFileSync(resolve(ROOT, 'src/game/visual/IconBaker.ts'), 'utf8');
+    expect(baker).toMatch(/import \{ ICON_PATHS \} from '\.\/iconPaths'/);
+    expect(baker).toContain('new Path2D(');
+  });
+});
