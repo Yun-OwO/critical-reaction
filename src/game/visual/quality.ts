@@ -1,3 +1,5 @@
+import { notifySettingsChanged } from '../state/SettingsState';
+
 export type VisualQuality = 'auto' | 'low' | 'medium' | 'high';
 
 export interface VisualProfile {
@@ -19,8 +21,8 @@ export interface VisualProfile {
 const STORAGE_KEY = 'critical-reaction-visual-quality';
 
 const PROFILES: Record<Exclude<VisualQuality, 'auto'>, VisualProfile> = {
-  // 低质量（移动端/低端设备）：关闭 Bloom 后处理、单层光晕、粒子减半 —— 渲染开销优先
-  low: { glowLayers: 1, glowAlpha: 0.4, shadowAlpha: 0.18, particleScale: 0.55, ambientAlpha: 0.04, bloomEnabled: false, shadowsEnabled: true, fogParticlesPerSpot: 12, fogParticlesPerBand: 5, fogParticlesPerMist: 6, orbitSegments: 24, maxParticles: 360 },
+  // 低档减采样/数量，不删除画风；Bloom 只由用户开关关闭。
+  low: { glowLayers: 1, glowAlpha: 0.4, shadowAlpha: 0.18, particleScale: 0.55, ambientAlpha: 0.04, bloomEnabled: true, shadowsEnabled: true, fogParticlesPerSpot: 12, fogParticlesPerBand: 5, fogParticlesPerMist: 6, orbitSegments: 24, maxParticles: 360 },
   medium: { glowLayers: 3, glowAlpha: 0.7, shadowAlpha: 0.32, particleScale: 0.8, ambientAlpha: 0.07, bloomEnabled: true, shadowsEnabled: true, fogParticlesPerSpot: 24, fogParticlesPerBand: 9, fogParticlesPerMist: 10, orbitSegments: 36, maxParticles: 800 },
   high: { glowLayers: 4, glowAlpha: 1, shadowAlpha: 0.42, particleScale: 1, ambientAlpha: 0.1, bloomEnabled: true, shadowsEnabled: true, fogParticlesPerSpot: 38, fogParticlesPerBand: 14, fogParticlesPerMist: 16, orbitSegments: 48, maxParticles: 1400 }
 };
@@ -32,20 +34,13 @@ function detectQuality(): Exclude<VisualQuality, 'auto'> {
   const touch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
   const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 4;
   const cores = navigator.hardwareConcurrency ?? 4;
-  // 真实缺陷：**只要检测到触屏就直接判为 low**。
-  // 于是一台旗舰手机（8 核 / 8GB）也会拿到最低档：
-  //   bloomEnabled=false → 完全没有 Bloom
-  //   glowLayers=1       → attachGlowFor 直接返回 null，物件无 Glow
-  //   maxParticles=360 / particleScale=0.55 → 光雾几乎看不见
-  // 表现就是「做了这么多光影工作，手机上什么都看不到」。
-  //
-  // 触屏只说明**输入方式**，不代表渲染能力。
-  // 改为以内存/核心数判定，并对触屏做**轻微保守**而非一刀切。
+  // 触屏是输入方式，不代表 GPU 能力。仅把内存 / 核心数作为初始启发值；
+  // 不能将此判定当硬件性能实测，也不能用它解释所有视觉问题。
   if (memory <= 2 || cores <= 2) return 'low';
   if (memory >= 8 && cores >= 8 && !touch) return 'high';
   if (memory >= 4 && cores >= 6) return touch ? 'medium' : 'high';
   // 触屏且规格一般 → 中档（性能好于原来的 low，且开启 Bloom）
-  return touch ? 'medium' : 'medium';
+  return 'medium';
 }
 
 export function loadVisualQuality(): VisualQuality {
@@ -61,12 +56,16 @@ export function loadVisualQuality(): VisualQuality {
 
 export function setVisualQuality(quality: VisualQuality): void {
   selectedQuality = quality;
-  if (typeof window === 'undefined') return;
   try {
-    window.localStorage.setItem(STORAGE_KEY, quality);
+    if (typeof window !== 'undefined') window.localStorage.setItem(STORAGE_KEY, quality);
   } catch {
-    selectedQuality = 'auto';
+    // 存储不可用不应撤销玩家本次选择。
   }
+  notifySettingsChanged();
+}
+
+export function getEffectiveVisualQuality(): Exclude<VisualQuality, 'auto'> {
+  return selectedQuality === 'auto' ? detectQuality() : selectedQuality;
 }
 
 export function getVisualQuality(): VisualQuality {
@@ -74,8 +73,7 @@ export function getVisualQuality(): VisualQuality {
 }
 
 export function getVisualProfile(): VisualProfile {
-  const quality = selectedQuality === 'auto' ? detectQuality() : selectedQuality;
-  return PROFILES[quality];
+  return PROFILES[getEffectiveVisualQuality()];
 }
 
 export function visualEffectsSummary(): { bloom: boolean; shadows: boolean } {

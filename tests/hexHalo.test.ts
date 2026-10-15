@@ -5,10 +5,11 @@
  * 半径/透明度失控（烧屏）、动画周期单位错乱（不动或疯转）、
  * 关闭开关后仍显示（规格：装饰不得喧宾夺主）。
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import Phaser from 'phaser';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { DEFAULT_HEX_HALO } from '../src/game/visual/HexHalo';
+import { DEFAULT_HEX_HALO, HexHalo } from '../src/game/visual/HexHalo';
 import { getSettings } from '../src/game/state/SettingsState';
 
 describe('T-HALO 默认外观', () => {
@@ -44,6 +45,26 @@ describe('T-HALO 默认外观', () => {
     const spin = DEFAULT_HEX_HALO.spinMs!;
     expect(breathe).toBeGreaterThan(400);
     expect(spin).toBeGreaterThan(breathe);
+  });
+});
+
+describe('光晕真实绘制行为（不是仅存在配置字段）', () => {
+  it('ADD、正圆内核、关闭时不绘制，均作用于真实绘图入口', () => {
+    const g = Object.fromEntries(['setDepth', 'setBlendMode', 'clear', 'fillStyle',
+      'fillCircle', 'beginPath', 'moveTo', 'lineTo', 'closePath', 'lineStyle',
+      'strokePath'].map(key => [key, vi.fn().mockReturnThis()]));
+    const scene = { add: { graphics: () => g } } as unknown as Phaser.Scene;
+    const halo = new HexHalo(scene, 10, 20);
+    expect(g.setBlendMode).toHaveBeenCalledWith(Phaser.BlendModes.ADD);
+    expect(g.fillCircle).toHaveBeenCalledWith(10, 20, expect.any(Number));
+    halo.setColor(0xff8a4c);
+    halo.update(16);
+    expect(g.lineStyle).toHaveBeenCalledWith(2, 0xff8a4c, expect.any(Number));
+    g.fillCircle.mockClear(); g.strokePath.mockClear();
+    halo.setAlphaScale(0);
+    halo.update(16);
+    expect(g.fillCircle).not.toHaveBeenCalled();
+    expect(g.strokePath).not.toHaveBeenCalled();
   });
 });
 

@@ -100,7 +100,6 @@ export class UIScene extends Phaser.Scene {
   private bossBarFill!: Phaser.GameObjects.Rectangle;
   private bossPhasePips: Phaser.GameObjects.Arc[] = [];
   // ---- 全屏层 ----
-  private vignette!: Phaser.GameObjects.Image;
   private dangerVignette!: Phaser.GameObjects.Image;
   /** 受伤红闪：剩余秒数 / 总时长 / 峰值 alpha，见 flashDamage()。 */
   private hurtFlashTimer = 0;
@@ -166,8 +165,7 @@ export class UIScene extends Phaser.Scene {
     // 内部分辨率变化（全屏切换重算比例）时重建全部 HUD/控件，让布局按新比例生效
     this.scale.on(Phaser.Scale.Events.RESIZE, this.onGameResize, this);
 
-    // ---- 全屏渐晕（静态暗角 + 动态危险红晕）：预烘焙成贴图，避免每帧重画描边环 ----
-    this.vignette = this.buildVignette('ui-vignette', 0x020810, 0.016, 7).setDepth(1);
+    // 普通暗角由世界相机统一合成；这里仅保留有效受伤 / 危险反馈，避免双重压暗。
     this.dangerVignette = this.buildVignette('ui-danger-vignette', 0xff2040, 0.05, 6).setDepth(2);
     this.dangerVignette.setAlpha(0);
 

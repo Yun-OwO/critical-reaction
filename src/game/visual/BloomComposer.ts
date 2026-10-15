@@ -6,12 +6,10 @@
  * 三个「光影质量」档拿到的是**完全相同**的参数——也就是说设置里的
  * 质量选择对 Bloom 毫无作用。
  *
- * 这里把参数解析成纯函数：按档位给出**两档尺度**（近层紧致 / 远层弥散），
- * 低端档自动收掉远层与模糊步数，高端档才拉满。渲染侧只负责把结果
- * 交给 Phaser，不在这里做渲染决策。
+ * 按档位解析参数；near / far 是目标配置，当前运行时仅使用一条宽半径链。
+ * 参数折中不等于双尺度，真正近 / 远输出仍待实现。
  *
- * 为什么不叠加三层以上：每多一层就是一次全屏 render target 往返，
- * 而本作是 2.5D 精灵场景，全屏 pass 的边际观感收益递减极快、成本却是线性涨。
+ * 每条链包含 threshold / blur passes / blend，不根据配置对象数猜 GPU 成本。
  */
 
 import type { VisualProfile } from './quality';
@@ -115,19 +113,8 @@ export function bloomCost(tier: QualityTier): number {
 /**
  * 把两档尺度合并成**单个** Bloom 参数对象。
  *
- * ## 为什么不叠两条 pipeline（卡死修复）
- *
- * `Phaser.Actions.AddEffectBloom(camera, cfg)` 每调用一次就给相机挂一条
- * **全屏 parallel filter链**（threshold → blur → blend）。原先按「近/远两档」
- * 各调一次，等于在主相机上叠了**两条**全屏链，且远档 blurRadius 达 20px、
- * blurSteps 4 —— 填充率直接翻倍再乘上一个大半径。
- *
- * 这在移动端 GPU 上表现为：进入战斗（粒子量激增、Bloom 生效）时直接卡死。
- * 全屏 pass 是纯填充率开销，与场景复杂度无关，叠加两条在中低端机上是必卡的量级。
- *
- * 所以改为**一条 pipeline 内混合两档**：宽半径承载「远层泛光」，
- * 阈值取近层值（灯芯必须能过阈），混合量按远近折中。
- * 观感上仍是「有层次的发光」，但成本回到单条链。
+ * 一条 chain 内含 threshold / 多个 blur pass / blend，并非一个全屏 pass。
+ * 之前“卡死”已定位为未绑定的 RNG 回调，不能将双链成本猜测当作原因。
  *
  * @returns 传给 AddEffectBloom 的单个参数对象；未启用时返回 null
  */
@@ -152,9 +139,7 @@ export function resolveBloomConfig(
 /**
  * 档位是否应当被启用。
  *
- * 除了档位与用户开关，还要求 WebGL 与 `glowLayers >= 3` —— 与既有
- * `attachGlowFor` 的门槛保持一致，避免出现「相机有 Bloom 但物件没有」的
- * 半吊子状态（那看起来像画面糊了，而不是发光）。
+ * 只看用户开关、后端、档位；物件是否使用独立 Glow 不是 Bloom 的前提。
  */
 export function shouldApplyCameraBloom(
   tier: QualityTier,
@@ -165,6 +150,5 @@ export function shouldApplyCameraBloom(
   if (!userEnabled) return false;
   if (!isWebGL) return false;
   if (!profile.bloomEnabled) return false;
-  if (profile.glowLayers < 3) return false;
   return BLOOM_TIERS[tier]?.enabled ?? false;
 }

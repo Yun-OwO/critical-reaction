@@ -9,9 +9,10 @@
  *
  * 这些断言锁死「按物理尺寸判定」，防止回退到按 CSS px。
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { getEffectiveVisualQuality, getVisualProfile, setVisualQuality } from '../src/game/visual/quality';
 import {
   MIN_READABLE_MM,
   MIN_READABLE_CSS_FLOOR,
@@ -152,27 +153,28 @@ describe('移动端字号：赋值顺序与覆盖范围（真机回归）', () =
   });
 });
 
-describe('画质档位：触屏不等于低画质（真机「什么都看不到」的根因）', () => {
-  const q = readFileSync(resolve(__dirname, '..', 'src/game/visual/quality.ts'), 'utf8');
-
-  it('不再因为触屏就直接判 low', () => {
-    // 真实缺陷：`if (touch || memory <= 2 || cores <= 2) return 'low';`
-    // 旗舰手机（8核/8GB）也被判 low，于是：
-    //   bloomEnabled=false → 完全没有 Bloom
-    //   glowLayers=1       → attachGlowFor 返回 null，物件无 Glow
-    //   maxParticles=360/particleScale=0.55 → 光雾几乎不可见
-    // 用户看到的就是「做了这么多光影，手机上什么都没有」。
-    expect(q, '触屏不得作为低画质的独立条件').not.toMatch(/if \(touch \|\| memory <= 2 \|\| cores <= 2\) return 'low';/);
+describe('画质档位：触屏不等于低画质（不作为所有视觉缺陷的单一解释）', () => {
+  it('触屏高规格设备不会直接判 low', () => {
+    vi.stubGlobal('navigator', { maxTouchPoints: 5, deviceMemory: 8, hardwareConcurrency: 8 });
+    try {
+      setVisualQuality('auto');
+      expect(getEffectiveVisualQuality()).toBe('medium');
+    } finally { vi.unstubAllGlobals(); }
   });
 
   it('低画质只由真实硬件指标触发', () => {
-    expect(q).toMatch(/if \(memory <= 2 \|\| cores <= 2\) return 'low';/);
+    vi.stubGlobal('navigator', { maxTouchPoints: 0, deviceMemory: 2, hardwareConcurrency: 8 });
+    try {
+      setVisualQuality('auto');
+      expect(getEffectiveVisualQuality()).toBe('low');
+    } finally { vi.unstubAllGlobals(); }
   });
 
-  it('触屏设备至少能拿到开启 Bloom 的档位', () => {
-    // medium/high 的 bloomEnabled 均为 true；low 为 false。
-    const quality = readFileSync(resolve(__dirname, '..', 'src/game/visual/quality.ts'), 'utf8');
-    expect(quality).toMatch(/low: \{[^}]*bloomEnabled: false/);
-    expect(quality).toMatch(/medium: \{[^}]*bloomEnabled: true/);
+  it('所有档位保留 Bloom（开关由玩家决定，不因低档强制关闭）', () => {
+    for (const tier of ['low', 'medium', 'high'] as const) {
+      setVisualQuality(tier);
+      expect(getVisualProfile().bloomEnabled).toBe(true);
+    }
+    setVisualQuality('auto');
   });
 });

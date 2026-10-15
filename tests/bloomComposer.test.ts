@@ -8,8 +8,6 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import {
   BLOOM_TIERS,
   bloomCost,
@@ -105,8 +103,8 @@ describe('T05 启用门槛', () => {
     expect(shouldApplyCameraBloom('high', PROFILE, true, false)).toBe(false);
   });
 
-  it('glowLayers 不足 → 不应用（避免半吊子发光）', () => {
-    expect(shouldApplyCameraBloom('high', { bloomEnabled: true, glowLayers: 2 }, true, true)).toBe(false);
+  it('独立物件 Glow 层数不是共享 Bloom 的前提（低档也保留画风）', () => {
+    expect(shouldApplyCameraBloom('low', { bloomEnabled: true, glowLayers: 1 }, true, true)).toBe(true);
   });
 
   it('档位关闭 Bloom → 不应用', () => {
@@ -118,30 +116,9 @@ describe('T05 启用门槛', () => {
   });
 });
 
-describe('T05 GameScene 已接线', () => {
-  const game = readFileSync(resolve(__dirname, '..', 'src/game/scenes/GameScene.ts'), 'utf8');
-
-  it('不再使用写死的单档 Bloom 参数', () => {
-    expect(game, '应通过 resolveBloomConfig 取单链参数').toMatch(/resolveBloomConfig/);
-    expect(game, '旧的写死组合已被替换').not.toMatch(/blurRadius:\s*6,\s*\n\s*blurSteps:\s*3/);
-  });
-
-  it('只挂一条全屏 Bloom 链（卡死回归防线）', () => {
-    // 每调一次 AddEffectBloom 就给相机加一条全屏 threshold+blur+blend 链。
-    // 两档各调一次 → 叠成两条 → 填充率翻倍 → 移动端进入战斗即卡死。
-    expect(game).not.toMatch(/for \(const scale of scales\)/);
-    // 源码里只应有一处 AddEffectBloom 调用点，且不在循环内
-    const calls = game.match(/AddEffectBloom\(/g) ?? [];
-    expect(calls.length).toBe(1);
-    expect(game).toMatch(/Phaser\.Actions\.AddEffectBloom\(this\.cameras\.main, bloomCfg\)/);
-  });
-
-  it('启用判定走统一门槛', () => {
-    expect(game).toMatch(/shouldApplyCameraBloom/);
-  });
-});
-
-describe('T05 单链 Bloom 混合两档（卡死修复）', () => {
+// 真实接线、设置开关和 chain 数由 worldPostFx.test.ts + 浏览器回归检查，
+// 不再通过场景源码里出现某个函数名来声称“已接线”。
+describe('T05 当前单链参数折中（不等于双尺度输出）', () => {
   it('关闭 Bloom 时返回 null（不挂链）', () => {
     expect(resolveBloomConfig('high', false)).toBeNull();
   });
@@ -180,8 +157,7 @@ describe('T05 单链 Bloom 混合两档（卡死修复）', () => {
     expect(c.blurQuality).toBe(Math.max(spec.near.blurQuality, spec.far.blurQuality));
   });
 
-  it('全屏 pass 数量恒为 1（这是卡死的直接原因）', () => {
-    // resolveBloomScales 仍可返回两档用于诊断，但实际只允许应用一条
+  it('返回一个配置对象（不是 pass / GPU 成本证据）', () => {
     const cfg = resolveBloomConfig('high', true);
     expect(cfg).not.toBeNull();
     expect(Array.isArray(cfg)).toBe(false);

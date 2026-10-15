@@ -1,0 +1,29 @@
+{
+  "scope": "T04 repair-01 vertical slice only; remaining assets not approved or migrated",
+  "assets": [
+    {
+      "id": "hydrogen-core", "sourcePath": "assets/sprites/actors/hydrogen-core.svg",
+      "outputPath": null, "sourceHash": "a4e0a19d9a8ee9c1cace3dd333ada5e7d0f9f3b83694810159f7f4650a47ce53",
+      "license": "project-original", "role": "player", "anchor": [0.5, 0.5],
+      "heightModel": "sprite; no geometric depth", "materialFamily": "baked-neon-vector",
+      "emissiveMask": null, "normalMask": null, "roughnessMask": null, "atlasFrame": null,
+      "reason": "SVG rasterized by existing loader; no PBR/SSR masks or atlas yet"
+    },
+    {
+      "id": "free-radical", "sourcePath": "assets/sprites/enemies/free-radical.svg",
+      "outputPath": null, "sourceHash": "1321ac3f8d3ce320a981a94d69809723cf91787b21297221daace55320c0bcb9",
+      "license": "project-original", "role": "chaser", "anchor": [0.5, 0.5],
+      "heightModel": "sprite; no geometric depth", "materialFamily": "baked-neon-vector",
+      "emissiveMask": null, "normalMask": null, "roughnessMask": null, "atlasFrame": null,
+      "reason": "closed triangular silhouette; no PBR/SSR masks or atlas yet"
+    },
+    {
+      "id": "photom", "sourcePath": "assets/sprites/enemies/photom.svg",
+      "outputPath": null, "sourceHash": "088980cb5c2009ef6eb0a8439de24002e65c7e9cbde65d76a4a9a251c050f7a2",
+      "license": "project-original", "role": "sniper", "anchor": [0.5, 0.5],
+      "heightModel": "sprite; no geometric depth", "materialFamily": "baked-neon-vector",
+      "emissiveMask": null, "normalMask": null, "roughnessMask": null, "atlasFrame": null,
+      "reason": "closed diamond and circular lens; no PBR/SSR masks or atlas yet"
+    }
+  ]
+}

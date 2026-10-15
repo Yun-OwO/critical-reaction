@@ -1,53 +1,65 @@
 /**
  * 主体体积感测试（计划 §4.3 / §11.4）。
  *
- * 像素实测的由来：把玩家主体从 ADD 改成普通混合（实体感前提）后，
- * 原 SVG 暗面+中间调只占 3.7%、亮面 17.4% —— 几乎纯线条，
- * 普通混合下会淡到几乎看不见（hasVolume: false）。
- * 重画后中间调 22.4%、亮面 6.5%，才真正"有体积"。
- *
- * 本测试把这条客观标准锁住：后续所有主体（玩家/敌人/Boss）都必须满足。
+ * 使用 Chromium Canvas2D 真实光栅化，按 alpha 权重统计可见像素。
+ * 旧测试只是统计源码颜色词数，不能证明任何面积 / 体积感，已移除。
+ * 明暗面积只用于技术回归，不是美术验收。
  */
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { chromium } from 'playwright';
 
 const ROOT = resolve(__dirname, '..');
 
-/** 解析 SVG 里的 fill 颜色，统计明暗分布（不渲染，纯文本分析）。 */
-function analyzeSvg(rel: string): { dark: number; mid: number; bright: number; total: number } {
-  const svg = readFileSync(resolve(ROOT, rel), 'utf8');
-  const colors: number[] = [];
-  // stop-color / fill / stroke 里的 #rrggbb
-  for (const m of svg.matchAll(/#([0-9a-fA-F]{6})\b/g)) {
-    colors.push(parseInt(m[1], 16));
-  }
-  let dark = 0;
-  let mid = 0;
-  let bright = 0;
-  for (const c of colors) {
-    const l = ((c >> 16) & 0xff) * 0.299 + ((c >> 8) & 0xff) * 0.587 + (c & 0xff) * 0.114;
-    if (l < 60) dark += 1;
-    else if (l < 140) mid += 1;
-    else bright += 1;
-  }
-  return { dark, mid, bright, total: colors.length };
-}
+interface PixelStats { dark: number; mid: number; bright: number; total: number }
+const stats = new Map<string, PixelStats>();
+const files = ['assets/sprites/actors/hydrogen-core.svg', ...[
+  'free-radical', 'oxidizer', 'polymer', 'reducer', 'monomer', 'photom', 'catalyst', 'acid-drop',
+  'boss-titration', 'boss-electrolysis', 'boss-chain', 'boss-oxidation'
+].map(name => `assets/sprites/enemies/${name}.svg`)];
 
-/** 亮度工具（与上面一致）。 */
-function lum(hex: number): number {
-  return ((hex >> 16) & 0xff) * 0.299 + ((hex >> 8) & 0xff) * 0.587 + (hex & 0xff) * 0.114;
-}
+beforeAll(async () => {
+  const browser = await chromium.launch({ args: ['--no-sandbox'] });
+  try {
+    const page = await browser.newPage();
+    for (const file of files) {
+      const svg = readFileSync(resolve(ROOT, file)).toString('base64');
+      stats.set(file, await page.evaluate(async data => {
+        const image = new Image();
+        image.src = `data:image/svg+xml;base64,${data}`;
+        await image.decode();
+        const canvas = document.createElement('canvas');
+        canvas.width = 128; canvas.height = 128;
+        const ctx = canvas.getContext('2d')!;
+        ctx.drawImage(image, 0, 0, 128, 128);
+        const pixels = ctx.getImageData(0, 0, 128, 128).data;
+        const out = { dark: 0, mid: 0, bright: 0, total: 0 };
+        for (let i = 0; i < pixels.length; i += 4) {
+          const alpha = pixels[i + 3] / 255;
+          const l = pixels[i] * 0.299 + pixels[i + 1] * 0.587 + pixels[i + 2] * 0.114;
+          out.total += alpha;
+          if (l < 60) out.dark += alpha;
+          else if (l < 140) out.mid += alpha;
+          else out.bright += alpha;
+        }
+        return out;
+      }, svg));
+    }
+  } finally { await browser.close(); }
+}, 60000);
+
+function analyzeSvg(rel: string): PixelStats { return stats.get(rel)!; }
 
 describe('玩家主体：体积感（普通混合下可读）', () => {
-  const a = analyzeSvg('assets/sprites/actors/hydrogen-core.svg');
+  let a: PixelStats;
+  beforeAll(() => { a = analyzeSvg('assets/sprites/actors/hydrogen-core.svg'); });
 
-  it('解析出了足够多的颜色样本', () => {
-    expect(a.total).toBeGreaterThan(5);
+  it('有实际可见面积，不是空纹理', () => {
+    expect(a.total).toBeGreaterThan(1000);
   });
 
   it('暗面与中间调占多数（体积的来源）', () => {
-    // 纯线条 SVG 的 mid+dark 占比会远低于此；重画后实测 22.4% 中间调
     const volume = (a.dark + a.mid) / a.total;
     expect(volume, '暗面+中间调占比过低，普通混合下会淡').toBeGreaterThan(0.45);
   });
@@ -64,7 +76,6 @@ describe('玩家主体：体积感（普通混合下可读）', () => {
 
   it('用渐变做明暗过渡，而不是纯色平涂', () => {
     const svg = readFileSync(resolve(ROOT, 'assets/sprites/actors/hydrogen-core.svg'), 'utf8');
-    expect(svg, '应有 bodyShade 渐变提供体积').toContain('bodyShade');
     expect(svg).toContain('linearGradient');
   });
 });
@@ -119,9 +130,7 @@ describe('敌人主体：保留化学身份的同时有体积', () => {
   it('每个敌人 SVG 都有暗面与中间调', () => {
     for (const name of enemies) {
       const a = analyzeSvg(`assets/sprites/enemies/${name}.svg`);
-      // acid-drop 是原本就合格的水滴曲线：只用 2 个颜色（深青描边 + 内层），
-      // 结构上是"实心轮廓 + 内层"而非同心圆图标，门槛放低到 >1。
-      expect(a.total, `${name} 颜色样本过少`).toBeGreaterThan(1);
+      expect(a.total, `${name} 可见像素不足`).toBeGreaterThan(100);
       expect(a.dark + a.mid, `${name} 缺少暗面/中间调 → 普通混合下会淡`).toBeGreaterThan(0);
     }
   });
@@ -129,9 +138,7 @@ describe('敌人主体：保留化学身份的同时有体积', () => {
   it('每个 Boss SVG 都有暗面与中间调', () => {
     for (const name of bosses) {
       const a = analyzeSvg(`assets/sprites/enemies/${name}.svg`);
-      // acid-drop 是原本就合格的水滴曲线：只用 2 个颜色（深青描边 + 内层），
-      // 结构上是"实心轮廓 + 内层"而非同心圆图标，门槛放低到 >1。
-      expect(a.total, `${name} 颜色样本过少`).toBeGreaterThan(1);
+      expect(a.total, `${name} 可见像素不足`).toBeGreaterThan(100);
       expect(a.dark + a.mid, `${name} 缺少暗面/中间调`).toBeGreaterThan(0);
     }
   });

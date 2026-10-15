@@ -2,6 +2,18 @@ import type Phaser from 'phaser';
 
 const STORAGE_PREFIX = 'critical-reaction-setting-';
 
+const settingsListeners = new Set<() => void>();
+
+/** 设置意图同步广播；即使世界暂停，也不能只改菜单文字而不改渲染。 */
+export function notifySettingsChanged(): void {
+  for (const listener of settingsListeners) listener();
+}
+
+export function subscribeSettingsChanged(listener: () => void): () => void {
+  settingsListeners.add(listener);
+  return () => { settingsListeners.delete(listener); };
+}
+
 function readBool(key: string, defaultValue: boolean): boolean {
   try {
     const v = window.localStorage.getItem(`${STORAGE_PREFIX}${key}`);
@@ -135,4 +147,5 @@ export function toggleSetting(key: string): void {
   } else if (typeof val === 'number') {
     writeString(key, String(val));
   }
+  notifySettingsChanged();
 }

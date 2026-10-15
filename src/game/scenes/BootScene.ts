@@ -89,7 +89,7 @@ export class BootScene extends Phaser.Scene {
     // 于是字距/换行全部错位——表现为「进大厅后文字挤成一团」。
     // 加载失败不阻断游戏（宁可回退系统字体也不能卡在启动画面），
     // 但会记录下来供验收查看——规格把中文加载失败列为验收失败项。
-    void loadBundledFonts().then((report) => {
+    const fontsReady = loadBundledFonts().then((report) => {
       if (!report.ok) {
         console.warn('[font] 部分内置字体加载失败：', report.failed);
       }
@@ -98,10 +98,11 @@ export class BootScene extends Phaser.Scene {
       /* 已在 loadBundledFonts 内部兜底，这里只是不让异常冒泡卡住启动 */
     });
 
-    // 等 overlay 淡出后再切场景
+    // 等 overlay 淡出、字体和档案都就绪。旧实现只比较源码先后顺序，
+    // 实际没有等待字体 Promise，慢加载时大厅会用回退字体测量文本。
     this.time.delayedCall(800, () => {
-      void loadProfileFromStorage().finally(() => {
-        this.scene.start('LobbyScene');
+      void Promise.all([fontsReady, loadProfileFromStorage().catch(() => {})]).then(() => {
+        if (this.sys.isActive()) this.scene.start('LobbyScene');
       });
     });
   }

@@ -18,11 +18,7 @@ import { HP_PER_VALENCE } from '../combat/derivedStats';
 import { contactShadow } from '../visual/AoBaker';
 import { HexHalo, DEFAULT_HEX_HALO } from '../visual/HexHalo';
 import { LightPool, PLAYER_LIGHT_POOL, createLightPoolTexture } from '../visual/LightPool';
-import {
-  resolveBloomConfig,
-  shouldApplyCameraBloom,
-  type QualityTier
-} from '../visual/BloomComposer';
+import { WorldPostFx } from '../visual/WorldPostFx';
 import { canSpend, couponsForChest, couponsForRoom, nextSpectrumGoal, rollShop, settleCoupons, spendCoupons, unlockedSpectrum, type ShopSlot } from '../data/shop';
 import { computeEvolutionStats, describeEvolution, NEUTRAL_EVOLUTION_STATS, type EvolutionStats } from '../data/evolution';
 
@@ -533,8 +529,9 @@ export class GameScene extends Phaser.Scene {
   private playerShadowInner!: Phaser.GameObjects.Ellipse;
   private playerGlow!: Phaser.GameObjects.Arc;
   private playerHexHalo!: HexHalo;
-  /** 地面光池：场景的主要光源（Hades 光影母题） */
+  /** 跟随模式色的地面局部补光（ADD 近似）。 */
   private playerLightPool!: LightPool;
+  private worldPostFx!: WorldPostFx;
   private playerGlowOuter!: Phaser.GameObjects.Arc;
   private playerInnerGlow!: Phaser.GameObjects.Arc;
   private waveIndex = 0;
@@ -617,6 +614,10 @@ export class GameScene extends Phaser.Scene {
 
   /** 状态面板开关（TAB / ☰ 按钮）：打开即暂停游戏，快照当前祝福/装备/属性。 */
   private statusPanelOpen = false;
+  private readonly onStatusBackdropClick = (event: MouseEvent): void => {
+    if (event.target === event.currentTarget) this.closeStatusPanel();
+  };
+  private readonly onStatusCloseClick = (): void => { this.closeStatusPanel(); };
   private onStatusPanelKey = (e: KeyboardEvent): void => {
     if (e.key !== 'Tab') return;
     e.preventDefault();
@@ -627,9 +628,7 @@ export class GameScene extends Phaser.Scene {
     const overlay = document.getElementById('status-overlay');
     if (!overlay) return;
     if (this.statusPanelOpen) {
-      overlay.classList.remove('show');
-      this.statusPanelOpen = false;
-      this.scene.resume();
+      this.closeStatusPanel();
       return;
     }
     if (this.playerDying || this.upgradeSelectionActive) return;
@@ -640,6 +639,13 @@ export class GameScene extends Phaser.Scene {
     this.statusPanelOpen = true;
     this.tutorial?.notifyStatusPanel();
     this.scene.pause();
+  }
+
+  private closeStatusPanel(): void {
+    if (!this.statusPanelOpen) return;
+    document.getElementById('status-overlay')?.classList.remove('show');
+    this.statusPanelOpen = false;
+    this.scene.resume();
   }
 
   /** 构建状态面板快照：电子状态 → 属性 → 祝福 → 装备 → 武器。 */
@@ -775,11 +781,9 @@ export class GameScene extends Phaser.Scene {
     // 状态面板：TAB 开关（窗口级监听，场景暂停时依然可用），遮罩点击空白处关闭
     this.input.keyboard?.addCapture('TAB');
     window.addEventListener('keydown', this.onStatusPanelKey);
-    document.getElementById('status-overlay')?.addEventListener('click', (e) => {
-      if (e.target === e.currentTarget) this.toggleStatusPanel();
-    });
+    document.getElementById('status-overlay')?.addEventListener('click', this.onStatusBackdropClick);
     // 面板内常驻关闭按钮：移动端无键盘，且面板可能盖满遮罩，空白处点击不可靠
-    document.getElementById('status-close')?.addEventListener('click', () => this.toggleStatusPanel());
+    document.getElementById('status-close')?.addEventListener('click', this.onStatusCloseClick);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       // 离屏裁剪表必须清空：GameScene 每次启动都重新注册，
       // 不清的话重启 N 次后这张表就是 N 倍悬挂引用，
@@ -789,6 +793,8 @@ export class GameScene extends Phaser.Scene {
       this.audio?.destroy();
       this.audio = null;
       window.removeEventListener('keydown', this.onStatusPanelKey);
+      document.getElementById('status-overlay')?.removeEventListener('click', this.onStatusBackdropClick);
+      document.getElementById('status-close')?.removeEventListener('click', this.onStatusCloseClick);
       this.removeBoonKeyHandler();
       if (this.statusPanelOpen) {
         this.statusPanelOpen = false;
@@ -892,7 +898,7 @@ export class GameScene extends Phaser.Scene {
       strength: 0.28,
       contactAlpha: shadowAlpha
     });
-    const shade = 0x0a0f1a;
+    const shade = 0x000000;
     this.playerShadowOuter = this.add.ellipse(
       this.player.x, this.player.y + cs.outer.offsetY,
       cs.outer.displayWidth, cs.outer.displayHeight, shade, cs.outer.alpha
@@ -917,6 +923,10 @@ export class GameScene extends Phaser.Scene {
     // 六边形光晕（Hades 光影母题）：正圆内核 + 棱角外圈，
     // 同时覆盖 R01 的「正圆 + 棱角分明」。纯几何 + ADD，无光照计算。
     this.playerHexHalo = new HexHalo(this, this.player.x, this.player.y, DEFAULT_HEX_HALO);
+    const poolKey = createLightPoolTexture(this);
+    this.playerLightPool = new LightPool(this, poolKey, this.player.x, this.player.y + 36, {
+      ...PLAYER_LIGHT_POOL, color: this.orbitColor
+    });
 
     this.physics.add.existing(this.player);
     this.playerBody = this.player.body as Phaser.Physics.Arcade.Body;
@@ -1015,20 +1025,7 @@ export class GameScene extends Phaser.Scene {
     }
     this.scene.launch('UIScene');
     this.cameras.main.fadeIn(1200, 10, 14, 26);
-    const profile = getVisualProfile();
-    // Bloom 参数按「光影质量」档解析（T05），不再是三个档共用同一份写死值。
-    const isWebGL = (this.sys.game.renderer as { type?: number } | undefined)?.type === Phaser.WEBGL;
-    // 档位由 glowLayers 推断：它与 bloomEnabled 同源于 quality.ts 的三档，
-    // 避免为 Bloom 再单独存一份「质量档」而出现两处定义漂移。
-    const tier: QualityTier = profile.glowLayers >= 4 ? 'high' : profile.glowLayers >= 3 ? 'medium' : 'low';
-    if (shouldApplyCameraBloom(tier, profile, getSettings().bloomEnabled, isWebGL)) {
-      // 卡死修复：只挂**一条**全屏 Bloom 链。
-      // 每调一次 AddEffectBloom 就给相机加一条 threshold+blur+blend 全屏链；
-      // 按远近两档各调一次会叠成两条（且远档半径 20px/4 步），填充率翻倍，
-      // 在移动端表现为进入战斗即卡死。层次改由单链内的参数混合承担。
-      const bloomCfg = resolveBloomConfig(tier, getSettings().bloomEnabled);
-      if (bloomCfg) Phaser.Actions.AddEffectBloom(this.cameras.main, bloomCfg);
-    }
+    this.worldPostFx = new WorldPostFx(this, () => this.updateLighting(0));
     this.createParallaxFog();
   }
 
@@ -1402,6 +1399,7 @@ export class GameScene extends Phaser.Scene {
    */
   private updateLighting(delta: number): void {
     const profile = getVisualProfile();
+    const settings = getSettings();
     const heat = Phaser.Math.Clamp((gameState.temperature - 20) / 80, 0, 1);
     const dangerRed = heat > 0.5 ? (heat - 0.5) * 2 : 0;
     const modeColor = gameState.mode === 'oxidized' ? 0xff8a4c : 0xfde047;
@@ -1411,9 +1409,9 @@ export class GameScene extends Phaser.Scene {
     const red = Phaser.Math.Linear(baseR, 255, dangerRed * 0.4);
     const green = Phaser.Math.Linear(baseG, 40, dangerRed * 0.5);
     const blue = Phaser.Math.Linear(baseB, 30, dangerRed * 0.5);
-    const ambientAlpha = getSettings().ambientEnabled ? profile.ambientAlpha + heat * 0.06 : 0;
+    const ambientAlpha = settings.ambientEnabled ? profile.ambientAlpha + heat * 0.06 : 0;
     this.ambientLight.setFillStyle((Math.round(red) << 16) | (Math.round(green) << 8) | Math.round(blue), ambientAlpha);
-    const shadowOn = profile.shadowsEnabled && getSettings().shadowEnabled;
+    const shadowOn = profile.shadowsEnabled && settings.shadowEnabled;
     const sa = shadowOn ? profile.shadowAlpha : 0;
     // 阴影偏移与 alpha 沿用 AoBaker 的接地模型，保证创建时与逐帧更新一致
     // （此前两处各写一套常量，是这类「看起来没对齐」的典型来源）。
@@ -1425,11 +1423,14 @@ export class GameScene extends Phaser.Scene {
     this.playerGlow.setPosition(this.player.x, this.player.y).setFillStyle(this.orbitColor, 0.12).setDepth(depthFromXZ(this.player.y, 98));
     // 六边形光晕跟随玩家，并跟随状态色（氧化/还原/染色）
     this.playerHexHalo.setPosition(this.player.x, this.player.y);
+    this.playerHexHalo.setColor(this.orbitColor);
+    this.playerHexHalo.setAlphaScale(settings.effectsEnabled && settings.ambientEnabled ? profile.glowAlpha : 0);
     // 注意单位：本方法收的是秒，而 HexHalo 内部按毫秒做呼吸/旋转周期
     this.playerHexHalo.update(delta * 1000);
     // 地面光池：主光源跟随玩家，强度按画质档与玩家设置收敛
-    this.playerLightPool.setPosition(this.player.x, this.player.y + 40);
-    this.playerLightPool.setIntensityScale(getVisualProfile().glowAlpha * (getSettings().ambientEnabled ? 1 : 0));
+    this.playerLightPool.setPosition(this.player.x, this.player.y + 36);
+    this.playerLightPool.setColor(this.orbitColor);
+    this.playerLightPool.setIntensityScale(profile.glowAlpha * (settings.ambientEnabled ? 1 : 0));
     this.playerInnerGlow.setPosition(this.player.x, this.player.y).setFillStyle(this.orbitColor, 0.18).setDepth(depthFromXZ(this.player.y, 98));
     this.playerGlowOuter.setPosition(this.player.x, this.player.y).setFillStyle(this.orbitColor, 0.06).setDepth(depthFromXZ(this.player.y, 97));
     this.player.setDepth(depthFromXZ(this.player.y, 100));
@@ -1781,22 +1782,11 @@ export class GameScene extends Phaser.Scene {
     }
     const gridTile = this.add.tileSprite(this.diamondCx, this.diamondCy, this.worldWidth, this.worldHeight, texKey)
       .setAlpha(0.55);
-    // 地面光池（T-光影 第 2 步）：场景的主要光源。
-    // 放在网格之后创建，使光池的 ADD 混合叠加在网格线之上——
-    // ADD 只会加亮，因此不会削弱既有晶格。
-    createLightPoolTexture(this);
-    this.playerLightPool = new LightPool(this, 'fx-lightpool', this.player?.x ?? this.diamondCx, (this.player?.y ?? this.diamondCy) + 40, {
-      ...PLAYER_LIGHT_POOL,
-      color: 0x1e90a8
-    });
     // 网格呼吸：6.5s 极缓明暗振荡，实验室「通电」感（不新增绘制调用）
     this.tweens.add({
       targets: gridTile, alpha: { from: 0.45, to: 0.62 },
       duration: 6500, yoyo: true, repeat: -1, ease: 'Sine.inOut'
     });
-    this.add.rectangle(this.diamondCx, this.diamondCy, this.worldWidth, this.worldHeight, 0x06131e, 0.12)
-      .setBlendMode(Phaser.BlendModes.MULTIPLY)
-      .setDepth(-1);
     // Grid glow highlights at intersections
     for (let i = 0; i < 8; i += 1) {
       const gx = this.rng.between(200, this.worldWidth - 200);
@@ -4301,19 +4291,13 @@ export class GameScene extends Phaser.Scene {
     // 离散形变（攻击挤压 / 冲刺拉伸 / 受击挤压）叠加在运动形变之上
     this.playerSquashTimer = Math.max(0, this.playerSquashTimer - dt);
     const impact = this.playerImpactScale();
+    // 保留冲击的等比呼吸，正圆主形不被挤成椭圆。
+    const impactUniform = Math.sqrt(Math.max(0.01, impact.x * impact.y));
+    this.player.setScale(this.playerBaseScale * breathe * recoil * impactUniform);
     if (moving) {
-      const stretch = 1 + Math.min(speed / 360, 1) * 0.16;
-      const squash = 1 / stretch;
-      const nx = Math.abs(velocity.x) / (speed || 1);
-      const ny = Math.abs(velocity.y) / (speed || 1);
-      this.player.setScale(
-        this.playerBaseScale * (1 + (nx * stretch + ny * squash - 1) * 0.6) * breathe * recoil * impact.x,
-        this.playerBaseScale * (1 + (ny * stretch + nx * squash - 1) * 0.6) * breathe * recoil * impact.y
-      );
       const targetAngle = Math.atan2(velocity.y, velocity.x) + Math.PI / 2;
       this.player.rotation = Phaser.Math.Angle.RotateTo(this.player.rotation, targetAngle, dt * 6);
     } else {
-      this.player.setScale(this.playerBaseScale * breathe * recoil * impact.x, this.playerBaseScale * breathe * recoil * impact.y);
       this.player.rotation = Phaser.Math.Angle.RotateTo(this.player.rotation, 0, dt * 3);
     }
   }

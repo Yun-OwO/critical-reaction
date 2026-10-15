@@ -9,6 +9,9 @@ import { computeUiScale, computeFontScale, currentViewportMetrics, isTouchDevice
 import { TutorialController } from '../tutorial/TutorialController';
 import { BgmManager } from '../utils/BgmManager';
 import { FONT_STACK } from '../visual/FontLoader';
+import { LightPool, PLAYER_LIGHT_POOL, createLightPoolTexture } from '../visual/LightPool';
+import { WorldPostFx } from '../visual/WorldPostFx';
+import { contactShadow } from '../visual/AoBaker';
 
 interface LobbyPoint {
   /** XZ world coordinate (isometric ground plane). */
@@ -53,6 +56,9 @@ export class LobbyScene extends Phaser.Scene {
   private playerShadowInner!: Phaser.GameObjects.Ellipse;
   private playerBaseScale = 76 / 128;
   private ambientLight!: Phaser.GameObjects.Rectangle;
+  private playerLightPool!: LightPool;
+  private stationLightPools: LightPool[] = [];
+  private worldPostFx!: WorldPostFx;
   private keys!: Record<'up' | 'down' | 'left' | 'right', Phaser.Input.Keyboard.Key>;
   private interactKey!: Phaser.Input.Keyboard.Key;
   /** 新手引导（大厅段：武器架/染色台/装备库） */
@@ -120,16 +126,7 @@ export class LobbyScene extends Phaser.Scene {
       color: '#67E8F9', fontFamily: FONT_STACK, fontSize: `${Math.round(16 * fs)}px`
     }).setDepth(9999).setScrollFactor(0);
     this.cameras.main.fadeIn(1000, 7, 21, 34);
-    const profile = getVisualProfile();
-    if (profile.bloomEnabled && getSettings().bloomEnabled) {
-      Phaser.Actions.AddEffectBloom(this.cameras.main, {
-        threshold: 0.3,
-        blurRadius: 6,
-        blurSteps: 3,
-        blurQuality: 1,
-        blendAmount: 0.35
-      });
-    }
+    this.worldPostFx = new WorldPostFx(this, () => this.syncLighting());
     this.createParallaxFog();
   }
 
@@ -202,9 +199,6 @@ export class LobbyScene extends Phaser.Scene {
         g.strokePath();
       }
     }
-    this.add.rectangle(this.cx, this.cy, this.worldWidth, this.worldHeight, 0x06131e, 0.1)
-      .setBlendMode(Phaser.BlendModes.MULTIPLY)
-      .setDepth(-1);
   }
 
   private drawDiamondBoundary(): void {
@@ -437,6 +431,8 @@ export class LobbyScene extends Phaser.Scene {
   }
 
   private createInteractionPoints(): void {
+    this.stationLightPools = [];
+    const lightTexture = createLightPoolTexture(this);
     const defs: Array<{ wx: number; wz: number; label: string; radius: number; action: LobbyPoint['action'] }> = [
       { wx: 0, wz: -320, label: '反应核心：开始实验', radius: 160, action: 'start' },
       { wx: -520, wz: 0, label: '染色工作台：混色/装备染料', radius: 150, action: 'dye' },
@@ -472,10 +468,9 @@ export class LobbyScene extends Phaser.Scene {
         ease: 'Sine.inOut'
       });
 
-      // Radial glow on ground (ellipse for isometric tilt)
-      this.add.ellipse(scr.x, scr.y, rx * 2.4, ry * 2.4, color, 0.08)
-        .setBlendMode(Phaser.BlendModes.ADD)
-        .setDepth(depthFromXZ(scr.depth, -1));
+      this.stationLightPools.push(new LightPool(this, lightTexture, scr.x, scr.y, {
+        ...PLAYER_LIGHT_POOL, color, radius: 180, intensity: 0.2
+      }));
 
       // Platform ring (ellipse)
       this.add.ellipse(scr.x, scr.y, rx * 2, ry * 2, 0x102f43, 0.85)
@@ -514,15 +509,16 @@ export class LobbyScene extends Phaser.Scene {
     const scr = this.toScreen(0, 0);
     this.player = this.add.image(scr.x, scr.y, 'hydrogen-core')
       .setDisplaySize(76, 76)
-      .setBlendMode(Phaser.BlendModes.ADD);
-    this.playerShadowOuter = this.add.ellipse(scr.x, scr.y + 38, 100, 30, 0x003355, 0.06)
-      .setBlendMode(Phaser.BlendModes.ADD)
+      .setBlendMode(Phaser.BlendModes.NORMAL);
+    this.playerLightPool = new LightPool(this, createLightPoolTexture(this), scr.x, scr.y + 34);
+    this.playerShadowOuter = this.add.ellipse(scr.x, scr.y + 38, 100, 30, 0x000000, 0.06)
+      .setBlendMode(Phaser.BlendModes.MULTIPLY)
       .setDepth(-1);
-    this.playerShadowMid = this.add.ellipse(scr.x, scr.y + 36, 74, 24, 0x002244, 0.1)
-      .setBlendMode(Phaser.BlendModes.ADD)
+    this.playerShadowMid = this.add.ellipse(scr.x, scr.y + 36, 74, 24, 0x000000, 0.1)
+      .setBlendMode(Phaser.BlendModes.MULTIPLY)
       .setDepth(-1);
-    this.playerShadowInner = this.add.ellipse(scr.x, scr.y + 34, 56, 18, 0x001133, 0.16)
-      .setBlendMode(Phaser.BlendModes.ADD)
+    this.playerShadowInner = this.add.ellipse(scr.x, scr.y + 34, 56, 18, 0x000000, 0.16)
+      .setBlendMode(Phaser.BlendModes.MULTIPLY)
       .setDepth(-1);
     this.physics.add.existing(this.player);
     this.playerBody = this.player.body as Phaser.Physics.Arcade.Body;
@@ -536,9 +532,9 @@ export class LobbyScene extends Phaser.Scene {
     this.interactKey = this.input.keyboard!.addKey('E');
 
     this.player.setDepth(depthFromXZ(scr.depth, 100));
-    this.playerShadowOuter.setDepth(depthFromXZ(scr.depth, -1));
-    this.playerShadowMid.setDepth(depthFromXZ(scr.depth, -1));
-    this.playerShadowInner.setDepth(depthFromXZ(scr.depth, -1));
+    this.playerShadowOuter.setDepth(depthFromXZ(scr.y, 80));
+    this.playerShadowMid.setDepth(depthFromXZ(scr.y, 80));
+    this.playerShadowInner.setDepth(depthFromXZ(scr.y, 80));
   }
 
   private updatePlayerAnimation(dt: number): void {
@@ -548,24 +544,19 @@ export class LobbyScene extends Phaser.Scene {
     const breathe = 1 + Math.sin(this.time.now * 0.0024) * 0.035;
 
     // Shadow tracks player
-    const scr = this.toScreen(this.player.x, this.player.y);
-    const sDepth = depthFromXZ(scr.depth, -1);
+    // player.x/y 已是屏幕空间，不能再次投影。
+    const sDepth = depthFromXZ(this.player.y, 80);
     this.playerShadowOuter.setPosition(this.player.x, this.player.y + 38).setDepth(sDepth);
     this.playerShadowMid.setPosition(this.player.x, this.player.y + 36).setDepth(sDepth);
     this.playerShadowInner.setPosition(this.player.x, this.player.y + 34).setDepth(sDepth);
 
     // Depth sort
-    this.player.setDepth(depthFromXZ(scr.depth, 100));
+    this.player.setDepth(depthFromXZ(this.player.y, 100));
+    this.playerLightPool.setPosition(this.player.x, this.player.y + 34);
 
     if (moving) {
-      const stretch = 1 + Math.min(speed / 300, 1) * 0.14;
-      const squash = 1 / stretch;
-      const nx = Math.abs(velocity.x) / (speed || 1);
-      const ny = Math.abs(velocity.y) / (speed || 1);
-      this.player.setScale(
-        this.playerBaseScale * (1 + (nx * stretch + ny * squash - 1) * 0.6) * breathe,
-        this.playerBaseScale * (1 + (ny * stretch + nx * squash - 1) * 0.6) * breathe
-      );
+      // 正圆主形不通过非等比 squash / stretch 变成椭圆（R01）。
+      this.player.setScale(this.playerBaseScale * breathe);
       const targetAngle = Math.atan2(velocity.y, velocity.x) + Math.PI / 2;
       this.player.rotation = Phaser.Math.Angle.RotateTo(this.player.rotation, targetAngle, dt * 6);
     } else {
@@ -575,6 +566,22 @@ export class LobbyScene extends Phaser.Scene {
   }
 
   /* ── Interaction Logic ─────────────────────────────────── */
+
+  private syncLighting(): void {
+    const settings = getSettings();
+    const profile = getVisualProfile();
+    this.ambientLight.setAlpha(settings.ambientEnabled ? profile.ambientAlpha * 1.8 : 0);
+    const intensity = settings.ambientEnabled ? profile.glowAlpha : 0;
+    this.playerLightPool.setIntensityScale(intensity);
+    for (const pool of this.stationLightPools) pool.setIntensityScale(intensity);
+    const shadow = contactShadow(0, 76, {
+      radius: 16, strength: 0.28,
+      contactAlpha: settings.shadowEnabled ? profile.shadowAlpha : 0
+    });
+    this.playerShadowOuter.setAlpha(shadow.outer.alpha).setDepth(80);
+    this.playerShadowMid.setAlpha(shadow.inner.alpha * 0.55).setDepth(80);
+    this.playerShadowInner.setAlpha(shadow.inner.alpha).setDepth(80);
+  }
 
   private interact(action: LobbyPoint['action']): void {
     if (action === 'weapon' || action === 'dye' || action === 'gear') {

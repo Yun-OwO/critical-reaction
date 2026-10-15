@@ -74,6 +74,7 @@ export class HexHalo {
   private readonly opts: HexHaloOptions;
   private readonly origin: { x: number; y: number };
   private elapsed = 0;
+  private color: number | null = null;
 
   public constructor(
     scene: Phaser.Scene,
@@ -83,7 +84,8 @@ export class HexHalo {
   ) {
     this.opts = opts;
     this.origin = { x, y };
-    this.gfx = scene.add.graphics().setDepth(opts.layers[0]?.blend === undefined ? 95 : 95);
+    this.gfx = scene.add.graphics().setDepth(95).setBlendMode(Phaser.BlendModes.ADD);
+    this.redraw();
   }
 
   /** 当前中心。 */
@@ -100,6 +102,10 @@ export class HexHalo {
   /** 整体透明度倍率（受游戏内光照开关控制）。 */
   public setAlphaScale(scale: number): void {
     this.alphaScale = Math.max(0, Math.min(1, scale));
+  }
+
+  public setColor(color: number): void {
+    this.color = color;
   }
 
   private alphaScale = 1;
@@ -135,13 +141,13 @@ export class HexHalo {
       const r = layer.radius * breathe;
       const a = layer.alpha * this.alphaScale;
       if (a <= 0.002) continue;
-      g.fillStyle(layer.color, a);
+      const color = layer.color === 0xffffff ? layer.color : (this.color ?? layer.color);
+      g.fillStyle(color, a);
       if (layer.stroke <= 0) {
-        this.path(g, this.origin.x, this.origin.y, r, sides, baseRot);
-        g.fillPath();
+        g.fillCircle(this.origin.x, this.origin.y, r);
       } else {
         this.path(g, this.origin.x, this.origin.y, r, sides, baseRot);
-        g.lineStyle(layer.stroke, layer.color, a);
+        g.lineStyle(layer.stroke, color, a);
         g.strokePath();
       }
     }
