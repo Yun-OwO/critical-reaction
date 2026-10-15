@@ -32,9 +32,20 @@ function detectQuality(): Exclude<VisualQuality, 'auto'> {
   const touch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
   const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 4;
   const cores = navigator.hardwareConcurrency ?? 4;
-  if (touch || memory <= 2 || cores <= 2) return 'low';
-  if (memory >= 8 && cores >= 8) return 'high';
-  return 'medium';
+  // 真实缺陷：**只要检测到触屏就直接判为 low**。
+  // 于是一台旗舰手机（8 核 / 8GB）也会拿到最低档：
+  //   bloomEnabled=false → 完全没有 Bloom
+  //   glowLayers=1       → attachGlowFor 直接返回 null，物件无 Glow
+  //   maxParticles=360 / particleScale=0.55 → 光雾几乎看不见
+  // 表现就是「做了这么多光影工作，手机上什么都看不到」。
+  //
+  // 触屏只说明**输入方式**，不代表渲染能力。
+  // 改为以内存/核心数判定，并对触屏做**轻微保守**而非一刀切。
+  if (memory <= 2 || cores <= 2) return 'low';
+  if (memory >= 8 && cores >= 8 && !touch) return 'high';
+  if (memory >= 4 && cores >= 6) return touch ? 'medium' : 'high';
+  // 触屏且规格一般 → 中档（性能好于原来的 low，且开启 Bloom）
+  return touch ? 'medium' : 'medium';
 }
 
 export function loadVisualQuality(): VisualQuality {

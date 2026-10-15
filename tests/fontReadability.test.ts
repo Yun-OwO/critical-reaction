@@ -151,3 +151,28 @@ describe('移动端字号：赋值顺序与覆盖范围（真机回归）', () =
     expect(lobby).toMatch(/this\.fs = computeFontScale\(/);
   });
 });
+
+describe('画质档位：触屏不等于低画质（真机「什么都看不到」的根因）', () => {
+  const q = readFileSync(resolve(__dirname, '..', 'src/game/visual/quality.ts'), 'utf8');
+
+  it('不再因为触屏就直接判 low', () => {
+    // 真实缺陷：`if (touch || memory <= 2 || cores <= 2) return 'low';`
+    // 旗舰手机（8核/8GB）也被判 low，于是：
+    //   bloomEnabled=false → 完全没有 Bloom
+    //   glowLayers=1       → attachGlowFor 返回 null，物件无 Glow
+    //   maxParticles=360/particleScale=0.55 → 光雾几乎不可见
+    // 用户看到的就是「做了这么多光影，手机上什么都没有」。
+    expect(q, '触屏不得作为低画质的独立条件').not.toMatch(/if \(touch \|\| memory <= 2 \|\| cores <= 2\) return 'low';/);
+  });
+
+  it('低画质只由真实硬件指标触发', () => {
+    expect(q).toMatch(/if \(memory <= 2 \|\| cores <= 2\) return 'low';/);
+  });
+
+  it('触屏设备至少能拿到开启 Bloom 的档位', () => {
+    // medium/high 的 bloomEnabled 均为 true；low 为 false。
+    const quality = readFileSync(resolve(__dirname, '..', 'src/game/visual/quality.ts'), 'utf8');
+    expect(quality).toMatch(/low: \{[^}]*bloomEnabled: false/);
+    expect(quality).toMatch(/medium: \{[^}]*bloomEnabled: true/);
+  });
+});
