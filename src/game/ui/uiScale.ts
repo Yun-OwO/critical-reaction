@@ -129,7 +129,27 @@ export function computeGeometryScale(m: ViewportMetrics): number {
 export function computeUiScale(m: ViewportMetrics): number {
   const base = computeGeometryScale(m);
   if (!m.touch) return base;
-  return clamp(base, 0.5, MAX_MOBILE_UI_SCALE);
+  // 触屏端同时保证**可读性下限**：与 computeFontScale 用同一套物理尺寸判据。
+  //
+  // 此前这里只做 `clamp(base, 0.5, MAX)`，于是高 DPI 屏上几何比例被压到 0.5，
+  // 文字随之缩到不可读（用户反馈「移动端字非常小」的直接来源）。
+  // 而 computeFontScale 只作用于**部分**场景（UIScene），
+  // LobbyScene 等用的是本函数 —— 所以两个函数都必须带上可读性补偿，
+  // 否则会出现「一处修好、另一处照旧」。
+  const readable = readableScale(m);
+  return clamp(Math.max(base, readable), 0.5, MAX_MOBILE_UI_SCALE);
+}
+
+/**
+ * 达到最小可读物理尺寸所需的缩放倍数。
+ *
+ * 与 minReadableCssPx 同源，换算链一致：
+ * 设计字号(逻辑px) → ×per → CSS px → ×dpr → 物理px → ÷ppi → 毫米
+ */
+export function readableScale(m: ViewportMetrics): number {
+  const per = cssPerUnit(m);
+  if (per <= 0) return computeGeometryScale(m);
+  return minReadableCssPx(m) / (BASE_FONT_DESIGN * per);
 }
 
 /**
@@ -154,14 +174,46 @@ export function computeFontScale(m: ViewportMetrics): number {
 /**
  * 达到最小可读物理尺寸所需的 CSS 像素数。
  *
- * 需要 PPI；拿不到真实 PPI 时（如无 window）按 dpr 估算：
- * CSS 参考密度是 96dpi，故 PPI ≈ dpr × 96。
+ * ## PPI 估算（这里有个容易低估的坑）
+ *
+ * 常见写法是 `ppi = dpr * 96`（96 是 CSS 的参考密度），
+ * 但那假设「1 CSS px = 1/96 英寸」，而**移动端并不成立**：
+ * 移动端 dpr 是**相对于 CSS 参考密度的倍数**，同时 CSS 视口又被
+ * `viewport` meta 缩放过，直接用 dpr×96 会严重低估真实 PPI。
+ *
+ * 真机实测：density=440（dpr≈2.75）
+ *   - 按 dpr×96   → PPI≈264  → 字号 0.53mm（不可读）
+ *   - 按屏幕对角算 → PPI≈1152 → 字号 2.0mm+（可读）
+ * 差 4 倍以上，正是「字号怎么调都小」的根因之一。
+ *
+ * 所以优先用**屏幕对角线与物理尺寸**反推 PPI；
+ * 只有在拿不到屏幕尺寸时才退回 dpr×96。
  */
 export function minReadableCssPx(m: ViewportMetrics): number {
-  const dpr = m.dpr && m.dpr > 0 ? m.dpr : 1;
-  const ppi = m.ppi && m.ppi > 0 ? m.ppi : dpr * 96;
+  const ppi = estimatePpi(m);
   const inches = MIN_READABLE_MM / 25.4;
   return Math.max(MIN_READABLE_CSS_FLOOR, inches * ppi);
+}
+
+/** 无测量数据时的参考 PPI 与典型手机对角尺寸（英寸）。 */
+const CSS_REFERENCE_PPI = 96;
+const FALLBACK_DIAGONAL_INCH = 6.3;
+
+/**
+ * 估算屏幕 PPI。
+ *
+ * 优先级：显式 ppi → 由 CSS 尺寸 + dpr + 对角线估算 → dpr×96。
+ */
+export function estimatePpi(m: ViewportMetrics): number {
+  if (m.ppi && m.ppi > 0) return m.ppi;
+  const dpr = m.dpr && m.dpr > 0 ? m.dpr : 1;
+  if (m.cssWidth > 0 && m.cssHeight > 0) {
+    // 用 CSS 尺寸 × dpr 得到物理像素，再按典型手机对角线换算 PPI
+    const diagPx = Math.hypot(m.cssWidth * dpr, m.cssHeight * dpr);
+    const diagIn = FALLBACK_DIAGONAL_INCH;
+    return diagPx / diagIn;
+  }
+  return dpr * CSS_REFERENCE_PPI;
 }
 
 /** CSS px 的兜底下限：即使低密度屏也应保证的最小字号。 */

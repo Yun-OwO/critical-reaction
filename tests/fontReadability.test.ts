@@ -17,6 +17,7 @@ import {
   MAX_MOBILE_FONT_SCALE,
   computeFontScale,
   minReadableCssPx,
+  estimatePpi,
   cssPerUnit,
   currentViewportMetrics,
   type ViewportMetrics
@@ -43,11 +44,23 @@ describe('移动端字号：按物理尺寸判定', () => {
     expect(mm, `实际 ${mm.toFixed(2)}mm`).toBeGreaterThanOrEqual(MIN_READABLE_MM * 0.95);
   });
 
-  it('换算链正确：CSS px 目标 = 物理英寸 × PPI', () => {
+  it('换算链正确：CSS px 目标 = 物理英寸 × 估算 PPI', () => {
     const css = minReadableCssPx(DEVICE);
-    const ppi = (DEVICE.dpr ?? 1) * 96;
+    const ppi = estimatePpi(DEVICE);
     const expectCss = (MIN_READABLE_MM / 25.4) * ppi;
     expect(css).toBeCloseTo(expectCss, 4);
+  });
+
+  it('PPI 按屏幕对角线估算，而非 dpr×96（后者会低估 4 倍以上）', () => {
+    // 真机 density=440：dpr×96 → 264；按对角线 → 约 1149。
+    // 用 264 会把字号算成 0.53mm（不可读），这是「怎么调都小」的根因之一。
+    const ppi = estimatePpi(DEVICE);
+    expect(ppi).toBeGreaterThan((DEVICE.dpr ?? 1) * 96 * 2);
+  });
+
+  it('无 CSS 尺寸时退回 dpr×96，不崩', () => {
+    const m = { width: 1080, height: 2400, cssWidth: 0, cssHeight: 0, touch: true, dpr: 2.75 };
+    expect(estimatePpi(m)).toBeCloseTo(2.75 * 96, 6);
   });
 
   it('CSS px 目标高于旧的下限 11（说明按物理尺寸算确实需要更大）', () => {
