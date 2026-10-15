@@ -17,6 +17,7 @@ import {
 import { HP_PER_VALENCE } from '../combat/derivedStats';
 import { contactShadow } from '../visual/AoBaker';
 import { HexHalo, DEFAULT_HEX_HALO } from '../visual/HexHalo';
+import { LightPool, PLAYER_LIGHT_POOL, createLightPoolTexture } from '../visual/LightPool';
 import {
   resolveBloomConfig,
   shouldApplyCameraBloom,
@@ -532,6 +533,8 @@ export class GameScene extends Phaser.Scene {
   private playerShadowInner!: Phaser.GameObjects.Ellipse;
   private playerGlow!: Phaser.GameObjects.Arc;
   private playerHexHalo!: HexHalo;
+  /** 地面光池：场景的主要光源（Hades 光影母题） */
+  private playerLightPool!: LightPool;
   private playerGlowOuter!: Phaser.GameObjects.Arc;
   private playerInnerGlow!: Phaser.GameObjects.Arc;
   private waveIndex = 0;
@@ -1424,6 +1427,9 @@ export class GameScene extends Phaser.Scene {
     this.playerHexHalo.setPosition(this.player.x, this.player.y);
     // 注意单位：本方法收的是秒，而 HexHalo 内部按毫秒做呼吸/旋转周期
     this.playerHexHalo.update(delta * 1000);
+    // 地面光池：主光源跟随玩家，强度按画质档与玩家设置收敛
+    this.playerLightPool.setPosition(this.player.x, this.player.y + 40);
+    this.playerLightPool.setIntensityScale(getVisualProfile().glowAlpha * (getSettings().ambientEnabled ? 1 : 0));
     this.playerInnerGlow.setPosition(this.player.x, this.player.y).setFillStyle(this.orbitColor, 0.18).setDepth(depthFromXZ(this.player.y, 98));
     this.playerGlowOuter.setPosition(this.player.x, this.player.y).setFillStyle(this.orbitColor, 0.06).setDepth(depthFromXZ(this.player.y, 97));
     this.player.setDepth(depthFromXZ(this.player.y, 100));
@@ -1775,6 +1781,14 @@ export class GameScene extends Phaser.Scene {
     }
     const gridTile = this.add.tileSprite(this.diamondCx, this.diamondCy, this.worldWidth, this.worldHeight, texKey)
       .setAlpha(0.55);
+    // 地面光池（T-光影 第 2 步）：场景的主要光源。
+    // 放在网格之后创建，使光池的 ADD 混合叠加在网格线之上——
+    // ADD 只会加亮，因此不会削弱既有晶格。
+    createLightPoolTexture(this);
+    this.playerLightPool = new LightPool(this, 'fx-lightpool', this.player?.x ?? this.diamondCx, (this.player?.y ?? this.diamondCy) + 40, {
+      ...PLAYER_LIGHT_POOL,
+      color: 0x1e90a8
+    });
     // 网格呼吸：6.5s 极缓明暗振荡，实验室「通电」感（不新增绘制调用）
     this.tweens.add({
       targets: gridTile, alpha: { from: 0.45, to: 0.62 },
