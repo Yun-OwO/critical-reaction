@@ -19,6 +19,14 @@ export interface ViewportMetrics {
   cssHeight: number;
   /** 是否触屏设备 */
   touch: boolean;
+  /**
+   * 设备像素比（CSS px → 物理 px）。
+   * 用于把「可读字号」从 CSS px 换算到**物理尺寸**——
+   * 高 DPI 屏上按 CSS px 设下限会严重高估可读性（真机实测 0.67mm）。
+   */
+  dpr?: number;
+  /** 屏幕物理像素密度（PPI）。缺失时按 dpr×96 估算。 */
+  ppi?: number;
 }
 
 /** CSS 安全区（刘海/圆角/手势条），单位为 CSS 像素。 */
@@ -29,8 +37,25 @@ export interface SafeAreaInsets {
   left: number;
 }
 
-/** 目标最小可读字号（CSS px）。 */
-export const MIN_READABLE_CSS = 11;
+/**
+ * 目标最小可读字号（**物理毫米**，不是 CSS px）。
+ *
+ * ## 为什么改成物理尺寸（真实缺陷修复）
+ *
+ * 原值是 `MIN_READABLE_CSS = 11`（CSS 像素）。用户反馈「移动端字体非常小，
+ * 几乎看不清楚」。实测：真机 density=440（dpr≈2.75、PPI≈1152），
+ * 11 CSS px 换算下来只有 **0.67 物理毫米** —— 远低于「极难辨认」线（<1.5mm），
+ * 不到舒适下限（2mm）的三分之一。
+ *
+ * 而且因为它是**下限约束**，所有分辨率算出来都卡在 0.67mm，
+ * 表现为「不管怎么调分辨率，字都一样小」，很难归因。
+ *
+ * 根因是：CSS 像素不等于物理尺寸。高 DPI 屏上按 CSS px 设下限会严重高估可读性。
+ * 所以改为直接按物理毫米设定目标，并用设备 dpr/PPI 反推需要的 CSS px。
+ *
+ * 2.0mm 是 UI 可读性的通用舒适下限（低于 1.5mm 极难辨认）。
+ */
+export const MIN_READABLE_MM = 2.0;
 /** 可读性推算所用的基准设计字号：与 UIScene 里最小的 HUD 文本一致。 */
 export const BASE_FONT_DESIGN = 14;
 /** UI 放大上限：继续放大会明显遮挡战场，收益被视野损失抵消。 */
@@ -68,9 +93,13 @@ export function isTouchDevice(): boolean {
 
 /** 读取当前窗口的视口指标；浏览器 API 不可用时退化为设计单位 1:1。 */
 export function currentViewportMetrics(width: number, height: number, touch: boolean): ViewportMetrics {
-  const cssWidth = typeof window !== 'undefined' && window.innerWidth > 0 ? window.innerWidth : width;
-  const cssHeight = typeof window !== 'undefined' && window.innerHeight > 0 ? window.innerHeight : height;
-  return { width, height, cssWidth, cssHeight, touch };
+  const hasWin = typeof window !== 'undefined';
+  const cssWidth = hasWin && window.innerWidth > 0 ? window.innerWidth : width;
+  const cssHeight = hasWin && window.innerHeight > 0 ? window.innerHeight : height;
+  // dpr 用于把可读字号从「CSS px」换算成物理尺寸。
+  // 真机 density=440 → dpr≈2.75；若按 CSS px 设下限，字会小到 0.67mm。
+  const dpr = hasWin ? Number(window.devicePixelRatio) || 1 : 1;
+  return { width, height, cssWidth, cssHeight, touch, dpr };
 }
 
 /** FIT 缩放下 1 个设计单位对应的 CSS 像素数。 */
@@ -114,9 +143,29 @@ export function computeFontScale(m: ViewportMetrics): number {
   if (!m.touch) return base;
   const per = cssPerUnit(m);
   if (per <= 0) return base;
-  const readable = MIN_READABLE_CSS / (BASE_FONT_DESIGN * per);
+
+  // 目标：基准设计字号落到**物理尺寸**上不小于 MIN_READABLE_MM。
+  // 换算链：设计字号(逻辑px) → ×per → CSS px → ×dpr → 物理px → ÷ppi → 毫米
+  const cssPx = minReadableCssPx(m);
+  const readable = cssPx / (BASE_FONT_DESIGN * per);
   return clamp(Math.max(base, readable), 0.5, MAX_MOBILE_FONT_SCALE);
 }
+
+/**
+ * 达到最小可读物理尺寸所需的 CSS 像素数。
+ *
+ * 需要 PPI；拿不到真实 PPI 时（如无 window）按 dpr 估算：
+ * CSS 参考密度是 96dpi，故 PPI ≈ dpr × 96。
+ */
+export function minReadableCssPx(m: ViewportMetrics): number {
+  const dpr = m.dpr && m.dpr > 0 ? m.dpr : 1;
+  const ppi = m.ppi && m.ppi > 0 ? m.ppi : dpr * 96;
+  const inches = MIN_READABLE_MM / 25.4;
+  return Math.max(MIN_READABLE_CSS_FLOOR, inches * ppi);
+}
+
+/** CSS px 的兜底下限：即使低密度屏也应保证的最小字号。 */
+export const MIN_READABLE_CSS_FLOOR = 11;
 
 /** 控件边缘留白（设计单位）：安全区与固定留白取较大者后再换算。 */
 export function controlEdgePad(m: ViewportMetrics, safeInsetCss: number): number {

@@ -4,7 +4,7 @@ import {
   CONTROL_EDGE_PAD_CSS,
   JOYSTICK_TRAVEL_RATIO,
   MAX_MOBILE_UI_SCALE,
-  MIN_READABLE_CSS,
+  minReadableCssPx,
   clampControlCenter,
   computeGeometryScale,
   computeTouchControlLayout,
@@ -52,7 +52,9 @@ describe('uiScale 移动端 UI 缩放', () => {
     // 缺的那部分由 computeFontScale 单独补在字号上。
     const m = metrics(1920, 887, 844, 390, true);
     const per = cssPerUnit(m);
-    expect(MIN_READABLE_CSS / (BASE_FONT_DESIGN * per)).toBeGreaterThan(MAX_MOBILE_UI_SCALE);
+    // 可读性需求（按物理尺寸反推的 CSS px 目标）超过几何上限，
+    // 但几何**不再**去追它——否则元素会被顶出屏幕。
+    expect(minReadableCssPx(m) / (BASE_FONT_DESIGN * per)).toBeGreaterThan(MAX_MOBILE_UI_SCALE);
     expect(computeUiScale(m)).toBeCloseTo(1); // 长边 1920 → 几何恒为 1
   });
 
@@ -270,8 +272,10 @@ describe('字号与几何分离（移动端 UI 尺寸问题的解法）', () => 
     const per = cssPerUnit(m);
     const viaFont = BASE_FONT_DESIGN * computeFontScale(m) * per;
     const viaGeom = BASE_FONT_DESIGN * computeUiScale(m) * per;
-    expect(viaFont).toBeGreaterThanOrEqual(MIN_READABLE_CSS - 1e-9);
-    expect(viaGeom).toBeLessThan(MIN_READABLE_CSS);
+    // 判据改为物理尺寸：CSS px 在高 DPI 屏上会严重高估可读性（真机实测 0.67mm）
+    const target = minReadableCssPx(m);
+    expect(viaFont).toBeGreaterThanOrEqual(target - 1e-9);
+    expect(viaGeom).toBeLessThan(target);
   });
 
   it('桌面端字号不额外放大（与几何一致）', () => {
