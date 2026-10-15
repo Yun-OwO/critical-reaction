@@ -53,11 +53,11 @@ describe('uiScale 移动端 UI 缩放', () => {
     // 缺的那部分由 computeFontScale 单独补在字号上。
     const m = metrics(1920, 887, 844, 390, true);
     const per = cssPerUnit(m);
-    // 可读性需求（按物理尺寸反推）超过几何上限。
-    // UI 缩放会去追它，但**封顶在 MAX_MOBILE_UI_SCALE**——
-    // 否则元素会被顶出屏幕。
-    expect(minReadableCssPx(m) / (BASE_FONT_DESIGN * per)).toBeGreaterThan(MAX_MOBILE_UI_SCALE);
-    expect(computeUiScale(m)).toBeCloseTo(MAX_MOBILE_UI_SCALE);
+    // 可读性需求（按物理尺寸反推）超过几何上限，但几何**不去追它**——
+    // 真机实测：几何同步放大后底部 HUD 被顶出屏幕。
+    // 缺的部分由 computeFontScale 只补在字号上。
+    expect(readableScale(m)).toBeGreaterThan(1);
+    expect(computeUiScale(m)).toBeCloseTo(1);
   });
 
   it('触屏端几何不超过上限（避免元素顶出屏幕）', () => {
@@ -67,30 +67,27 @@ describe('uiScale 移动端 UI 缩放', () => {
     }
   });
 
-  it('触屏端不会因补偿而缩小（与等比缩放取较大值）', () => {
+  it('触屏端几何不做可读性放大', () => {
     const m = metrics(1920, 900, 1920, 900, true);
-    const expected = Math.max(1, readableScale(m));
-    expect(computeUiScale(m)).toBeCloseTo(Math.min(expected, MAX_MOBILE_UI_SCALE));
+    expect(computeUiScale(m)).toBeCloseTo(1);
   });
 
-  it('UI 缩放始终被上限封住（可读性补偿不得把元素顶出屏幕）', () => {
-    // 这是「UI 也带可读性补偿」的安全边界：
-    // 补偿可以放大，但绝不能超过 MAX_MOBILE_UI_SCALE。
+  it('几何恒不放大（真机回归：放大后底部 HUD 出屏）', () => {
     for (const m of [
       metrics(1920, 864, 800, 543, true),
       metrics(1920, 887, 844, 390, true),
       metrics(887, 1920, 390, 844, true)
     ]) {
-      expect(computeUiScale(m)).toBeLessThanOrEqual(MAX_MOBILE_UI_SCALE);
+      expect(computeUiScale(m)).toBeLessThanOrEqual(1);
     }
   });
 
-  it('UI 与字号用同一套可读性判据（避免一处修好另一处照旧）', () => {
-    // 用户反馈「移动端字非常小」的根因之一：LobbyScene 用 computeUiScale，
-    // 而可读性补偿只在 computeFontScale 里 —— 两处必须同源。
+  it('可读性只由字号承担（几何不动、字变大）', () => {
+    // 这是本项目「字号与几何分离」的核心契约：
+    // LobbyScene 必须用 computeFontScale 定 fontSize、用 computeUiScale 定布局。
     const m = metrics(864, 1920, 1080, 2400, true);
-    expect(computeUiScale(m)).toBeGreaterThan(0.5);
-    expect(computeFontScale(m)).toBeGreaterThan(1);
+    expect(computeFontScale(m), '字号必须被补偿放大').toBeGreaterThan(1);
+    expect(computeUiScale(m), '几何不得被放大').toBeLessThanOrEqual(1);
   });
 
   it('竖屏窄画布的字号仍能放大到可读（不受 0.5 下限拖累）', () => {
@@ -111,7 +108,7 @@ describe('uiScale 动作控件几何缩放', () => {
     // 同一视口下**字号**被补偿放大，几何不动——分离就是为了避免元素顶出屏幕
     expect(computeFontScale(metrics(1920, 887, 844, 390, true))).toBeGreaterThan(1);
     // UI 缩放同样带可读性补偿（与字号同源），但封顶在 MAX_MOBILE_UI_SCALE
-    expect(computeUiScale(metrics(1920, 887, 844, 390, true))).toBeCloseTo(MAX_MOBILE_UI_SCALE);
+    expect(computeUiScale(metrics(1920, 887, 844, 390, true))).toBeCloseTo(1);
   });
 
   it('与桌面端等比缩放一致且钳制在 [0.5, 1]', () => {

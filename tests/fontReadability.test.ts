@@ -10,6 +10,8 @@
  * 这些断言锁死「按物理尺寸判定」，防止回退到按 CSS px。
  */
 import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import {
   MIN_READABLE_MM,
   MIN_READABLE_CSS_FLOOR,
@@ -45,9 +47,10 @@ describe('移动端字号：按物理尺寸判定', () => {
   });
 
   it('换算链正确：CSS px 目标 = 物理英寸 × 估算 PPI', () => {
+    // 单位链：mm → 英寸 → 物理px → ÷dpr → CSS px
     const css = minReadableCssPx(DEVICE);
     const ppi = estimatePpi(DEVICE);
-    const expectCss = (MIN_READABLE_MM / 25.4) * ppi;
+    const expectCss = ((MIN_READABLE_MM / 25.4) * ppi) / (DEVICE.dpr ?? 1);
     expect(css).toBeCloseTo(expectCss, 4);
   });
 
@@ -114,5 +117,37 @@ describe('ViewportMetrics 携带 dpr', () => {
     const m: ViewportMetrics = { width: 1080, height: 2400, cssWidth: 1080, cssHeight: 2400, touch: true };
     expect(() => computeFontScale(m)).not.toThrow();
     expect(() => minReadableCssPx(m)).not.toThrow();
+  });
+});
+describe('移动端字号：赋值顺序与覆盖范围（真机回归）', () => {
+  const lobby = readFileSync(resolve(__dirname, '..', 'src/game/scenes/LobbyScene.ts'), 'utf8');
+  const tutorial = readFileSync(resolve(__dirname, '..', 'src/game/tutorial/TutorialController.ts'), 'utf8');
+
+  it('缩放必须在创建任何文本之前算好', () => {
+    // 真实缺陷：computeScales 原先在 createInteractionPoints() **之后**才赋值，
+    // 于是交互点标签读到初始值 fs=1，字号补偿对它们完全不生效——
+    // 表现为「别的字变大了、地上的标签还是很小」。
+    const idxScales = lobby.indexOf('this.computeScales()');
+    const idxPoints = lobby.indexOf('this.createInteractionPoints()');
+    expect(idxScales).toBeGreaterThan(-1);
+    expect(idxPoints).toBeGreaterThan(-1);
+    expect(idxScales, 'computeScales 必须先于 createInteractionPoints').toBeLessThan(idxPoints);
+  });
+
+  it('交互点标签用字号通道 fs，而不是几何通道 uiScale', () => {
+    const block = lobby.slice(lobby.indexOf('private createInteractionPoints'));
+    const body = block.slice(0, block.indexOf('private ', 10));
+    // 标签字号必须随 fs 变，否则又回到「18px 固定」
+    expect(body).toMatch(/fontSize: `\$\{Math\.round\(\d+ \* this\.fs\)\}px`/);
+  });
+
+  it('教程面板文本也走字号通道（真机实测 13px 只有 0.79mm）', () => {
+    expect(tutorial).toMatch(/13 \* fs/);
+    expect(tutorial).not.toMatch(/13 \* s \* touch/);
+  });
+
+  it('几何与字号是两个独立通道（几何不追可读性）', () => {
+    expect(lobby).toMatch(/this\.uiScale = computeUiScale\(/);
+    expect(lobby).toMatch(/this\.fs = computeFontScale\(/);
   });
 });

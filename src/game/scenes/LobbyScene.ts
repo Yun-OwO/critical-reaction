@@ -5,7 +5,7 @@ import { getSettings } from '../state/SettingsState';
 import { getVisualProfile } from '../visual/quality';
 import { projectXZ, depthFromXZ } from '../utils/projection';
 import { mobileInput, resetQueuedActions } from '../input/mobileInput';
-import { computeUiScale, currentViewportMetrics, isTouchDevice } from '../ui/uiScale';
+import { computeUiScale, computeFontScale, currentViewportMetrics, isTouchDevice } from '../ui/uiScale';
 import { TutorialController } from '../tutorial/TutorialController';
 import { BgmManager } from '../utils/BgmManager';
 import { FONT_STACK } from '../visual/FontLoader';
@@ -26,6 +26,13 @@ export class LobbyScene extends Phaser.Scene {
   private bgm: BgmManager | null = null;
   /** UI 缩放：移动端屏幕小、PPI 高，等比缩放后文字不可读，需按 CSS 像素密度补偿放大。 */
   private uiScale = 1;
+  /**
+   * 字号缩放：只作用于文本，不动布局几何。
+   *
+   * 必须与 uiScale 分开——真机实测让几何也追可读性会把底部 HUD 顶出屏幕。
+   * 可读性补偿只能付在字号上（见 uiScale.computeFontScale 的注释）。
+   */
+  private fs = 1;
   /** create 时的内部分辨率：用于判断 resize 是否真的改变了比例（FIT 窗口缩放不算） */
   private createdW = 0;
   private createdH = 0;
@@ -64,6 +71,12 @@ export class LobbyScene extends Phaser.Scene {
     this.cameras.main.setBackgroundColor('#071522');
     this.physics.world.setBounds(0, 0, this.worldWidth, this.worldHeight);
     this.drawIsometricGrid();
+    // 先算缩放：任何创建文本的调用都依赖 this.fs / this.uiScale。
+    // 真实缺陷：这两个值原先在 createInteractionPoints() **之后**才赋值，
+    // 于是交互点标签读到的是初始值 1，字号补偿对它们完全不生效
+    // （表现为「别的字变大了、地上的标签还是很小」）。
+    this.computeScales();
+
     this.drawDiamondBoundary();
     this.createAtmosphere();
     this.createChemicDecorations();
@@ -94,17 +107,17 @@ export class LobbyScene extends Phaser.Scene {
       this.tutorial?.destroy();
       this.tutorial = null;
     });
-    const isMobileDevice = isTouchDevice();
-    this.uiScale = computeUiScale(currentViewportMetrics(this.scale.width, this.scale.height, isMobileDevice));
     const ui = this.uiScale;
+    const fs = this.fs;
+    const isMobileDevice = isTouchDevice();
     this.prompt = this.add.text(this.cx, this.worldHeight - 60, '', {
-      color: '#FDE047', fontFamily: FONT_STACK, fontSize: `${Math.round(20 * ui)}px`
+      color: '#FDE047', fontFamily: FONT_STACK, fontSize: `${Math.round(20 * fs)}px`
     }).setOrigin(0.5).setDepth(9999);
     this.add.text(40 * ui, 40 * ui, '反应站 / LOBBY', {
-      color: '#FFFFFF', fontFamily: FONT_STACK, fontSize: `${Math.round(24 * ui)}px`
+      color: '#FFFFFF', fontFamily: FONT_STACK, fontSize: `${Math.round(24 * fs)}px`
     }).setDepth(9999).setScrollFactor(0);
     this.add.text(40 * ui, 78 * ui, isMobileDevice ? '摇杆移动　E 交互' : 'WASD 移动　E 交互', {
-      color: '#67E8F9', fontFamily: FONT_STACK, fontSize: `${Math.round(16 * ui)}px`
+      color: '#67E8F9', fontFamily: FONT_STACK, fontSize: `${Math.round(16 * fs)}px`
     }).setDepth(9999).setScrollFactor(0);
     this.cameras.main.fadeIn(1000, 7, 21, 34);
     const profile = getVisualProfile();
@@ -409,6 +422,20 @@ export class LobbyScene extends Phaser.Scene {
 
   /* ── Interaction Points (in XZ world coords) ──────────── */
 
+  /**
+   * 计算 UI 几何缩放与字号缩放。
+   *
+   * 必须在**任何创建文本之前**调用（create() 开头），否则读到初始值 1。
+   * 两者分工固定：uiScale 定布局几何、fs 只定字号——
+   * 真机实测让几何也追可读性会把底部 HUD 顶出屏幕。
+   */
+  private computeScales(): void {
+    const isMobileDevice = isTouchDevice();
+    const m = currentViewportMetrics(this.scale.width, this.scale.height, isMobileDevice);
+    this.uiScale = computeUiScale(m);
+    this.fs = computeFontScale(m);
+  }
+
   private createInteractionPoints(): void {
     const defs: Array<{ wx: number; wz: number; label: string; radius: number; action: LobbyPoint['action'] }> = [
       { wx: 0, wz: -320, label: '反应核心：开始实验', radius: 160, action: 'start' },
@@ -463,7 +490,7 @@ export class LobbyScene extends Phaser.Scene {
         : point.action === 'gear' ? '装备库'
         : '设置终端';
       this.add.text(scr.x, scr.y - ry - 12, shortLabel, {
-        color: '#D4E8EE', fontFamily: FONT_STACK, fontSize: `${Math.round(18 * this.uiScale)}px`
+        color: '#D4E8EE', fontFamily: FONT_STACK, fontSize: `${Math.round(18 * this.fs)}px`
       }).setOrigin(0.5).setDepth(depthFromXZ(scr.depth, 2));
     });
   }

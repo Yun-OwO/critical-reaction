@@ -129,15 +129,18 @@ export function computeGeometryScale(m: ViewportMetrics): number {
 export function computeUiScale(m: ViewportMetrics): number {
   const base = computeGeometryScale(m);
   if (!m.touch) return base;
-  // 触屏端同时保证**可读性下限**：与 computeFontScale 用同一套物理尺寸判据。
+  // 只做几何等比缩放，**不追可读性**。
   //
-  // 此前这里只做 `clamp(base, 0.5, MAX)`，于是高 DPI 屏上几何比例被压到 0.5，
-  // 文字随之缩到不可读（用户反馈「移动端字非常小」的直接来源）。
-  // 而 computeFontScale 只作用于**部分**场景（UIScene），
-  // LobbyScene 等用的是本函数 —— 所以两个函数都必须带上可读性补偿，
-  // 否则会出现「一处修好、另一处照旧」。
-  const readable = readableScale(m);
-  return clamp(Math.max(base, readable), 0.5, MAX_MOBILE_UI_SCALE);
+  // 曾试过让本函数也带上可读性补偿（放大到 1.6），真机实测**立刻出问题**：
+  // 几何同步放大后，底部 HUD（自由电子条）被顶出屏幕边缘。
+  // 这正是 MAX_HUD_WIDTH_RATIO 与「字号/几何分离」两条设计要防的事。
+  //
+  // 所以职责划分固定为：
+  //   - 本函数 → 几何（血条长度、面板占位、元素间距）
+  //   - computeFontScale → **只改字号**，不动几何
+  // 场景必须用 computeFontScale 决定 fontSize、用本函数决定布局，
+  // 二者混用就会出现「字大了但元素出屏」或「元素正常但字太小」。
+  return clamp(base, 0.5, MAX_MOBILE_UI_SCALE);
 }
 
 /**
@@ -191,8 +194,12 @@ export function computeFontScale(m: ViewportMetrics): number {
  */
 export function minReadableCssPx(m: ViewportMetrics): number {
   const ppi = estimatePpi(m);
-  const inches = MIN_READABLE_MM / 25.4;
-  return Math.max(MIN_READABLE_CSS_FLOOR, inches * ppi);
+  const dpr = m.dpr && m.dpr > 0 ? m.dpr : 1;
+  // 单位链：mm → 英寸 → **物理** px → 再 ÷dpr 换回 **CSS** px。
+  // 漏掉 ÷dpr 会把需求高估 dpr 倍（真机 2.75 倍）——函数名是 CssPx，
+  // 返回的却必须是 CSS 像素，否则后续乘法则整体偏移。
+  const physicalPx = (MIN_READABLE_MM / 25.4) * ppi;
+  return Math.max(MIN_READABLE_CSS_FLOOR, physicalPx / dpr);
 }
 
 /** 无测量数据时的参考 PPI 与典型手机对角尺寸（英寸）。 */

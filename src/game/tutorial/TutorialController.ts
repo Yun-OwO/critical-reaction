@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import { gameState } from '../state/GameState';
 import { profileState, saveProfile } from '../state/ProfileState';
 import { on } from '../events/EventBus';
-import { isTouchDevice } from '../ui/uiScale';
+import { isTouchDevice, computeFontScale, currentViewportMetrics } from '../ui/uiScale';
 import { FONT_STACK } from '../visual/FontLoader';
 
 /**
@@ -152,6 +152,10 @@ export class TutorialController {
     const s = Math.max(0.75, Math.min(1, W / 1920));
     // 移动端可读性放大：实测反馈 v0.2——设计稿 1:1 字号在手机上太小
     const touch = this.isTouch ? 1.35 : 1;
+    // 字号可读性通道：与 uiScale 分开，只放大字不动几何
+    const fs = this.isTouch
+      ? computeFontScale(currentViewportMetrics(W, H, true))
+      : s;
     this.container = this.scene.add.container(W / 2, 0).setScrollFactor(0).setDepth(9500);
 
     const panelW = Math.min((this.isTouch ? 900 : 860) * s * touch, W - 24);
@@ -160,14 +164,14 @@ export class TutorialController {
       .setStrokeStyle(1.5, 0x67e8f9, 0.55)
       .setOrigin(0.5, 0);
     this.titleText = this.scene.add.text(0, (20 + 12) * s, '', {
-      color: '#67E8F9', fontFamily: FONT_STACK, fontSize: `${Math.round(17 * s * touch)}px`, fontStyle: 'bold'
+      color: '#67E8F9', fontFamily: FONT_STACK, fontSize: `${Math.round(17 * fs)}px`, fontStyle: 'bold'
     }).setOrigin(0.5, 0);
     this.descText = this.scene.add.text(0, (20 + 40) * s, '', {
-      color: '#C9DCE4', fontFamily: FONT_STACK, fontSize: `${Math.round(13 * s * touch)}px`,
+      color: '#C9DCE4', fontFamily: FONT_STACK, fontSize: `${Math.round(13 * fs)}px`,
       align: 'center', wordWrap: { width: panelW - 50 * s }
     }).setOrigin(0.5, 0);
     this.counterText = this.scene.add.text(panelW / 2 - 16 * s, (20 + 10) * s, '', {
-      color: '#5C8FA3', fontFamily: FONT_STACK, fontSize: `${Math.round(11 * s * touch)}px`
+      color: '#5C8FA3', fontFamily: FONT_STACK, fontSize: `${Math.round(11 * fs)}px`
     }).setOrigin(1, 0);
     this.container.add([this.bannerBg, this.titleText, this.descText, this.counterText]);
 
@@ -178,7 +182,9 @@ export class TutorialController {
     });
 
     this.skipBtn = this.scene.add.text(W - 24 * s, H - 30 * s, this.isTouch ? '跳过教程 ×' : '跳过教程 (Esc)', {
-      color: '#7FA3B0', fontFamily: FONT_STACK, fontSize: `${Math.round(13 * s * touch)}px`
+      // 字号走可读性通道（fs），几何仍用 s：
+      // 真机实测 13px 只有 0.79mm，几乎不可读。
+      color: '#7FA3B0', fontFamily: FONT_STACK, fontSize: `${Math.round(13 * fs)}px`
     }).setOrigin(1, 1).setScrollFactor(0).setDepth(9500)
       .setInteractive({ useHandCursor: true })
       .on('pointerdown', () => this.complete(true));
