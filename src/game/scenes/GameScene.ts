@@ -16,6 +16,7 @@ import {
 } from '../combat/derivedStats';
 import { HP_PER_VALENCE } from '../combat/derivedStats';
 import { contactShadow } from '../visual/AoBaker';
+import { HexHalo, DEFAULT_HEX_HALO } from '../visual/HexHalo';
 import {
   resolveBloomConfig,
   shouldApplyCameraBloom,
@@ -530,6 +531,7 @@ export class GameScene extends Phaser.Scene {
   private playerShadowMid!: Phaser.GameObjects.Ellipse;
   private playerShadowInner!: Phaser.GameObjects.Ellipse;
   private playerGlow!: Phaser.GameObjects.Arc;
+  private playerHexHalo!: HexHalo;
   private playerGlowOuter!: Phaser.GameObjects.Arc;
   private playerInnerGlow!: Phaser.GameObjects.Arc;
   private waveIndex = 0;
@@ -908,6 +910,11 @@ export class GameScene extends Phaser.Scene {
       .setBlendMode(Phaser.BlendModes.ADD).setDepth(99);
     this.playerGlow = this.add.circle(this.player.x, this.player.y, 56, this.orbitColor, 0.12)
       .setBlendMode(Phaser.BlendModes.ADD).setDepth(99);
+
+    // 六边形光晕（Hades 光影母题）：正圆内核 + 棱角外圈，
+    // 同时覆盖 R01 的「正圆 + 棱角分明」。纯几何 + ADD，无光照计算。
+    this.playerHexHalo = new HexHalo(this, this.player.x, this.player.y, DEFAULT_HEX_HALO);
+
     this.physics.add.existing(this.player);
     this.playerBody = this.player.body as Phaser.Physics.Arcade.Body;
     // 2.5D 脚底碰撞盒：玩家视觉 92x92，物理体只取脚底区域（56x28，位于图像下部），
@@ -1385,7 +1392,12 @@ export class GameScene extends Phaser.Scene {
     this.cullables.push({ obj, factor, pad });
   }
 
-  private updateLighting(_: number): void {
+  /**
+   * 逐帧视觉层更新。
+   *
+   * @param delta 帧间隔（**秒**，与场景主循环的 dt 一致）
+   */
+  private updateLighting(delta: number): void {
     const profile = getVisualProfile();
     const heat = Phaser.Math.Clamp((gameState.temperature - 20) / 80, 0, 1);
     const dangerRed = heat > 0.5 ? (heat - 0.5) * 2 : 0;
@@ -1408,6 +1420,10 @@ export class GameScene extends Phaser.Scene {
     this.playerShadowMid.setPosition(this.player.x, this.player.y + csNow.inner.offsetY).setAlpha(csNow.inner.alpha * 0.55).setDepth(sd);
     this.playerShadowInner.setPosition(this.player.x, this.player.y + csNow.inner.offsetY).setAlpha(csNow.inner.alpha).setDepth(sd);
     this.playerGlow.setPosition(this.player.x, this.player.y).setFillStyle(this.orbitColor, 0.12).setDepth(depthFromXZ(this.player.y, 98));
+    // 六边形光晕跟随玩家，并跟随状态色（氧化/还原/染色）
+    this.playerHexHalo.setPosition(this.player.x, this.player.y);
+    // 注意单位：本方法收的是秒，而 HexHalo 内部按毫秒做呼吸/旋转周期
+    this.playerHexHalo.update(delta * 1000);
     this.playerInnerGlow.setPosition(this.player.x, this.player.y).setFillStyle(this.orbitColor, 0.18).setDepth(depthFromXZ(this.player.y, 98));
     this.playerGlowOuter.setPosition(this.player.x, this.player.y).setFillStyle(this.orbitColor, 0.06).setDepth(depthFromXZ(this.player.y, 97));
     this.player.setDepth(depthFromXZ(this.player.y, 100));

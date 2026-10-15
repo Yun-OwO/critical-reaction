@@ -27,6 +27,7 @@ import { resolve } from 'node:path';
 const URL = process.env.SMOKE_URL ?? 'http://localhost:5173/';
 const SHOTS = process.argv.includes('--shots');
 const OUT = resolve('docs/验证截图');
+mkdirSync(OUT, { recursive: true });
 
 const logs = [];
 const errors = [];
