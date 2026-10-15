@@ -48,10 +48,25 @@ Godot 的 `screen_space_reflection.glsl` 里甚至显式支持正交相机
 
 | 能力 | 位置 | 可用性 |
 |---|---|---|
-| 滤镜系统 | `phaser/src/filters/` | ✅ 内置 Blur/Glow/Displacement/ColorMatrix/**NormalTools** |
-| 自定义 GLSL | `renderer/webgl/ShaderProgramFactory.createShaderProgram()` | ✅ 可注入自定义片元着色器 |
-| 着色器库 | `renderer/webgl/shaders/*-frag.js` | ✅ 现成模板可参考 |
-| WebGPU 后端 | `renderer/` 下仅 `webgl` + `canvas` | ❌ Phaser 4 目前**没有** WebGPU 后端 |
+| 预制滤镜 | `Phaser.Filters.*`（Barrel/Blur/Glow/Displacement/**NormalTools**…） | ✅ 公共 API |
+| 渲染节点工厂 | `Phaser.RenderNodes`（dist:191391，公共命名空间） | ✅ 公共 API |
+| 着色器工厂 | `Phaser.ShaderProgramFactory.createShaderProgram()`（dist:191392） | ✅ 公共 API |
+| 自定义渲染节点 | `initRenderNodes(defaultNodes)` / `customRenderNodes` 钩子 | ✅ 设计上的扩展点 |
+| **G-buffer 写入** | `RenderNodes.TexturerImage` + `SubmitterSpriteGPULayer` | ✅ 可组合出深度预通道 |
+| `Phaser.Filters.Sampler` | `filters/Sampler.js` | ⚠️ **是 CPU 回读**（`readPixels` + 回调），**不可**用作逐帧 GPU 通道，移动端会拖垮帧率 |
+| WebGPU 后端 | `renderer/` 下仅 `webgl` + `canvas` | ❌ Phaser 4 **没有** WebGPU 后端 |
+
+### 修正一处此前的说法
+
+我先前口头说「filters + ShaderProgramFactory 可注入自定义 GLSL」——方向正确，
+但不够准确：**`Phaser.Filters.Sampler` 不是着色器扩展点，而是 CPU 回读**。
+真正能做逐帧 GPU 通道的是 `RenderNodes` + `ShaderProgramFactory` 的组合，
+且 `BaseFilterShader` 虽可用于继承，但它**未导出到公共命名空间**，
+属于内部实现，升级 Phaser 时有断裂风险。
+
+**结论**：路径 A 技术上可行，但依赖相当底层的 API，
+应当**分步验证**而不是一次写完：先证明「自定义片元着色器能在移动端跑起来」，
+再做深度预通道，最后做 SSR 求交。每一步都用 `tools/browser-smoke.mjs` 实测。
 
 最后一行值得注意：用户提到「WebGPU 生态大概率存在」——
 生态里 WebGPU SSR 的实现（如 Orillusion）确实存在且成熟，
