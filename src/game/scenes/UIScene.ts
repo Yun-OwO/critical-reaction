@@ -11,6 +11,8 @@ import { getSettings } from '../state/SettingsState';
 import { HudView } from '../../ui/HudView';
 import { hudSnapshot } from '../../ui/hudSnapshot';
 import { FONT_STACK } from '../visual/FontLoader';
+import { resolveIconName } from '../visual/iconPaths';
+import { iconTextureKey } from '../visual/IconBaker';
 import {
   computeGeometryScale,
   computeTouchControlLayout,
@@ -302,24 +304,24 @@ export class UIScene extends Phaser.Scene {
       if (chipKey !== this.boonChipKey) {
         this.boonChipKey = chipKey;
         this.boonChipLayer.removeAll(true);
-        let cy = 150 * this.s;
-        const cx = 34 * this.s;
+        const per = Math.max(0.01, this.game.canvas.getBoundingClientRect().width / this.scale.width);
+        let cy = 100 / per;
+        const cx = 28 / per;
         for (const b of gameState.equippedBoons) {
           const def = getBoonDef(b.id);
           const color = def ? SCHOOL_COLORS[def.school].light : '#67e8f9';
-          const bg = this.add.rectangle(cx, cy, 30 * this.s, 30 * this.s, 0x0b1e2d, 0.85)
+          const bg = this.add.rectangle(cx, cy, 26 / per, 26 / per, 0x0b1e2d, 0.85)
             .setAngle(45).setStrokeStyle(2, Phaser.Display.Color.HexStringToColor(color).color, 0.95);
-          const icon = this.add.text(cx, cy, b.icon, {
-            fontSize: `${Math.round(15 * this.s)}px`, color: '#FFFFFF'
-          }).setOrigin(0.5);
-          const parts = [bg, icon];
+          const icon = this.add.image(cx, cy, iconTextureKey(resolveIconName(b.icon)))
+            .setDisplaySize(20 / per, 20 / per).setOrigin(0.5);
+          const parts: Phaser.GameObjects.GameObject[] = [bg, icon];
           if (b.level > 0) {
-            parts.push(this.add.text(cx, cy + 27 * this.s, `Lv.${b.level + 1}`, {
-              fontSize: `${Math.round(10 * this.s)}px`, color: '#FDE047'
+            parts.push(this.add.text(cx, cy + 22 / per, `Lv.${b.level + 1}`, {
+              fontFamily: FONT_STACK, fontSize: `${Math.round(14 / per)}px`, color: '#FDE047'
             }).setOrigin(0.5));
-            cy += 60 * this.s;
+            cy += 58 / per;
           } else {
-            cy += 50 * this.s;
+            cy += 42 / per;
           }
           this.boonChipLayer.add(parts);
         }

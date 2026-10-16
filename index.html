@@ -962,10 +962,12 @@
     </div>
     <div id="ui-root" aria-live="polite">
       <div id="upgrade-overlay">
+        <section id="upgrade-panel" role="dialog" aria-modal="true" aria-labelledby="upgrade-title">
         <div id="upgrade-title">选择祝福</div>
         <div id="upgrade-subtitle"></div>
         <div id="upgrade-cards"></div>
-        <button id="upgrade-skip">跳过</button>
+        <div class="boon-actions"><button id="upgrade-skip">跳过</button></div>
+        </section>
       </div>
       <div id="event-overlay">
         <div class="event-panel" role="dialog" aria-modal="true" aria-labelledby="event-title">

@@ -19,6 +19,8 @@ import { contactShadow } from '../visual/AoBaker';
 import { HexHalo, DEFAULT_HEX_HALO } from '../visual/HexHalo';
 import { LightPool, PLAYER_LIGHT_POOL, createLightPoolTexture } from '../visual/LightPool';
 import { WorldPostFx } from '../visual/WorldPostFx';
+import { iconSvg, resolveIconName } from '../visual/iconPaths';
+import { BoonPager } from '../../ui/BoonPager';
 import { canSpend, couponsForChest, couponsForRoom, nextSpectrumGoal, rollShop, settleCoupons, spendCoupons, unlockedSpectrum, type ShopSlot } from '../data/shop';
 import { computeEvolutionStats, describeEvolution, NEUTRAL_EVOLUTION_STATS, type EvolutionStats } from '../data/evolution';
 
@@ -428,6 +430,8 @@ export class GameScene extends Phaser.Scene {
   private roomBoundaryColor = 0x67e8f9;
   private upgradeChoices: BoonDef[] = [];
   private upgradeSelectionActive = false;
+  private boonPager: BoonPager | null = null;
+  private boonOverlayEpoch = 0;
   /**
    * 事件面板是否打开。与祝福面板共用同一套冻结约定：打开期间战斗分支整体早退，
    * 读选项的时间不该计入生存成本（事件房不会有战斗，但玩家可能在撤离空档撞上）。
@@ -661,7 +665,7 @@ export class GameScene extends Phaser.Scene {
     const row = (label: string, value: string): string => `<div class="report-row"><span>${label}</span><b>${value}</b></div>`;
     const tempState = gameState.temperature >= 95 ? '熔毁' : gameState.temperature >= 80 ? '临界' : gameState.temperature >= 60 ? '过热' : gameState.temperature >= 20 ? '稳定' : '低温';
     const boonHtml = gameState.equippedBoons.length > 0
-      ? gameState.equippedBoons.map((b) => `<span class="status-boon">${b.icon} ${b.name} <em>Lv.${b.level + 1}</em></span>`).join('')
+      ? gameState.equippedBoons.map((b) => `<span class="status-boon">${iconSvg(resolveIconName(b.icon))} ${b.name} <em>Lv.${b.level + 1}</em></span>`).join('')
       : '<span class="status-boon" style="border-style:dashed;opacity:.4">暂无祝福</span>';
     const gearHtml = (['armor', 'core', 'bag', 'boots'] as const).map((slot) => {
       const id = profileState.loadout[slot];
@@ -797,6 +801,9 @@ export class GameScene extends Phaser.Scene {
       document.getElementById('status-overlay')?.removeEventListener('click', this.onStatusBackdropClick);
       document.getElementById('status-close')?.removeEventListener('click', this.onStatusCloseClick);
       this.removeBoonKeyHandler();
+      this.boonOverlayEpoch += 1;
+      this.boonPager?.destroy(); this.boonPager = null;
+      document.getElementById('upgrade-overlay')?.classList.remove('show', 'fade-out');
       if (this.statusPanelOpen) {
         this.statusPanelOpen = false;
         document.getElementById('status-overlay')?.classList.remove('show');
@@ -2452,6 +2459,7 @@ export class GameScene extends Phaser.Scene {
 
   /** Hades 式祝福选择：战斗/ Boss 房清空后弹出 3 选 1（水平横条布局） */
   private showUpgradeSelection(): void {
+    this.boonOverlayEpoch += 1;
     this.upgradeSelectionActive = true;
     if (this.upgradeChoices.length === 0) this.upgradeChoices = this.rollBoonChoices(3);
 
@@ -2460,13 +2468,14 @@ export class GameScene extends Phaser.Scene {
     const title = document.getElementById('upgrade-title');
     const subtitle = document.getElementById('upgrade-subtitle');
     if (!overlay || !cards) return;
+    this.boonPager?.destroy(); this.boonPager = null;
     cards.innerHTML = '';
 
     // 标题显示学派名（三个祝福取第一个的学派）
     const firstSchool = this.upgradeChoices[0].school;
     const schoolColor = SCHOOL_COLORS[firstSchool];
     if (title) {
-      title.textContent = SCHOOL_SYMBOLS[firstSchool] + ' ' + SCHOOL_NAMES[firstSchool];
+      title.innerHTML = `${iconSvg(resolveIconName(SCHOOL_SYMBOLS[firstSchool]), 24)}<span>${SCHOOL_NAMES[firstSchool]}</span>`;
       title.style.setProperty('--school-color', schoolColor.light);
       title.style.setProperty('--school-glow', schoolColor.glow);
     }
@@ -2509,16 +2518,25 @@ export class GameScene extends Phaser.Scene {
       card.style.setProperty('--card-glow', school.glow);
       card.style.setProperty('--rarity-color', rarityColor);
       card.innerHTML = `
-        <div class="card-icon-top">${SCHOOL_SYMBOLS[boon.school]}</div>
+        <div class="card-icon-top">${iconSvg(resolveIconName(SCHOOL_SYMBOLS[boon.school]), 32)}</div>
         <div class="card-name">${boon.name}${sameId ? ` <span style="color:#5CFFB1">Lv.${sameId.level + 1}</span>` : ''}</div>
         <div class="card-rarity" style="background:${rarityColor};color:#06111d">${RARITY_LABELS[boon.rarity]}</div>
         <div class="card-desc">${desc}</div>
         ${replaceHtml}
-        <div class="card-slot-icon">${slotIcon}</div>
+        <div class="card-slot-icon">${iconSvg(resolveIconName(slotIcon), 20)}<span>${slotName}</span></div>
       `;
-      card.addEventListener('click', () => this.selectUpgrade(i));
+      card.setAttribute('role', 'button'); card.tabIndex = 0;
+      card.setAttribute('aria-label', `${boon.name}，${desc}`);
+      card.addEventListener('click', () => {
+        if (window.matchMedia('(max-width: 1000px)').matches) this.boonPager?.select(i);
+        else this.selectUpgrade(i);
+      });
+      card.addEventListener('keydown', event => {
+        if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); this.selectUpgrade(i); }
+      });
       cards.appendChild(card);
     });
+    this.boonPager = new BoonPager(Array.from(cards.children) as HTMLElement[], index => this.selectUpgrade(index));
 
     overlay.classList.add('show');
     overlay.classList.remove('fade-out');
@@ -2546,12 +2564,15 @@ export class GameScene extends Phaser.Scene {
     if (!this.upgradeSelectionActive) return;
     this.upgradeSelectionActive = false;
     this.removeBoonKeyHandler();
+    this.boonPager?.destroy(); this.boonPager = null;
 
     const overlay = document.getElementById('upgrade-overlay');
+    const epoch = this.boonOverlayEpoch;
     const getEl = document.getElementById('upgrade-get');
     if (overlay) {
       overlay.classList.add('fade-out');
       setTimeout(() => {
+        if (epoch !== this.boonOverlayEpoch) return;
         overlay.classList.remove('show', 'fade-out');
         document.querySelectorAll('.upgrade-card').forEach((c) =>
           c.classList.remove('selected', 'not-selected')
@@ -2594,9 +2615,9 @@ export class GameScene extends Phaser.Scene {
         this.revertBoonEffect(boon, existing.level);
         existing.level += 1;
         this.applyBoonEffect(boon, existing.level);
-        getLabel = `${boon.icon} ${boon.name} Lv.${existing.level + 1} 强化!`;
+        getLabel = `${boon.name} Lv.${existing.level + 1} 强化!`;
       } else {
-        getLabel = `${boon.icon} ${boon.name} 已满级`;
+        getLabel = `${boon.name} 已满级`;
       }
     } else {
       const replaced = gameState.equippedBoons.find((b) => b.slot === boon.slot);
@@ -2611,13 +2632,13 @@ export class GameScene extends Phaser.Scene {
         gameState.ownedSpecialBoons.push(boon.id);
         gameState.equippedBoons.push({ id: boon.id, name: boon.name, icon: boon.icon, slot: boon.slot, school: boon.school, level: 0 });
         this.applyBoonEffect(boon, 0);
-        getLabel = `✦ ${boon.icon} ${boon.name} 觉醒!`;
+        getLabel = `${boon.name} 觉醒!`;
       } else if (replaced && gameState.extraBoonSlots > 0) {
         // 「祝福槽位 +1」觉醒：新祝福不替换旧祝福，消耗一次额外槽位并存
         gameState.extraBoonSlots -= 1;
         gameState.equippedBoons.push({ id: boon.id, name: boon.name, icon: boon.icon, slot: boon.slot, school: boon.school, level: 0 });
         this.applyBoonEffect(boon, 0);
-        getLabel = `${boon.icon} ${boon.name}（启用额外槽位，余 ${gameState.extraBoonSlots}）`;
+        getLabel = `${boon.name}（启用额外槽位，余 ${gameState.extraBoonSlots}）`;
       } else {
         if (replaced) {
           const replacedDef = getBoonDef(replaced.id);
@@ -2626,7 +2647,7 @@ export class GameScene extends Phaser.Scene {
         gameState.equippedBoons = gameState.equippedBoons.filter((b) => b.slot !== boon.slot);
         gameState.equippedBoons.push({ id: boon.id, name: boon.name, icon: boon.icon, slot: boon.slot, school: boon.school, level: 0 });
         this.applyBoonEffect(boon, 0);
-        getLabel = `${boon.icon} ${boon.name}`;
+        getLabel = boon.name;
       }
     }
 
@@ -2644,7 +2665,8 @@ export class GameScene extends Phaser.Scene {
     const getEl = document.getElementById('upgrade-get');
     if (getEl) {
       getEl.style.setProperty('--get-color', school.light);
-      getEl.textContent = getLabel;
+      getEl.innerHTML = iconSvg(resolveIconName(boon.icon), 24);
+      getEl.append(document.createTextNode(` ${getLabel}`));
       getEl.className = 'show';
     }
 
@@ -2657,12 +2679,16 @@ export class GameScene extends Phaser.Scene {
     this.tweens.add({ targets: flash, scale: { from: 0.3, to: 5 }, alpha: 0, duration: 500, onComplete: () => flash.destroy() });
 
     // 淡出面板
+    const epoch = this.boonOverlayEpoch;
     this.time.delayedCall(600, () => {
+      if (epoch !== this.boonOverlayEpoch) return;
       const overlay = document.getElementById('upgrade-overlay');
       if (overlay) {
         overlay.classList.add('fade-out');
         setTimeout(() => {
+          if (epoch !== this.boonOverlayEpoch) return;
           overlay.classList.remove('show', 'fade-out');
+          this.boonPager?.destroy(); this.boonPager = null;
           cards.forEach((c) => c.classList.remove('selected', 'not-selected'));
         }, 450);
       }

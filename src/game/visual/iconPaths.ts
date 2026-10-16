@@ -52,6 +52,11 @@ export const ICON_PATHS = {
 
 export type IconName = keyof typeof ICON_PATHS;
 
+/** Resource IDs are never player-facing labels; legacy/unknown IDs get a neutral icon. */
+export function resolveIconName(name: string): IconName {
+  return Object.prototype.hasOwnProperty.call(ICON_PATHS, name) ? name as IconName : 'terminal';
+}
+
 /**
  * 生成内联 SVG 字符串（供 DOM UI 使用）。
  *

@@ -44,7 +44,7 @@ function updateHints(): void {
   const settingsHint = element<HTMLElement>('settings-hint');
   const mobile = isMobile();
   if (settingsHint) {
-    settingsHint.textContent = mobile ? '点击右侧数值修改' : '点击右侧数值修改 · ←/→ 调整画面质量 · Esc 返回';
+    settingsHint.textContent = (mobile ? '点击右侧数值修改' : '点击右侧数值修改 · ←/→ 调整画面质量 · Esc 返回') + ' · UI-03';
   }
 }
 

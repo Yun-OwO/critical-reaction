@@ -8,7 +8,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync, existsSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { ICON_PATHS, iconSvg, type IconName } from '../src/game/visual/iconPaths';
+import { ICON_PATHS, iconSvg, resolveIconName, type IconName } from '../src/game/visual/iconPaths';
 import { SLOT_ICONS, SCHOOL_SYMBOLS } from '../src/game/data/upgrades';
 
 const ROOT = resolve(__dirname, '..');
@@ -83,6 +83,12 @@ describe('T12 不再用 Emoji/字符当图标', () => {
 });
 
 describe('T12 内联 SVG 渲染正确', () => {
+  it('消费入口解析当前键 / 旧未知键，不向玩家泄漏资源键', () => {
+    expect(resolveIconName('passive')).toBe('passive');
+    expect(resolveIconName('schoolH')).toBe('schoolH');
+    expect(resolveIconName('unknown-old-icon')).toBe('terminal');
+    expect(iconSvg(resolveIconName('unknown-old-icon'))).toContain('<path');
+  });
   it('生成带正确尺寸与视框的 svg 标签', () => {
     const svg = iconSvg('merchant', 30);
     expect(svg).toContain('width="30"');
