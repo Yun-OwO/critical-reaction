@@ -27,6 +27,14 @@ try {
   });
   assert.ok(fonts.some(f => f.family === 'CRBody' && f.status === 'loaded'));
   assert.equal(await page.locator('#game-root canvas').count(), 1);
+  const hud = await page.locator('[data-hud="health"]').evaluate(el => ({
+    text:el.textContent, fontSize:getComputedStyle(el).fontSize,
+    count:document.querySelectorAll('.cr-hud').length,
+    overlay:getComputedStyle(document.body,'::after').content
+  }));
+  assert.equal(hud.fontSize, '16px');
+  assert.equal(hud.count, 1);
+  assert.equal(hud.overlay, 'none');
   const shot = await page.screenshot({ path: `${out}/lobby.png`, timeout: 120000, scale: 'css' });
   const pixels = await page.evaluate(async base64 => {
     const image = new Image(); image.src = `data:image/png;base64,${base64}`; await image.decode();
@@ -40,7 +48,7 @@ try {
   assert.ok(pixels.lit > 100, 'production canvas must not be black');
   assert.deepEqual(errors, []);
   assert.deepEqual(failed, []);
-  const report = { ok: true, fonts, pixels, errors, failed,
+  const report = { ok: true, fonts, hud, pixels, errors, failed,
     settle: '15s wall time for software-rendered fade; not a startup performance measurement',
     scope: 'production Boot→lobby only; detailed combat checks run against dev, no production debug hooks' };
   writeFileSync(`${out}/report.json`, JSON.stringify(report, null, 2));

@@ -764,13 +764,7 @@
       }
 
       /* ===== 设计系统覆盖层：去网页味 · 实验室氛围（后置覆盖同优先级规则） ===== */
-      /* 全局氛围：扫描线 + 暗角（pointer-events 穿透，覆盖一切 DOM 面板形成统一介质感） */
-      body::after {
-        content: ''; position: fixed; inset: 0; z-index: 210; pointer-events: none;
-        background:
-          repeating-linear-gradient(0deg, rgba(210,235,255,.022) 0 1px, transparent 1px 3px),
-          radial-gradient(ellipse at center, transparent 52%, rgba(2,6,12,.42) 100%);
-      }
+      /* 世界暗角由相机拥有；不再用全屏扫描线 / 暗幕覆盖 HUD 和正文。 */
       /* 面板统一形态：渐变描边 + 切角 + 玻璃背景 */
       .ui-panel, .report-panel, .status-panel {
         border: 1px solid transparent;

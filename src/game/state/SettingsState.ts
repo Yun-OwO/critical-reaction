@@ -119,9 +119,9 @@ export function applyAdaptiveResolution(game: Phaser.Game): void {
   if (!game?.scale) return;
   const res = getResolutionForAspectRatio(getSettings().aspectRatio);
   if (game.scale.width === res.width && game.scale.height === res.height) return;
-  // resize 内部会按 Scale 模式（FIT）重排画布并广播 resize 事件，
-  // 各场景借此重算相机缩放 / UI 布局
-  game.scale.resize(res.width, res.height);
+  // FIT 必须 setGameSize：resize 是 NONE 模式入口，不更新 displaySize.aspectRatio。
+  // 旧调用在横→竖后内部已864×1920，CSS仍是360×162，画面被压扁且控件挤在中间。
+  game.scale.setGameSize(res.width, res.height);
 }
 
 const SHORT_KEY_MAP: Record<string, keyof GameSettings> = {

@@ -113,18 +113,11 @@ export class LobbyScene extends Phaser.Scene {
       this.tutorial?.destroy();
       this.tutorial = null;
     });
-    const ui = this.uiScale;
     const fs = this.fs;
-    const isMobileDevice = isTouchDevice();
     this.prompt = this.add.text(this.cx, this.worldHeight - 60, '', {
       color: '#FDE047', fontFamily: FONT_STACK, fontSize: `${Math.round(20 * fs)}px`
     }).setOrigin(0.5).setDepth(9999);
-    this.add.text(40 * ui, 40 * ui, '反应站 / LOBBY', {
-      color: '#FFFFFF', fontFamily: FONT_STACK, fontSize: `${Math.round(24 * fs)}px`
-    }).setDepth(9999).setScrollFactor(0);
-    this.add.text(40 * ui, 78 * ui, isMobileDevice ? '摇杆移动　E 交互' : 'WASD 移动　E 交互', {
-      color: '#67E8F9', fontFamily: FONT_STACK, fontSize: `${Math.round(16 * fs)}px`
-    }).setDepth(9999).setScrollFactor(0);
+    // 场景名由 DOM 路线 HUD、操作说明由教程拥有，不在左上重复覆盖 HUD。
     this.cameras.main.fadeIn(1000, 7, 21, 34);
     this.worldPostFx = new WorldPostFx(this, () => this.syncLighting());
     this.createParallaxFog();

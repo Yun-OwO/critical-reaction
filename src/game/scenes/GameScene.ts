@@ -682,6 +682,7 @@ export class GameScene extends Phaser.Scene {
           ${row('伤害倍率', `×${(st.damageMult * this.evolutionStats.damageMult * this.gearDamageMult * this.weaponMods.damageMult).toFixed(2)}`)}
           ${row('电子压制', `×${pressure.toFixed(2)}（伤害%已转译）`)}
           ${row('催化层数', gameState.reactionLayers + ' / ' + BALANCE.reaction.layerCap + '（伤害 +' + (BALANCE.reaction.damagePerLayer * gameState.reactionLayers * 100).toFixed(1) + '%）')}
+          ${row('催化券', `${gameState.coupons} 券`)}
           ${this.evolutionStats.filledSlots > 0
             ? row('染色进化', describeEvolution(this.evolutionStats) + `（${this.evolutionStats.filledSlots} 槽）`)
             : row('染色进化', '未进化 · 注入染料后按混合色推导')}
@@ -1009,20 +1010,7 @@ export class GameScene extends Phaser.Scene {
     // 高温危险脉冲：常驻单对象
     this.heatPulseViz = this.add.circle(this.player.x, this.player.y, 100, 0xff4d6d, 0)
       .setBlendMode(Phaser.BlendModes.ADD).setDepth(98).setVisible(false);
-    const _showHints = getSettings().hintsEnabled;
-    if (_showHints) {
-      const _isMob = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
-      this.add.text(40 * this.uiScale, 40 * this.uiScale, '反应釜 / 房间探索', {
-        color: '#FFFFFF',
-        fontFamily: FONT_STACK,
-        fontSize: `${Math.round(24 * this.fontScale)}px`
-      });
-      this.add.text(40 * this.uiScale, 78 * this.uiScale, _isMob ? '摇杆移动   攻击   冲刺   R 状态   E 互动' : 'WASD 移动   左键/空格攻击   长按蓄力特殊攻击(消耗自由电子强化)   右键冲刺   R 状态   E 互动', {
-        color: '#67E8F9',
-        fontFamily: FONT_STACK,
-        fontSize: `${Math.round(16 * this.fontScale)}px`
-      });
-    }
+    // 常驻操作说明不再重复写进世界；DOM HUD / 教程各自拥有对应信息。
     this.scene.launch('UIScene');
     this.cameras.main.fadeIn(1200, 10, 14, 26);
     this.worldPostFx = new WorldPostFx(this, () => this.updateLighting(0));

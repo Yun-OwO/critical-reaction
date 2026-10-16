@@ -1,0 +1,61 @@
+.cr-hud, .cr-tutorial {
+  position: fixed; z-index: 12; pointer-events: none;
+  font-family: 'CRBody', sans-serif; font-size: 14px; line-height: 1.45;
+  color: #dbe7f3; font-variant-numeric: tabular-nums; box-sizing: border-box;
+}
+.cr-hud *, .cr-tutorial * { box-sizing: border-box; }
+.cr-hud-surface, .cr-tutorial details {
+  background: #0b1423f2; border: 1px solid #2e6075; border-left-color: #5b9aad;
+  box-shadow: inset 0 1px #8be5f51c;
+}
+.cr-hud-vitals { position: absolute; top: max(12px, var(--safe-top, 0px)); left: max(12px, var(--safe-left, 0px)); width: 222px; padding: 2px 10px; }
+.cr-hud-health-row, .cr-hud-energy, .cr-hud-weapon { display: flex; align-items: center; justify-content: space-between; gap: 8px; white-space: nowrap; }
+.cr-hud-health-row { justify-content: flex-start; min-height: 22px; flex-wrap: wrap; gap: 0 6px; }
+.cr-hud-health-row strong { font-size: 16px; font-weight: 600; }
+[data-hud="shield"] { margin-left: auto; color: #b07cff; }
+.cr-hud[data-health="low"] [data-hud="health"], .cr-hud[data-health="critical"] [data-hud="health"] { color: #ffb08a; }
+.cr-hud[data-health="critical"] [data-hud="health-fill"] { background: #ff6a4d; }
+.cr-hud-energy { margin-top: 0; line-height: 20px; }
+.cr-hud-energy b { color: #45e8ff; font-weight: 600; }
+.cr-hud-weapon { color: #a5b7ca; line-height: 20px; }
+[data-hud="mode"] { color: #ffb08a; }
+.cr-hud[data-mode="reduced"] [data-hud="mode"] { color: #fde047; }
+.cr-hud-meter { height: 4px; background: #273747; margin: 2px 0; overflow: hidden; }
+.cr-hud-meter i { display: block; width: 100%; height: 100%; background: #45e8ff; transform-origin: left; }
+.cr-hud-temperature { position: absolute; right: max(12px, var(--safe-right, 0px)); top: max(12px, var(--safe-top, 0px)); width: 138px; padding: 4px 10px; }
+.cr-hud-temperature > div:first-child { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+.cr-hud-temperature strong { font-size: 20px; color: #5cffb1; }
+.cr-hud-temperature b { font-weight: 400; }
+.cr-hud-temperature [data-hud="dash"] { color: #a5b7ca; }
+.cr-hud-temperature i { background: #5cffb1; }
+.cr-hud[data-heat="hot"] .cr-hud-temperature strong, .cr-hud[data-heat="critical"] .cr-hud-temperature strong, .cr-hud[data-heat="meltdown"] .cr-hud-temperature strong { color: #ffb08a; }
+.cr-hud[data-heat="meltdown"] .cr-hud-temperature b { color: #ffb08a; font-weight: 600; }
+.cr-hud-route { position: absolute; left: 50%; transform: translateX(-50%); bottom: max(12px, var(--safe-bottom, 0px)); display: flex; flex-wrap: wrap; justify-content: center; gap: 0 12px; padding: 2px 8px; max-width: calc(100% - 24px); width: max-content; }
+[data-hud="samples"] { color: #fde047; }
+.cr-hud[data-narrow="true"] .cr-hud-vitals { width: min(196px, calc(64% - 24px)); padding-inline: 6px; }
+.cr-hud[data-narrow="true"] .cr-hud-temperature { width: min(112px, calc(36% - 12px)); padding: 2px 6px; }
+.cr-hud[data-narrow="true"] .cr-hud-temperature > div:first-child { flex-wrap: wrap; gap: 0 6px; }
+.cr-hud[data-narrow="true"] .cr-hud-route { display: grid; grid-template-columns: auto auto; width: 220px; max-width: calc(100% - 24px); gap: 0 8px; padding: 2px 6px; line-height: 20px; }
+.cr-tutorial { inset: max(12px, var(--safe-top, 0px)) 164px auto 248px; z-index: 13; display: flex; justify-content: center; }
+.cr-tutorial details { max-width: 360px; pointer-events: auto; }
+.cr-tutorial summary { min-height: 44px; padding: 10px 12px; cursor: pointer; display: flex; align-items: center; gap: 8px; list-style: none; }
+.cr-tutorial summary::-webkit-details-marker { display: none; }
+.cr-tutorial summary::after { content: '+'; margin-left: auto; color: #45e8ff; }
+.cr-tutorial details[open] summary::after { content: '−'; }
+.cr-tutorial [data-tutorial-title] { font-size: 16px; color: #45e8ff; font-weight: 600; }
+.cr-tutorial-short { display: none; }
+.cr-tutorial [data-tutorial-count] { white-space: nowrap; color: #a5b7ca; }
+.cr-tutorial-content { position: fixed; top: max(12px, var(--safe-top, 0px)); left: 50%; transform: translateX(-50%); width: min(520px, calc(100% - 24px)); max-height: 80dvh; overflow: auto; background: #0b1423; border: 1px solid #5b9aad; padding: 12px 16px; box-shadow: 0 8px 28px #0008; }
+.cr-tutorial-content p { font-size: 16px; line-height: 1.45; margin: 0 0 12px; }
+.cr-tutorial-content button { min-width: 44px; min-height: 44px; font: inherit; color: #dbe7f3; background: #142b3e; border: 1px solid #5b9aad; padding: 8px 12px; cursor: pointer; }
+.cr-tutorial-content footer { display: flex; justify-content: space-between; gap: 8px; }
+@media (max-width: 900px) and (orientation: landscape) {
+  .cr-tutorial { left: 246px; right: 162px; }
+  .cr-tutorial .cr-tutorial-long { display: none; }
+  .cr-tutorial-short { display: inline; }
+}
+@media (orientation: portrait) {
+  .cr-hud-route { top: 102px; bottom: auto; }
+  .cr-tutorial { top: 160px; left: 12px; right: 12px; }
+  .cr-tutorial-content { top: 12px; max-height: 80dvh; }
+}

@@ -1,19 +1,15 @@
 import Phaser from 'phaser';
 import { on } from '../events/EventBus';
 import { gameState } from '../state/GameState';
-import { mobileInput } from '../input/mobileInput';
+import { mobileInput, resetQueuedActions } from '../input/mobileInput';
 import { haptic } from '../utils/haptic';
 import { getWeapon } from '../data/weapons';
-import { ROOM_THEMES, getLayerName } from '../data/rooms';
+import { ROOM_THEMES } from '../data/rooms';
 import type { RoomDef } from '../data/rooms';
-import { getDye } from '../data/dyes';
-import { ElectronCoreWidget } from '../ui/electronCoreWidget';
-import { BASE_COLORS, STATE_COLORS, hexString } from '../visual/palette';
-import { describeElectronState } from '../combat/electronState';
 import { SCHOOL_COLORS, getBoonDef } from '../data/upgrades';
-import { BALANCE } from '../data/balance';
 import { getSettings } from '../state/SettingsState';
-import { describeLoad } from '../combat/load';
+import { HudView } from '../../ui/HudView';
+import { hudSnapshot } from '../../ui/hudSnapshot';
 import { FONT_STACK } from '../visual/FontLoader';
 import {
   computeGeometryScale,
@@ -21,8 +17,6 @@ import {
   computeFontScale,
   computeUiScale,
   currentViewportMetrics,
-  hudMaxWidth,
-  hudRightEdge,
   isTouchDevice,
   readSafeAreaInsets,
   type TouchControlLayout
@@ -35,9 +29,6 @@ function setTextSafe(text: Phaser.GameObjects.Text, value: string): void {
   if (text.text !== value) text.setText(value);
 }
 
-function setColorSafe(text: Phaser.GameObjects.Text, value: string): void {
-  if (text.style.color !== value) text.setColor(value);
-}
 
 /** UIScene 访问 GameScene 运行时数据的最小接口（避免循环依赖）。 */
 interface GameSceneRef {
@@ -51,50 +42,19 @@ interface GameSceneRef {
   vaporParticleCount?: () => number;
 }
 
-/** 温度状态分段（设计文档 §6.1 温度标度，色值取自 STATE_COLORS）。 */
-const TEMP_STATES = [
-  { max: 20, label: '低温', color: hexString(STATE_COLORS.tempCold) },
-  { max: 60, label: '稳定', color: hexString(STATE_COLORS.tempStable) },
-  { max: 80, label: '过热', color: hexString(STATE_COLORS.tempOverheat) },
-  { max: 95, label: '临界', color: hexString(STATE_COLORS.tempCritical) },
-  { max: 101, label: '熔毁', color: hexString(STATE_COLORS.tempMeltdown) }
-];
 
 export class UIScene extends Phaser.Scene {
-  private freeElectronText!: Phaser.GameObjects.Text;
-  private dashText!: Phaser.GameObjects.Text;
+  private hud!: HudView;
+  private hudResizeObserver: ResizeObserver | null = null;
   private eventText!: Phaser.GameObjects.Text;
   private electronDeltaText!: Phaser.GameObjects.Text;
   private bossNameText!: Phaser.GameObjects.Text;
   private weaponText!: Phaser.GameObjects.Text;
-  /** 哈迪斯式紧凑数值：条右血量 / 电子数 / 模式芯片 / 右下样本负载催化 */
-  private hpValText!: Phaser.GameObjects.Text;
-  private electronValText!: Phaser.GameObjects.Text;
-  private modeChipText!: Phaser.GameObjects.Text;
-  /** 局内货币「催化券」读数（常驻）。 */
-  private couponText!: Phaser.GameObjects.Text;
-  private sampleValText!: Phaser.GameObjects.Text;
-  private loadValText!: Phaser.GameObjects.Text;
-  private catalValText!: Phaser.GameObjects.Text;
   /** 祝福图标芯片列（左缘）：菱形底 + 图标 + 等级徽标 */
   private boonChipLayer!: Phaser.GameObjects.Container;
   private boonChipKey = '';
-  private hudRightVal = 0;
   /** 开发者调试叠层：右上角 FPS / 敌人数 / 碰撞箱状态（设置面板「开发者」页开关） */
   private devOverlayText!: Phaser.GameObjects.Text;
-  private tempLabel!: Phaser.GameObjects.Text;
-  private tempStateLabel!: Phaser.GameObjects.Text;
-  // ---- EHP 血条 ----
-  private ehpBarFill!: Phaser.GameObjects.Rectangle;
-  private shieldBarFill!: Phaser.GameObjects.Rectangle;
-  /** 电子轨道生命核心（§14.3）：价电子轨道 + 原子核 + 护盾弧 + 自由电子卫星。 */
-  private electronCore!: ElectronCoreWidget;
-
-  /** 电子态（§2.1）：与攻击模式无关，由价电子亏损/自由电子持有量推导。 */
-  /** 染料槽图形化（§14.5）：主/副/底 三个色块 + 纯度。 */
-  // ---- 温度计 ----
-  private tempFill!: Phaser.GameObjects.Rectangle;
-  private tempTicks!: Phaser.GameObjects.Graphics;
   // ---- Boss 血条 ----
   private bossBarBg!: Phaser.GameObjects.Rectangle;
   private bossBarFill!: Phaser.GameObjects.Rectangle;
@@ -118,8 +78,6 @@ export class UIScene extends Phaser.Scene {
   /** 攻击按钮（特殊攻击蓄力/触发反馈用）。 */
   private attackBtnCircle!: Phaser.GameObjects.Arc;
   private attackBtnText!: Phaser.GameObjects.Text;
-  /** HUD 布局缓存。 */
-  private ehpBarW = 340;
   /** UI 几何缩放因子：1920 宽设计稿基准。内部分辨率随设备缩小时等比缩放，
    *  保证控件在屏幕上的实际大小与贴边位置恒定（移动端画布更小，不缩放会显示过大且错位）。 */
   private s = 1;
@@ -148,6 +106,8 @@ export class UIScene extends Phaser.Scene {
     this.unlisten = [];
     this.joystickPointerId = -1;
     this.attackPointerId = -1;
+    mobileInput.moveX = 0; mobileInput.moveY = 0; mobileInput.attackHeld = false;
+    mobileInput.active = false; resetQueuedActions();
     this.isMobile = isTouchDevice();
     const W = this.scale.width;
     const H = this.scale.height;
@@ -172,99 +132,27 @@ export class UIScene extends Phaser.Scene {
     // ---- 屏幕外单位指示器 ----
     this.indicatorGfx = this.add.graphics().setDepth(3);
 
-    // ---- 左下：EHP 血条 + 价电子 + 自由电子 ----
-    // 宽度按屏宽封顶：移动端 s 最高 1.6 倍，若把 260 直接乘上去，
-    // 窄屏上血条会连同右侧的数值一起顶出屏幕。字变大是为可读性，
-    // 但元素占位必须按屏宽封顶（见 hudMaxWidth 注释）。
-    this.ehpBarW = hudMaxWidth((this.isMobile ? 260 : 340) * s, W, this.isMobile ? 0.36 : 0.26);
-    const barX = 40 * s;
-    const coreR = Math.min((this.isMobile ? 26 : 32) * s, W * 0.028);
-    // 触屏端摇杆占左下角：状态栏顶部（核心中心上方 48+22）须落在摇杆底沿下方 8px。
-    // 上限钳制保证血条底缘不出屏——极端矮屏宁可贴近摇杆也不能被裁剪。
-    const barY = this.isMobile && this.controlLayout
-      ? Math.min(
-          H - 23 * s,
-          Math.max(H - 66 * s, this.controlLayout.joyY + this.controlLayout.baseR + coreR + 78 * s)
-        )
-      : H - 66 * s;
-    // 血条底缘下方还有一整行 dashText（约 32px + 间距），所以钳制上界必须再退一档，
-    // 否则 barY 被 joyY 顶高后 dashText 直接出屏（20:9 实测 -5px）。
-    const barBottomLimit = H - 8 * s - 32 - 14 * s;
-    const barTopLimit = Math.min(barY, barBottomLimit);
-    this.add.rectangle(barX - 3 * s, barY - 3 * s, this.ehpBarW + 6 * s, 26 * s, BASE_COLORS.panel, 0.72)
-      .setStrokeStyle(1.5, BASE_COLORS.panelEdge, 0.9).setDepth(9).setOrigin(0, 0);
-    this.add.rectangle(barX, barY, this.ehpBarW, 20 * s, 0x0b1e2d, 0.9)
-      .setOrigin(0, 0).setDepth(10);
-    this.ehpBarFill = this.add.rectangle(barX + 1, barY + 1, this.ehpBarW - 2, 18 * s, STATE_COLORS.tempCold, 1)
-      .setOrigin(0, 0).setDepth(11);
-    this.shieldBarFill = this.add.rectangle(barX + 1, barY - 6 * s, this.ehpBarW - 2, 5 * s, STATE_COLORS.shield, 0.95)
-      .setOrigin(0, 0).setDepth(11);
-    // 哈迪斯式血量：条右侧纯数值（护盾以 +N 追加），不再写句子
-    this.hpValText = this.add.text(barX + this.ehpBarW + 14 * s, barY + 10 * s, '', {
-      color: '#FFFFFF', fontFamily: FONT_STACK, fontSize: `${Math.round(15 * fs)}px`
-    }).setOrigin(0, 0.5).setDepth(12);
-
-    // ---- 电子轨道生命核心（§14.3）：置于血条左上方，成为左下角的视觉锚点 ----
-    const coreX = barX + coreR + 4 * s;
-    const coreY = barY - coreR - 22 * s;
-    this.electronCore = new ElectronCoreWidget(this, coreX, coreY, coreR);
-
-    // 哈迪斯式紧凑数值：图标+数值（细节全部收进状态面板 ☰）
-    this.electronValText = this.add.text(coreX + coreR + 12 * s, coreY, '', {
-      color: '#FFFFFF', fontFamily: FONT_STACK, fontSize: `${Math.round(16 * fs)}px`, fontStyle: 'bold'
-    }).setOrigin(0, 0.5).setDepth(12);
-    this.modeChipText = this.add.text(coreX + coreR + 84 * s, coreY, '', {
-      color: '#FF8A4C', fontFamily: FONT_STACK, fontSize: `${Math.round(14 * fs)}px`, fontStyle: 'bold'
-    }).setOrigin(0, 0.5).setDepth(12);
-
-    // 催化券读数（局内货币）：必须常驻可见，否则整个投资闭环玩家算不清账。
-    // 放在模式芯片正下方，不挤占温度计那一列。
-    this.couponText = this.add.text(coreX + coreR + 84 * s, coreY + 20 * s, '', {
-      color: '#67E8F9', fontFamily: FONT_STACK, fontSize: `${Math.round(13 * fs)}px`
-    }).setOrigin(0, 0.5).setDepth(12);
-
-    // dashText 跟着血条底缘走：直接写 barY + 34*s 在 20:9（H=864）上会
-    // 距底仅 27px，触屏端再被摇杆/按钮区吃掉就直接出屏。
-    // 改成贴着血条底缘下方固定位移，与 barY 的钳制联动。
-    this.dashText = this.add.text(barX, Math.min(barTopLimit + 34 * s, H - 8 * s - 30), '', {
-      color: '#9FD8E8', fontFamily: FONT_STACK, fontSize: `${Math.round(13 * fs)}px`
-    }).setDepth(12);
-
-    // 右下染料槽芯片已移除（v0.2.2：进化等级改由状态面板与主槽徽标呈现）
-
-    // ---- 右侧：温度计（设计文档 §14.4）----
-    const thermoX = W - 44 * s;
-    const thermoTop = 140 * s;
-    // 触屏端温度计必须停在按钮组（E/☰）之上（thermoBottomMax 已含下方温度态文字的空间）；
-    // 极矮屏上可缩到 64，仍优先保证不与按钮重叠
-    const thermoNatural = Math.min(320 * s, H * 0.42);
-    const thermoBottomLimit = this.isMobile && this.controlLayout
-      ? Math.min(thermoTop + thermoNatural, this.controlLayout.thermoBottomMax)
-      : thermoTop + thermoNatural;
-    const thermoH = Phaser.Math.Clamp(thermoBottomLimit - thermoTop, 64 * s, thermoNatural);
-    const thermoBottom = thermoTop + thermoH;
-    this.add.rectangle(thermoX - 2 * s, thermoTop - 2 * s, 22 * s, thermoH + 4 * s, 0x06131e, 0.72)
-      .setStrokeStyle(1.5, 0x2a6080, 0.9).setDepth(9).setOrigin(0, 0);
-    this.add.rectangle(thermoX, thermoTop, 18 * s, thermoH, 0x0b1e2d, 0.9)
-      .setOrigin(0, 0).setDepth(10);
-    this.tempFill = this.add.rectangle(thermoX + 2 * s, thermoBottom - 2 * s, 14 * s, thermoH - 4 * s, 0x5CFFB1, 1)
-      .setOrigin(0, 1).setDepth(11);
-    this.tempTicks = this.add.graphics().setDepth(12);
-    for (const t of [40, 60, 80, 95]) {
-      const ty = thermoBottom - (thermoH - 4 * s) * (t / 100);
-      const major = t === 80 || t === 95;
-      this.tempTicks.lineStyle(major ? 2 : 1, major ? 0xff4d6d : 0x67e8f9, major ? 0.9 : 0.4);
-      this.tempTicks.beginPath();
-      this.tempTicks.moveTo(thermoX - (major ? 8 : 4) * s, ty);
-      this.tempTicks.lineTo(thermoX + 18 * s + (major ? 8 : 4) * s, ty);
-      this.tempTicks.strokePath();
-    }
-    this.tempLabel = this.add.text(thermoX + 9 * s, thermoTop - 26 * s, '', {
-      color: '#67E8F9', fontFamily: FONT_STACK, fontSize: `${Math.round(14 * fs)}px`
-    }).setOrigin(0.5).setDepth(12);
-    this.tempStateLabel = this.add.text(thermoX + 9 * s, thermoBottom + 8 * s, '', {
-      color: '#5CFFB1', fontFamily: FONT_STACK, fontSize: `${Math.round(12 * fs)}px`
-    }).setOrigin(0.5).setDepth(12);
+    // 这六组信息由 DOM 单独拥有，不保留旧 Canvas 显示宿主。
+    this.hud = new HudView();
+    const layoutHud = (): void => {
+      const rect = this.game.canvas.getBoundingClientRect();
+      const per = rect.width / this.scale.width;
+      const controls = this.isMobile && this.controlLayout ? {
+        left: (this.controlLayout.joyX + this.controlLayout.baseR) * per + 8,
+        right: this.controlLayout.clusterLeft * per - 8
+      } : undefined;
+      this.hud.layout(rect, controls);
+    };
+    layoutHud();
+    this.hudResizeObserver = new ResizeObserver(layoutHud);
+    this.hudResizeObserver.observe(this.game.canvas);
+    window.addEventListener('resize', layoutHud);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      this.hudResizeObserver?.disconnect();
+      this.hudResizeObserver = null;
+      window.removeEventListener('resize', layoutHud);
+      this.hud.destroy();
+    });
 
     // ---- 顶部：Boss 血条 ----
     // 两侧各留 160*s 的对称余量；窄屏上 W-320*s 会退化成负数或极小值，
@@ -286,7 +174,7 @@ export class UIScene extends Phaser.Scene {
     this.eventText = this.add.text(W / 2, 140 * s, '', {
       color: '#FDE047', fontFamily: FONT_STACK, fontSize: `${Math.round(22 * fs)}px`
     }).setOrigin(0.5).setAlpha(0).setDepth(12);
-    this.electronDeltaText = this.add.text(barX + this.ehpBarW + 14 * s, barY - 30 * s, '', {
+    this.electronDeltaText = this.add.text(40 * s, 230 * s, '', {
       color: '#67E8F9', fontFamily: FONT_STACK, fontSize: `${Math.round(20 * fs)}px`, fontStyle: 'bold'
     }).setOrigin(0, 0.5).setAlpha(0).setDepth(12);
     this.weaponText = this.add.text(W / 2, H - 34 * s, '', {
@@ -295,18 +183,6 @@ export class UIScene extends Phaser.Scene {
     // 哈迪斯式祝福列：左缘垂直图标芯片（菱形底 + 图标 + 等级徽标）
     this.boonChipLayer = this.add.container(0, 0).setDepth(12);
     this.boonChipKey = '';
-    // 哈迪斯式右下数值行：样本 ◆ / 负载 ▲ / 催化 ✦（右对齐链，图标+数值）
-    this.sampleValText = this.add.text(this.hudRightVal, H - 22 * s, '', {
-      color: '#FDE047', fontFamily: FONT_STACK, fontSize: `${Math.round(14 * fs)}px`
-    }).setOrigin(1, 1).setDepth(12);
-    this.loadValText = this.add.text(this.hudRightVal, H - 22 * s, '', {
-      color: '#D4E8EE', fontFamily: FONT_STACK, fontSize: `${Math.round(14 * fs)}px`
-    }).setOrigin(1, 1).setDepth(12);
-    this.catalValText = this.add.text(this.hudRightVal, H - 22 * s, '', {
-      color: '#5CFFB1', fontFamily: FONT_STACK, fontSize: `${Math.round(14 * fs)}px`
-    }).setOrigin(1, 1).setDepth(12);
-    this.hudRightVal = this.hudRightEdge(W, s);
-    this.sampleValText.setPosition(this.hudRightVal, H - 22 * s);
     // 开发者调试叠层：右上角小字（FPS / 敌人数 / 碰撞箱），默认隐藏
     this.devOverlayText = this.add.text(W - 14 * s, 14 * s, '', {
       color: '#5CFFB1', fontFamily: FONT_STACK, fontSize: `${Math.round(12 * fs)}px`,
@@ -364,10 +240,11 @@ export class UIScene extends Phaser.Scene {
       this.unlisten.forEach((off) => off());
       this.unlisten = [];
       this.scale.off(Phaser.Scale.Events.RESIZE, this.onGameResize, this);
+      mobileInput.moveX = 0; mobileInput.moveY = 0; mobileInput.attackHeld = false;
+      mobileInput.active = false; resetQueuedActions();
     });
     this.buildTouchControls();
-    this.setTouchControlsVisible(persistentTouchEnabled);
-    this.refreshElectronCore(0);
+    this.setTouchControlsVisible(persistentTouchEnabled || this.isMobile);
     this.refresh();
   }
 
@@ -406,8 +283,6 @@ export class UIScene extends Phaser.Scene {
   }
 
   public update(_time: number, delta: number): void {
-    // 轨道自转用真实时间推进（秒），与帧率解耦
-    this.refreshElectronCore(Math.min(delta, 50) / 1000);
     // 受伤红闪衰减：同样按帧上限 50ms 推进，切走再回来不会一次性闪完
     if (this.hurtFlashTimer > 0) this.hurtFlashTimer = Math.max(0, this.hurtFlashTimer - Math.min(delta, 50) / 1000);
     this.refresh();
@@ -417,116 +292,9 @@ export class UIScene extends Phaser.Scene {
     this.updateDevOverlay();
   }
 
-  /** 电子轨道生命核心：把「电子即生命」渲染成可一眼读出缺失的轨道图。 */
-  private refreshElectronCore(dt: number): void {
-    // 原子核与轨道使用当前主槽染料色 / 模式色，保证染色变化立刻可见
-    const mainDye = gameState.dyeSlots[0].dyeId ? getDye(gameState.dyeSlots[0].dyeId) : undefined;
-    const coreColor = mainDye ? parseInt(mainDye.color.replace('#', ''), 16) : gameState.mode === 'oxidized' ? 0xff8a4c : 0xfde047;
-    const ringColor = gameState.mode === 'oxidized' ? 0xff8a4c : 0xfde047;
-    this.electronCore.refresh({
-      valence: gameState.valence,
-      maxValence: gameState.maxValence,
-      shieldHp: gameState.shieldHp,
-      freeElectrons: gameState.freeElectrons,
-      coreColor,
-      ringColor,
-      // 过载判定（与 GameScene 一致）：温度超过第二阈值
-      overload: gameState.temperature >= BALANCE.overload.tempThreshold
-    }, dt);
-  }
-
   private refresh(): void {
-    const ehpRatio = gameState.ehpMax > 0 ? Phaser.Math.Clamp(gameState.ehp / gameState.ehpMax, 0, 1) : 1;
-    // EHP 血条：颜色随比例 青→黄→红（仅在值变化时更新，避免每帧触发渲染状态变更）
-    const ehpColor = ehpRatio > 0.55 ? STATE_COLORS.tempCold : ehpRatio > 0.28 ? STATE_COLORS.tempOverheat : STATE_COLORS.tempMeltdown;
-    const ehpW = Math.max(0, (this.ehpBarW - 2) * ehpRatio);
-    if (this.ehpBarFill.width !== ehpW) this.ehpBarFill.width = ehpW;
-    if (this.ehpBarFill.fillColor !== ehpColor) this.ehpBarFill.fillColor = ehpColor;
-    this.shieldBarFill.visible = gameState.shieldHp > 0;
-    if (gameState.shieldHp > 0) {
-      const shieldW = Math.max(4, (this.ehpBarW - 2) * Math.min(1, gameState.shieldHp / 200));
-      if (this.shieldBarFill.width !== shieldW) this.shieldBarFill.width = shieldW;
-    }
-    // 哈迪斯式紧凑数值：条右数字 / 电子数 / 模式芯片
-    setTextSafe(this.hpValText, `${Math.max(0, Math.ceil(gameState.ehp))}/${gameState.ehpMax}${gameState.shieldHp > 0 ? ` +${Math.ceil(gameState.shieldHp)}` : ''}`);
-    setTextSafe(this.electronValText, `${gameState.freeElectrons}/${gameState.maxFreeElectrons}`);
-    // §2.1 电子态：把真实生效的修正直接写出来，避免玩家只能靠猜
-    const es = describeElectronState(
-      gameState.valence,
-      gameState.maxValence,
-      gameState.freeElectrons,
-      gameState.maxFreeElectrons,
-      gameState.temperature >= BALANCE.overload.tempThreshold
-    );
-    const parts: string[] = [];
-    if (es.damageMult > 1) parts.push(`伤害 ×${es.damageMult.toFixed(2)}`);
-    if (es.moveSpeedBonus > 0) parts.push(`移速 +${es.moveSpeedBonus}%`);
-    if (es.cdReduction > 0) parts.push(`冷却 -${es.cdReduction}%`);
-    if (es.shieldBonusPct > 0) parts.push(`护盾上限 +${es.shieldBonusPct}%`);
-    if (es.overloaded) parts.push(`过载 ${BALANCE.overload.selfDamagePerSec}/s（温度超限 · 还原态降温解除）`);
-    // 过载/濒死仅以颜色告警，细节在状态面板
-    setColorSafe(this.electronValText, es.overloaded ? '#FF5C7A' : es.overOxidized ? '#FF4D6D' : '#FFFFFF');
-    setTextSafe(this.modeChipText, gameState.mode === 'oxidized' ? '◆ 氧化' : '◆ 还原');
-    setColorSafe(this.modeChipText, gameState.mode === 'oxidized' ? '#FF8A4C' : '#FDE047');
-    // 催化券：局内唯一可消费的资源，常驻显示才谈得上「精打细算」。
-    // 只在有券时占位，0 券时留空，避免开局视野里多一块永远为 0 的噪声。
-    setTextSafe(this.couponText, gameState.coupons > 0 ? `◈ ${gameState.coupons} 券` : '');
-
-    // 温度计
-    const tempRatio = Phaser.Math.Clamp(gameState.temperature / 100, 0, 1);
-    const roundedRatio = Math.round(tempRatio * 200) / 200;
-    if (this.tempFill.scaleY !== roundedRatio) this.tempFill.scaleY = Math.max(0.001, roundedRatio);
-    const tempState = TEMP_STATES.find((s) => gameState.temperature < s.max) ?? TEMP_STATES[TEMP_STATES.length - 1];
-    const fillColor = gameState.temperature >= 95 ? STATE_COLORS.tempMeltdown : gameState.temperature >= 80 ? STATE_COLORS.tempCritical : gameState.temperature >= 60 ? STATE_COLORS.tempOverheat : gameState.temperature >= 20 ? STATE_COLORS.tempStable : STATE_COLORS.tempCold;
-    if (this.tempFill.fillColor !== fillColor) this.tempFill.fillColor = fillColor;
-    setTextSafe(this.tempLabel, `${Math.round(gameState.temperature)}°`);
-    setColorSafe(this.tempLabel, tempState.color);
-    // 熔毁读秒（Hades 复盘 P1-8）：把剩余秒数直接写进状态标签本身，不新建 Text、
-    // 不动布局 —— 移动端温度计下方的空间是按「一行状态文字」预留的，多加一行会压到按钮组。
-    setTextSafe(this.tempStateLabel, tempState.label);
-    let tempStateColor = tempState.color;
-    const gsRef = this.scene.get('GameScene') as unknown as GameSceneRef | null;
-    const meltdownLeft = gsRef?.meltdownSecondsLeft;
-    if (gameState.temperature >= 95 && typeof meltdownLeft === 'number') {
-      setTextSafe(this.tempStateLabel, `${tempState.label} ${Math.max(0, meltdownLeft).toFixed(1)}s`);
-      // 最后 3s 转白：读作"马上就要炸了"
-      if (meltdownLeft <= 3) tempStateColor = '#FFFFFF';
-    }
-    setColorSafe(this.tempStateLabel, tempStateColor);
-    if (gameState.temperature >= 80) {
-      // 最后 3s 脉冲频率翻倍，让"快炸了"从读数变成能感知的节奏
-      const urgent = gameState.temperature >= 95 && typeof meltdownLeft === 'number' && meltdownLeft <= 3;
-      this.tempStateLabel.setAlpha(0.6 + 0.4 * Math.sin(this.time.now * (urgent ? 0.024 : 0.012)));
-    } else if (this.tempStateLabel.alpha !== 1) {
-      this.tempStateLabel.setAlpha(1);
-    }
-
-    // §4.3 负载：携带样本 / 背包容量，直接决定移速与冲刺冷却
-    const load = describeLoad(gameState.samples, gameState.bagCapacity);
-    setTextSafe(this.dashText, gameState.dashCd > 0 ? `冲刺冷却 ${gameState.dashCd.toFixed(1)}s` : this.isMobile ? '冲刺就绪' : '冲刺就绪 [鼠标右键]');
-    // 哈迪斯式右下数值行更新：样本 ◆ / 负载 ▲ / 催化 ✦（右对齐链）
-    setTextSafe(this.sampleValText, `◆ ${gameState.samples}/${gameState.bagCapacity}`);
-    setTextSafe(this.loadValText, `▲ ${load.percent}%${gameState.carriedGear.length > 0 ? ` ◇${gameState.carriedGear.length}` : ''}`);
-    const loadColor = load.band.speedMult < 0.75 ? '#FF8A4C' : load.band.speedMult < 1 ? '#FFD199' : '#D4E8EE';
-    setColorSafe(this.loadValText, loadColor);
-    setTextSafe(this.catalValText, gameState.reactionLayers > 0 ? `✦ L${gameState.reactionLayers}` : '');
-    const catalW = gameState.reactionLayers > 0 ? this.catalValText.width + 18 * this.s : 0;
-    const loadW = this.loadValText.width + 18 * this.s;
-    this.catalValText.setPosition(this.hudRightVal, this.scale.height - 22 * this.s);
-    this.loadValText.setPosition(this.hudRightVal - catalW, this.scale.height - 22 * this.s);
-    this.sampleValText.setPosition(this.hudRightVal - catalW - loadW, this.scale.height - 22 * this.s);
-    // 电子数/模式芯片（核心右侧）
-    setTextSafe(this.electronValText, `${gameState.freeElectrons}/${gameState.maxFreeElectrons}`);
-    setTextSafe(this.modeChipText, gameState.mode === 'oxidized' ? '◆ 氧化' : '◆ 还原');
-    setColorSafe(this.modeChipText, gameState.mode === 'oxidized' ? '#FF8A4C' : '#FDE047');
-    // 过载/濒死仅以颜色告警
-    const esHud = describeElectronState(gameState.valence, gameState.maxValence, gameState.freeElectrons, gameState.maxFreeElectrons, gameState.temperature >= BALANCE.overload.tempThreshold);
-    setColorSafe(this.electronValText, esHud.overloaded ? '#FF5C7A' : esHud.overOxidized ? '#FF4D6D' : '#FFFFFF');
-    // 条右血量数值（护盾以 +N 追加）
-    setTextSafe(this.hpValText, `${Math.max(0, Math.ceil(gameState.ehp))}/${gameState.ehpMax}${gameState.shieldHp > 0 ? ` +${Math.ceil(gameState.shieldHp)}` : ''}`);
-    const theme = ROOM_THEMES[gameState.currentRoomType];
-    const layerStr = gameState.currentRoomType === 'finalBoss' ? '最终决战' : getLayerName(gameState.layer);
-    // 小地图只用图标：层名/房间文字已删（纯图标 + 颜色语义）
+    const gs = this.scene.get('GameScene') as unknown as GameSceneRef | null;
+    this.hud.update(hudSnapshot(gameState, !!gs?.scene.isActive() || !!gs?.scene.isPaused(), gs?.meltdownSecondsLeft));
 
     // 祝福图标芯片列（左缘）：菱形底 + 图标 + 等级徽标（变化时才重建）
     {
@@ -575,7 +343,7 @@ export class UIScene extends Phaser.Scene {
     if (!boss || !show) return;
     const total = boss.config ? 1 : 1;
     void total;
-    this.bossNameText.setText(boss.config.name);
+    setTextSafe(this.bossNameText, boss.config.name);
     const count = gs ? this.countBossElectrons(gs) : 0;
     const maxCount = this.bossMaxElectrons ?? Math.max(1, count);
     if (count > (this.bossMaxElectrons ?? 0)) this.bossMaxElectrons = count;
@@ -773,12 +541,6 @@ export class UIScene extends Phaser.Scene {
     this.tweens.add({ targets: this.weaponText, alpha: 0, delay: 800, duration: 400 });
   }
 
-  /** HUD 右下角元素的右边界（设计单位）：移动端让开按钮组，避免相互遮挡。 */
-  private hudRightEdge(W: number, s: number): number {
-    const layout = this.controlLayout;
-    return hudRightEdge(W - 40 * s, layout ? layout.clusterLeft : 0, 12 * s, this.isMobile && !!layout);
-  }
-
   /** 触摸控件布局（只读访问：新手引导需要在对应按钮上画高亮光环）。 */
   public getControlLayout(): TouchControlLayout | null {
     return this.controlLayout;
@@ -894,7 +656,7 @@ export class UIScene extends Phaser.Scene {
       .setDepth(20);
     const text = this.add.text(x, y, label, {
       fontFamily: FONT_STACK,
-      fontSize: `${Math.floor(radius * 0.6)}px`,
+      fontSize: `${Math.round(Math.max(radius * 0.6, 14 / Math.max(0.01, this.game.canvas.getBoundingClientRect().width / this.scale.width)))}px`,
       color: '#FFFFFF'
     }).setOrigin(0.5).setDepth(21);
     circle.setInteractive(new Phaser.Geom.Circle(radius, radius, radius), Phaser.Geom.Circle.Contains);

@@ -122,7 +122,6 @@ describe('ViewportMetrics 携带 dpr', () => {
 });
 describe('移动端字号：赋值顺序与覆盖范围（真机回归）', () => {
   const lobby = readFileSync(resolve(__dirname, '..', 'src/game/scenes/LobbyScene.ts'), 'utf8');
-  const tutorial = readFileSync(resolve(__dirname, '..', 'src/game/tutorial/TutorialController.ts'), 'utf8');
 
   it('缩放必须在创建任何文本之前算好', () => {
     // 真实缺陷：computeScales 原先在 createInteractionPoints() **之后**才赋值，
@@ -142,10 +141,7 @@ describe('移动端字号：赋值顺序与覆盖范围（真机回归）', () =
     expect(body).toMatch(/fontSize: `\$\{Math\.round\(\d+ \* this\.fs\)\}px`/);
   });
 
-  it('教程面板文本也走字号通道（真机实测 13px 只有 0.79mm）', () => {
-    expect(tutorial).toMatch(/13 \* fs/);
-    expect(tutorial).not.toMatch(/13 \* s \* touch/);
-  });
+  // 教程已迁移 DOM，CSS 实际字号与边界由 tools/ui-readability-regression.mjs 检查。
 
   it('几何与字号是两个独立通道（几何不追可读性）', () => {
     expect(lobby).toMatch(/this\.uiScale = computeUiScale\(/);

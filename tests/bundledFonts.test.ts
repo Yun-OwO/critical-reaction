@@ -114,7 +114,8 @@ describe('T12 字体族已全量替换（不再用 monospace 泛型）', () => {
   });
 
   it('关键数字使用 tabular-nums（数值变化不抖动）', () => {
-    expect(FONT_STACK_NUMERIC).toContain('tnum');
+    expect(FONT_STACK_NUMERIC).toBe(FONT_STACK);
+    expect(readFileSync(resolve(ROOT, 'src/ui/hud.css'), 'utf8')).toContain('font-variant-numeric: tabular-nums');
   });
 });
 

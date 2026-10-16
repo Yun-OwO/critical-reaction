@@ -184,21 +184,22 @@ export async function verifyCoverage(
  *   任意一个等宽字体上，不同设备字形/字宽完全不同，正是 R21 明令禁止的
  *   「系统 monospace 决定关键 UI 样式」。末尾的 `sans-serif` 只是兜底，
  *   正常情况下不会命中。
- * - 开启 `font-variant-numeric: tabular-nums`。UI 里大量数字（血量、温度、
- *   券数、负重百分比）会在两帧之间变位；等宽数字让每字占位固定，
- *   数值变化时不会左右抖动。这是 UI 规范里「关键数字 tabular-nums」的要求。
+ * - 这里只输出族名，不混入 font-size / font-weight / OpenType 标记。
+ *   DOM HUD 的 tabular-nums 由CSS拥有；Canvas不宣称仅靠族名就能开启它。
  */
-export function phaserFontStack(weight: 400 | 600 = 400): string {
-  return `${weight} 20px "${FONT_FAMILY.body}", sans-serif`;
+export function phaserFontStack(_weight: 400 | 600 = 400): string {
+  return `"${FONT_FAMILY.body}", sans-serif`;
 }
 
-/** 场景/UI 代码里统一使用的字体栈（Phaser fontFamily 字段直接接受 CSS font 值）。 */
-export const FONT_STACK = `400 20px "${FONT_FAMILY.body}", sans-serif`;
+/** fontFamily 只能放族名；字号/字重由 Phaser 的 fontSize/fontStyle 设置。
+ * 完整 font 简写放在这里会拼成 `48px 400 20px ...`，Canvas 拒绝后回到10px。
+ */
+export const FONT_STACK = `"${FONT_FAMILY.body}", sans-serif`;
 
-/** 关键数字：等宽数字，数值变化不抖动。 */
-export const FONT_STACK_NUMERIC = `tnum 400 20px "${FONT_FAMILY.body}", sans-serif`;
+/** Canvas 不支持在 fontFamily 里塞 tnum；DOM HUD 通过 font-variant-numeric 声明。 */
+export const FONT_STACK_NUMERIC = FONT_STACK;
 
 /** 展示文本用的字体栈。 */
-export function displayFontStack(weight: 400 | 600 = 400): string {
-  return `${weight} 20px "${FONT_FAMILY.display}", "${FONT_FAMILY.body}", sans-serif`;
+export function displayFontStack(_weight: 400 | 600 = 400): string {
+  return `"${FONT_FAMILY.display}", "${FONT_FAMILY.body}", sans-serif`;
 }
