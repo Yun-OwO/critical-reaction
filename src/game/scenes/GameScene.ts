@@ -19,7 +19,6 @@ import { contactShadow } from '../visual/AoBaker';
 import { HexHalo, DEFAULT_HEX_HALO } from '../visual/HexHalo';
 import { LightPool, PLAYER_LIGHT_POOL, createLightPoolTexture } from '../visual/LightPool';
 import { WorldPostFx } from '../visual/WorldPostFx';
-import { GlowComposer, GLOW_SCENE_KEY } from '../visual/GlowComposer';
 import { iconSvg, resolveIconName } from '../visual/iconPaths';
 import { BoonPager } from '../../ui/BoonPager';
 import { canSpend, couponsForChest, couponsForRoom, nextSpectrumGoal, rollShop, settleCoupons, spendCoupons, unlockedSpectrum, type ShopSlot } from '../data/shop';
@@ -537,8 +536,6 @@ export class GameScene extends Phaser.Scene {
   /** 跟随模式色的地面局部补光（ADD 近似）。 */
   private playerLightPool!: LightPool;
   private worldPostFx!: WorldPostFx;
-  /** T05 近/远双尺度辉光 */
-  private glowComposer!: GlowComposer;
   private playerGlowOuter!: Phaser.GameObjects.Arc;
   private playerInnerGlow!: Phaser.GameObjects.Arc;
   private waveIndex = 0;
@@ -1045,11 +1042,6 @@ export class GameScene extends Phaser.Scene {
     this.scene.launch('UIScene');
     this.cameras.main.fadeIn(1200, 10, 14, 26);
     this.worldPostFx = new WorldPostFx(this, () => this.updateLighting(0));
-    // T05：共享缓冲的近/远双尺度辉光（旧的相机单链 Bloom 已由 WorldPostFx 移除）
-    this.glowComposer = new GlowComposer(this);
-    this.glowComposer.attach();
-    // 合成放到独立场景：CaptureFrame 与四边形同一相机会互相打断绘制（实测）
-    this.scene.launch(GLOW_SCENE_KEY);
     this.createParallaxFog();
   }
 

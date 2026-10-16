@@ -11,7 +11,6 @@ import { BgmManager } from '../utils/BgmManager';
 import { FONT_STACK } from '../visual/fontStack';
 import { LightPool, PLAYER_LIGHT_POOL, createLightPoolTexture } from '../visual/LightPool';
 import { WorldPostFx } from '../visual/WorldPostFx';
-import { GlowComposer, GLOW_SCENE_KEY } from '../visual/GlowComposer';
 import { contactShadow } from '../visual/AoBaker';
 
 interface LobbyPoint {
@@ -53,8 +52,6 @@ export class LobbyScene extends Phaser.Scene {
   private playerLightPool!: LightPool;
   private stationLightPools: LightPool[] = [];
   private worldPostFx!: WorldPostFx;
-  /** T05 近/远双尺度辉光 */
-  private glowComposer!: GlowComposer;
   private keys!: Record<'up' | 'down' | 'left' | 'right', Phaser.Input.Keyboard.Key>;
   private interactKey!: Phaser.Input.Keyboard.Key;
   /** 新手引导（大厅段：武器架/染色台/装备库） */
@@ -121,10 +118,6 @@ export class LobbyScene extends Phaser.Scene {
     }).setDepth(9999).setScrollFactor(0);
     this.cameras.main.fadeIn(1000, 7, 21, 34);
     this.worldPostFx = new WorldPostFx(this, () => this.syncLighting());
-    this.glowComposer = new GlowComposer(this);
-    this.glowComposer.attach();
-    // 合成放到独立场景：CaptureFrame 与四边形同一相机会互相打断绘制（实测）
-    this.scene.launch(GLOW_SCENE_KEY);
     this.createParallaxFog();
   }
 

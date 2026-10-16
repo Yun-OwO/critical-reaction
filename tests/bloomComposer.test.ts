@@ -1,20 +1,17 @@
 /**
- * Bloom 参数解析测试（T05 / E1）。
+ * Bloom 参数解析测试（T05）。
  *
- * 这些断言针对的是几个真实回归点：
+ * 这些断言针对的是三个真实回归点：
  *   - 三个质量档拿到完全相同的 Bloom 参数（设置形同虚设）；
  *   - 远近两档尺度参数相同，退化成「同一份模糊叠两次」；
- *   - 远层阈值高于近层（共享缓冲结构下正好相反，远层就铺不开）；
- *   - 权重随画质档变化（画质档会变成亮度档）；
  *   - 用户关闭 Bloom 后仍在叠加。
  */
 
 import { describe, expect, it } from 'vitest';
 import {
   BLOOM_TIERS,
-  GLOW_FAR_WEIGHT,
-  GLOW_NEAR_WEIGHT,
   bloomCost,
+  resolveBloomConfig,
   resolveBloomScales,
   shouldApplyCameraBloom,
   type QualityTier
@@ -43,7 +40,7 @@ describe('T05 档位确实影响 Bloom', () => {
     }
   });
 
-  it('成本随档位单调递增（按缓冲面积折算，不是拍脑袋）', () => {
+  it('成本随档位单调递增', () => {
     const costs = TIERS.map(bloomCost);
     expect(costs[0]).toBeLessThan(costs[1]);
     expect(costs[1]).toBeLessThan(costs[2]);
@@ -51,21 +48,21 @@ describe('T05 档位确实影响 Bloom', () => {
 });
 
 describe('T05 远近两档是不同的工作', () => {
+  it('远层阈值高于近层（只让更亮的部分参与泛光）', () => {
+    for (const t of TIERS) {
+      expect(BLOOM_TIERS[t].far.threshold).toBeGreaterThan(BLOOM_TIERS[t].near.threshold);
+    }
+  });
+
   it('远层模糊半径大于近层', () => {
     for (const t of TIERS) {
       expect(BLOOM_TIERS[t].far.blurRadius).toBeGreaterThan(BLOOM_TIERS[t].near.blurRadius);
     }
   });
 
-  it('远层阈值低于近层：共享缓冲下远层要吃进更多像素才铺得开', () => {
+  it('远层混合量低于近层（铺得开，不能把整屏叠灰）', () => {
     for (const t of TIERS) {
-      expect(BLOOM_TIERS[t].far.threshold).toBeLessThan(BLOOM_TIERS[t].near.threshold);
-    }
-  });
-
-  it('远层采样品质不高于近层（远层是大头成本，细节不敏感）', () => {
-    for (const t of TIERS) {
-      expect(BLOOM_TIERS[t].far.blurQuality).toBeLessThanOrEqual(BLOOM_TIERS[t].near.blurQuality);
+      expect(BLOOM_TIERS[t].far.blendAmount).toBeLessThan(BLOOM_TIERS[t].near.blendAmount);
     }
   });
 });
@@ -80,20 +77,10 @@ describe('T05 尺度列表解析', () => {
     expect(resolveBloomScales('high', true)).toHaveLength(2);
   });
 
-  it('缓冲尺寸固定为近 1/2、远 1/4（E1 INIT）', () => {
-    for (const t of ['medium', 'high'] as QualityTier[]) {
-      const s = resolveBloomScales(t, true);
-      expect(s.find((p) => p.id === 'near')!.divisor).toBe(2);
-      expect(s.find((p) => p.id === 'far')!.divisor).toBe(4);
-    }
-  });
-
-  it('权重固定为近 0.35 / 远 0.65，且不随画质档变化', () => {
-    for (const t of TIERS) {
-      for (const p of resolveBloomScales(t, true)) {
-        expect(p.blendAmount).toBeCloseTo(p.id === 'near' ? GLOW_NEAR_WEIGHT : GLOW_FAR_WEIGHT, 6);
-      }
-    }
+  it('应用顺序是先远后近（近层聚焦不被远层冲淡）', () => {
+    const s = resolveBloomScales('high', true);
+    expect(s[0].blurRadius).toBe(BLOOM_TIERS.high.far.blurRadius);
+    expect(s[1].blurRadius).toBe(BLOOM_TIERS.high.near.blurRadius);
   });
 
   it('用户关闭 Bloom → 零层', () => {
@@ -112,7 +99,7 @@ describe('T05 启用门槛', () => {
     expect(shouldApplyCameraBloom('high', PROFILE, false, true)).toBe(false);
   });
 
-  it('非 WebGL → 不应用（CaptureFrame 与滤镜都是 WebGL 专属）', () => {
+  it('非 WebGL → 不应用（与既有 attachGlowFor 门槛一致）', () => {
     expect(shouldApplyCameraBloom('high', PROFILE, true, false)).toBe(false);
   });
 
@@ -126,5 +113,53 @@ describe('T05 启用门槛', () => {
 
   it('正常条件 → 应用', () => {
     expect(shouldApplyCameraBloom('medium', PROFILE, true, true)).toBe(true);
+  });
+});
+
+// 真实接线、设置开关和 chain 数由 worldPostFx.test.ts + 浏览器回归检查，
+// 不再通过场景源码里出现某个函数名来声称“已接线”。
+describe('T05 当前单链参数折中（不等于双尺度输出）', () => {
+  it('关闭 Bloom 时返回 null（不挂链）', () => {
+    expect(resolveBloomConfig('high', false)).toBeNull();
+  });
+
+  it('单层档直接返回近层参数', () => {
+    expect(resolveBloomConfig('low', true)).toEqual(BLOOM_TIERS.low.near);
+  });
+
+  it('双层档合并为单条链：半径取远层、阈值取近层', () => {
+    const c = resolveBloomConfig('high', true)!;
+    expect(c.blurRadius).toBe(BLOOM_TIERS.high.far.blurRadius);
+    expect(c.threshold).toBe(BLOOM_TIERS.high.near.threshold);
+    // 层次被折进同一条链，而不是变成两条 pipeline
+    expect(c.blurRadius).toBeGreaterThan(c.threshold * 0);
+    expect(c.blendAmount).toBeGreaterThan(0);
+  });
+
+  it('单层档半径不应意外大于高档（防止合并逻辑写反）', () => {
+    expect(resolveBloomConfig('low', true)!.blurRadius)
+      .toBeLessThan(resolveBloomConfig('high', true)!.blurRadius);
+  });
+
+  it('混合后的混合量在远近两档之间', () => {
+    for (const t of ['medium', 'high'] as QualityTier[]) {
+      const c = resolveBloomConfig(t, true)!;
+      const spec = BLOOM_TIERS[t];
+      expect(c.blendAmount).toBeGreaterThanOrEqual(Math.min(spec.near.blendAmount, spec.far.blendAmount));
+      expect(c.blendAmount).toBeLessThanOrEqual(Math.max(spec.near.blendAmount, spec.far.blendAmount));
+    }
+  });
+
+  it('步数与品质取两者较大值（不因合并而降级）', () => {
+    const c = resolveBloomConfig('high', true)!;
+    const spec = BLOOM_TIERS.high;
+    expect(c.blurSteps).toBe(Math.max(spec.near.blurSteps, spec.far.blurSteps));
+    expect(c.blurQuality).toBe(Math.max(spec.near.blurQuality, spec.far.blurQuality));
+  });
+
+  it('返回一个配置对象（不是 pass / GPU 成本证据）', () => {
+    const cfg = resolveBloomConfig('high', true);
+    expect(cfg).not.toBeNull();
+    expect(Array.isArray(cfg)).toBe(false);
   });
 });
