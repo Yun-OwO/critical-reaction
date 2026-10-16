@@ -9,13 +9,11 @@
       /* 安全区（刘海/圆角/手势条）：供 JS 读取，用于把触摸控件钳制在可操作区域内。
          需配合 viewport-fit=cover；非全面屏设备 env() 为 0，行为与原来一致。 */
       :root {
-        /* 内置字体族（R21）：不使用 monospace 泛型——那是 CSS 泛型族名，
-           会落到用户系统里任意等宽字体，跨设备字宽/行高都不一致。
-           字体由 BootScene 的 loadBundledFonts() 通过 FontFace API 注入，
-           这里只声明族名引用；未加载完成时短暂回退到 sans-serif，
-           待加载完成后 UI 会用正确字体重排。 */
-        --cr-font-body: 'CRBody', system-ui, sans-serif;
-        --cr-font-display: 'CRDisplay', 'CRBody', system-ui, sans-serif;
+        /* 系统默认字体：内置 woff2 子集已按用户要求移除（2026-10-16），
+           这里回到项目一直使用的 monospace 泛型族。代价是跨设备字形/字宽
+           不一致（原规格 R21 关注的点）——这是被接受的取舍，不是遗漏。 */
+        --cr-font-body: monospace;
+        --cr-font-display: monospace;
         --safe-top: env(safe-area-inset-top, 0px);
         --safe-right: env(safe-area-inset-right, 0px);
         --safe-bottom: env(safe-area-inset-bottom, 0px);

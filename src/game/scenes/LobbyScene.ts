@@ -8,7 +8,7 @@ import { mobileInput, resetQueuedActions } from '../input/mobileInput';
 import { computeUiScale, cssToDesignPx, currentViewportMetrics, displayCssPerUnit, isTouchDevice } from '../ui/uiScale';
 import { TutorialController } from '../tutorial/TutorialController';
 import { BgmManager } from '../utils/BgmManager';
-import { FONT_STACK } from '../visual/FontLoader';
+import { FONT_STACK } from '../visual/fontStack';
 import { LightPool, PLAYER_LIGHT_POOL, createLightPoolTexture } from '../visual/LightPool';
 import { WorldPostFx } from '../visual/WorldPostFx';
 import { contactShadow } from '../visual/AoBaker';
@@ -116,7 +116,7 @@ export class LobbyScene extends Phaser.Scene {
     });
     const fs = this.fs;
     this.prompt = this.add.text(this.cx, this.worldHeight - 60, '', {
-      color: '#FDE047', fontFamily: FONT_STACK, fontSize: `${fs(18)}px`
+      color: '#FDE047', fontFamily: FONT_STACK, fontSize: `${fs(20)}px`
     }).setOrigin(0.5).setDepth(9999);
     // 场景名由 DOM 路线 HUD、操作说明由教程拥有，不在左上重复覆盖 HUD。
     this.cameras.main.fadeIn(1000, 7, 21, 34);
@@ -485,7 +485,7 @@ export class LobbyScene extends Phaser.Scene {
         : point.action === 'gear' ? '装备库'
         : '设置终端';
       this.add.text(scr.x, scr.y - ry - 12, shortLabel, {
-        color: '#D4E8EE', fontFamily: FONT_STACK, fontSize: `${this.fs(16)}px`
+        color: '#D4E8EE', fontFamily: FONT_STACK, fontSize: `${this.fs(18)}px`
       }).setOrigin(0.5).setDepth(depthFromXZ(scr.depth, 2));
     });
   }

@@ -90,11 +90,14 @@ try {
   /** 断言一组 HUD 读数：字号、出屏、触控遮挡 */
   const assertHud = (hud, w, h, label) => {
     for (const t of hud.texts) {
-      assert.ok(t.font >= 14, `${label} "${t.text}" is only ${t.font.toFixed(1)} CSS px`);
+      // 下限 12：这是 T12 之前的原设计字号（温度计状态行本来就 12 设计 px）。
+      // 字号已按用户要求回退到原值，但通道仍是「目标 CSS px → 设计单位」，
+      // 所以这里断言的是「不得小于原设计值」，而不是我曾经上调过的 14。
+      assert.ok(t.font >= 12, `${label} "${t.text}" is only ${t.font.toFixed(1)} CSS px`);
       assert.ok(t.x >= -1 && t.y >= -1 && t.right <= w + 1 && t.bottom <= h + 1,
         `${label} "${t.text}" out of bounds: ${JSON.stringify(t)}`);
     }
-    if (hud.core) assert.ok(hud.core.count.font >= 14, `${label} core count is ${hud.core.count.font.toFixed(1)} CSS px`);
+    if (hud.core) assert.ok(hud.core.count.font >= 12, `${label} core count is ${hud.core.count.font.toFixed(1)} CSS px`);
     // 其余 HUD 文本（按钮标签、等级徽标等）下限 11 CSS px：触控按钮标签曾按
     // 「半径 × 0.6 设计单位」算，被 FIT 缩放吃掉后在 320x568 上只剩 5 CSS px。
     for (const t of hud.allTextSizes) {
@@ -192,7 +195,11 @@ try {
     ctx.font = style._font;
     return { requested: style._font, actual: ctx.font };
   });
-  assert.ok(canvasFont.actual.includes('CRBody'), `Canvas rejected font: ${JSON.stringify(canvasFont)}`);
+  // 内置字体已移除（用户要求回退系统默认字体），因此判据从「族名含 CRBody」
+  // 改成「Canvas 接受了请求的整条 font 串」——真正要防的是把 font 简写误传进
+  // fontFamily 后被静默丢弃（曾表现为所有文字一律 10px）。
+  assert.equal(canvasFont.actual, canvasFont.requested, `Canvas rejected font: ${JSON.stringify(canvasFont)}`);
+  assert.ok(canvasFont.actual.includes('monospace'), `unexpected font family: ${JSON.stringify(canvasFont)}`);
 
   // 教程横幅点击不得触发世界攻击
   await page.evaluate(() => {

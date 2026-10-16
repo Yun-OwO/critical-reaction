@@ -1,6 +1,6 @@
 .cr-hud, .cr-tutorial {
   position: fixed; z-index: 12; pointer-events: none;
-  font-family: 'CRBody', sans-serif; font-size: 14px; line-height: 1.45;
+  font-family: monospace; font-size: 14px; line-height: 1.45;
   color: #dbe7f3; font-variant-numeric: tabular-nums; box-sizing: border-box;
 }
 .cr-hud *, .cr-tutorial * { box-sizing: border-box; }

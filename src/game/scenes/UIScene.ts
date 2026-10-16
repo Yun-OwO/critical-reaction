@@ -14,7 +14,7 @@ import { SCHOOL_COLORS, getBoonDef } from '../data/upgrades';
 import { BALANCE } from '../data/balance';
 import { getSettings } from '../state/SettingsState';
 import { describeLoad } from '../combat/load';
-import { FONT_STACK } from '../visual/FontLoader';
+import { FONT_STACK } from '../visual/fontStack';
 import { iconTextureKey } from '../visual/IconBaker';
 import { resolveIconName } from '../visual/iconPaths';
 import {
@@ -286,7 +286,7 @@ export class UIScene extends Phaser.Scene {
     // 催化券读数（局内货币）：必须常驻可见，否则整个投资闭环玩家算不清账。
     // 放在模式芯片正下方，不挤占温度计那一列；X 同样每帧跟随。
     this.couponText = this.add.text(0, coreY + 20 * s, '', {
-      color: '#67E8F9', fontFamily: FONT_STACK, fontSize: `${fs(14)}px`
+      color: '#67E8F9', fontFamily: FONT_STACK, fontSize: `${fs(13)}px`
     }).setOrigin(0, 0.5).setDepth(12);
 
     // dashText 已移除（用户反馈 2026-10-16）：冲刺冷却读数在底部常驻文字里
@@ -299,8 +299,11 @@ export class UIScene extends Phaser.Scene {
     // 温度读数与状态标签右对齐到安全边距，不再以温度计中心为锚。
     // 原因：字号按目标 CSS 反推后，「熔毁 15.0s」这类文本的设计宽度远大于
     // 温度计主体（22*s），以 thermoX+9*s 居中会整体越过屏幕右缘（真机实测出屏）。
-    const tempCssPx = 15;
-    const stateCssPx = 14;
+    // 字号回到 T12 之前的原设计值（对照 git 4271574^ 的 UIScene）。
+    // 仍走「目标 CSS px → 设计单位」通道：桌面 per=1 时与原实现完全一致，
+    // 手机上则不再被 FIT 缩放吃掉（原来 12 设计 px 在 per=0.44 上只有 5.3 CSS px）。
+    const tempCssPx = 14;
+    const stateCssPx = 12;
     // 温度计组（主体 + 上下标签）右对齐到触控按钮组的**上沿**，而不是屏幕右缘下探。
     // 原因：字号按 CSS 反推后「熔毁 15.0s」的设计宽度大，若贴右缘且底部标签
     // 随温度计伸到按钮区，会在窄屏（640×360）压到 E/☰ 触控热区（实测 58px² 重叠）。
@@ -365,10 +368,10 @@ export class UIScene extends Phaser.Scene {
     }
 
     this.eventText = this.add.text(W / 2, 140 * s, '', {
-      color: '#FDE047', fontFamily: FONT_STACK, fontSize: `${fs(20)}px`
+      color: '#FDE047', fontFamily: FONT_STACK, fontSize: `${fs(22)}px`
     }).setOrigin(0.5).setAlpha(0).setDepth(12);
     this.electronDeltaText = this.add.text(barX + this.ehpBarW + 14 * s, barY - 30 * s, '', {
-      color: '#67E8F9', fontFamily: FONT_STACK, fontSize: `${fs(18)}px`, fontStyle: 'bold'
+      color: '#67E8F9', fontFamily: FONT_STACK, fontSize: `${fs(20)}px`, fontStyle: 'bold'
     }).setOrigin(0, 0.5).setAlpha(0).setDepth(12);
     this.weaponText = this.add.text(W / 2, H - 34 * s, '', {
       color: '#A0A0A0', fontFamily: FONT_STACK, fontSize: `${fs(14)}px`
@@ -398,7 +401,7 @@ export class UIScene extends Phaser.Scene {
     this.sampleValText.setPosition(this.hudRightVal, H - 22 * s);
     // 开发者调试叠层：右上角小字（FPS / 敌人数 / 碰撞箱），默认隐藏
     this.devOverlayText = this.add.text(W - 14 * s, 14 * s, '', {
-      color: '#5CFFB1', fontFamily: FONT_STACK, fontSize: `${fs(13)}px`,
+      color: '#5CFFB1', fontFamily: FONT_STACK, fontSize: `${fs(12)}px`,
       align: 'right', backgroundColor: '#00000099', padding: { x: 6 * s, y: 4 * s }
     }).setOrigin(1, 0).setScrollFactor(0).setDepth(9998).setVisible(false);
 
@@ -595,6 +598,18 @@ export class UIScene extends Phaser.Scene {
       if (meltdownLeft <= 3) tempStateColor = '#FFFFFF';
     }
     setColorSafe(this.tempStateLabel, tempStateColor);
+    // 熔毁读秒后标签会从「临界」变成「熔毁 14.9s」（8 字符），
+    // 而 create 时按 `max(fs(state)*4, 22*s)` 只预留了 4 个字符宽的横向空间——
+    // 窄屏（640×360）实测右缘越出屏幕 2px。文本改完后再按实际宽度钳一次位置。
+    {
+      const margin = 12;
+      const half = this.tempStateLabel.width / 2;
+      const maxX = this.scale.width - margin - half;
+      const minX = margin + half;
+      if (this.tempStateLabel.x > maxX || this.tempStateLabel.x < minX) {
+        this.tempStateLabel.x = Phaser.Math.Clamp(this.tempStateLabel.x, minX, Math.max(minX, maxX));
+      }
+    }
     if (gameState.temperature >= 80) {
       // 最后 3s 脉冲频率翻倍，让"快炸了"从读数变成能感知的节奏
       const urgent = gameState.temperature >= 95 && typeof meltdownLeft === 'number' && meltdownLeft <= 3;

@@ -1,7 +1,6 @@
 import Phaser from 'phaser';
 import { loadGameAssets } from '../utils/AssetLoader';
 import { loadProfileFromStorage } from '../state/ProfileState';
-import { loadBundledFonts, type FontLoadReport } from '../visual/FontLoader';
 import { bakeIconTextures, type IconBakeReport } from '../visual/IconBaker';
 import { ensureFallbackTextures, TERRAIN_TEXTURE_KEYS } from '../utils/TextureGuard';
 
@@ -20,7 +19,6 @@ const LOAD_TIMEOUT_SEC = 12;
 export class BootScene extends Phaser.Scene {
   private settled = false;
   /** 内置字体加载结果，供验收/开发浮层查看（规格要求中文加载失败即为验收失败）。 */
-  public fontLoadReport: FontLoadReport | null = null;
   /** 图标烘焙结果，供验收查看。 */
   public iconBakeReport: IconBakeReport | null = null;
 
@@ -84,24 +82,11 @@ export class BootScene extends Phaser.Scene {
       console.warn('[icon] 烘焙失败：', this.iconBakeReport.failed);
     }
 
-    // 字体必须**先加载完再建文本**（规格 G2 MUST）：
-    // Phaser 用回退字体量好文本宽度后再换字体，不会重新排版，
-    // 于是字距/换行全部错位——表现为「进大厅后文字挤成一团」。
-    // 加载失败不阻断游戏（宁可回退系统字体也不能卡在启动画面），
-    // 但会记录下来供验收查看——规格把中文加载失败列为验收失败项。
-    const fontsReady = loadBundledFonts().then((report) => {
-      if (!report.ok) {
-        console.warn('[font] 部分内置字体加载失败：', report.failed);
-      }
-      this.fontLoadReport = report;
-    }).catch(() => {
-      /* 已在 loadBundledFonts 内部兜底，这里只是不让异常冒泡卡住启动 */
-    });
-
-    // 等 overlay 淡出、字体和档案都就绪。旧实现只比较源码先后顺序，
-    // 实际没有等待字体 Promise，慢加载时大厅会用回退字体测量文本。
+    // 内置字体已移除（用户要求回退到系统默认字体，见 visual/fontStack.ts）：
+    // 族名随时可用，不再需要「等字体加载完再建文本」，也就没有异步竞态。
+    // 等 overlay 淡出并把档案读回来即可进大厅。
     this.time.delayedCall(800, () => {
-      void Promise.all([fontsReady, loadProfileFromStorage().catch(() => {})]).then(() => {
+      void loadProfileFromStorage().catch(() => {}).then(() => {
         if (this.sys.isActive()) this.scene.start('LobbyScene');
       });
     });

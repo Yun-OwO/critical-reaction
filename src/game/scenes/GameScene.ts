@@ -101,7 +101,7 @@ import { LoadMonitor } from '../utils/Quality';
 import { generateTerrain } from '../world/biomes';
 import { addLayers, claimMilestones, isRunawayCancel, reactionDamageMult } from '../combat/reaction';
 import { TutorialController } from '../tutorial/TutorialController';
-import { FONT_STACK } from '../visual/FontLoader';
+import { FONT_STACK } from '../visual/fontStack';
 
 interface RuntimeEnemy {
   view: Phaser.GameObjects.Image;
@@ -2445,7 +2445,7 @@ export class GameScene extends Phaser.Scene {
     // 等比单调字体的字宽约 0.6em，留 0.9 的屏宽余量即 (W*0.9)/(len*0.6)。
     const fit = (this.scale.width * 0.9) / Math.max(1, text.length * 0.6);
     const flash = this.add.text(this.diamondCx, this.diamondCy - 160, text, {
-      color, fontFamily: FONT_STACK, fontSize: `${Math.min(this.fontScale(24), fit)}px`
+      color, fontFamily: FONT_STACK, fontSize: `${Math.min(this.fontScale(30), fit)}px`
     }).setOrigin(0.5).setDepth(9999).setAlpha(0);
     this.tweens.add({
       targets: flash, alpha: { from: 0, to: 1 }, y: flash.y - 30, duration: 500, ease: 'Cubic.out',
@@ -4115,7 +4115,7 @@ export class GameScene extends Phaser.Scene {
 
   private showFloatingText(x: number, y: number, text: string, color: string): void {
     const t = this.obtainCombatText();
-    t.setFontSize(this.fontScale(15))
+    t.setFontSize(this.fontScale(20))
       .setPosition(x, y)
       .setText(text)
       .setColor(color)

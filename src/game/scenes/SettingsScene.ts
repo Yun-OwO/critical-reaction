@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { getVisualQuality, setVisualQuality, visualEffectsSummary, visualQualityLabel } from '../visual/quality';
-import { FONT_STACK } from '../visual/FontLoader';
+import { FONT_STACK } from '../visual/fontStack';
 
 type SettingsTab = '画面' | '声音' | '操作' | '游戏性';
 
