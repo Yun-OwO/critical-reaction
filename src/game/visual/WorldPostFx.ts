@@ -1,14 +1,20 @@
 import Phaser from 'phaser';
 import { getSettings, subscribeSettingsChanged } from '../state/SettingsState';
-import { getEffectiveVisualQuality, getVisualProfile } from './quality';
-import { resolveBloomConfig, shouldApplyCameraBloom } from './BloomComposer';
+import { getVisualProfile } from './quality';
 
 /**
- * 场景拥有的后处理。大厅 / 战斗共用；菜单意图即时生效，包括世界暂停时。
- * 一条原生 Bloom 链 + 边缘暗角。当前仍是单尺度，不冒称双尺度合成。
+ * 场景后处理：边缘暗角。辉光**不在这里**（T05 起由 `GlowComposer` 负责）。
+ *
+ * ## 为什么把相机 Bloom 拆出去
+ *
+ * 旧实现在相机滤镜栈上挂一条 `AddEffectBloom`：单尺度、整屏串行，
+ * 且与新的共享双尺度辉光**同时存在会双重曝光**（能量叠加、阈值二次触发）。
+ * 规格 E1 明确「禁止旧相机 Bloom 与新 Composer 双开造成双曝光」，
+ * 因此这里只保留暗角，Bloom 由 `GlowComposer` 唯一持有。
+ *
+ * UI / 触控在 UIScene 与 DOM，均不经过世界滤镜。
  */
 export class WorldPostFx {
-  private bloom: Phaser.Types.Actions.AddEffectBloomReturn | null = null;
   private vignette: Phaser.Filters.Vignette | null = null;
   private readonly unsubscribe: () => void;
   private destroyed = false;
@@ -23,34 +29,10 @@ export class WorldPostFx {
   public sync(): void {
     if (this.destroyed) return;
     const settings = getSettings();
-    const tier = getEffectiveVisualQuality();
-    const camera = this.scene.cameras.main;
     const webgl = this.scene.game.renderer.type === Phaser.WEBGL;
-    const enabled = this.diagnosticEnabled && shouldApplyCameraBloom(tier, getVisualProfile(), settings.bloomEnabled, webgl);
-    if (enabled && !this.bloom) {
-      const config = resolveBloomConfig(tier, true)!;
-      this.bloom = Phaser.Actions.AddEffectBloom(camera, config)[0];
-      // 初始关闭后再开启时，仍须先 Bloom 后 vignette，不让启用顺序改变画面。
-      if (this.vignette) {
-        const filters = camera.filters.external.list;
-        const index = filters.indexOf(this.bloom.parallelFilters);
-        filters.splice(index, 1);
-        filters.splice(filters.indexOf(this.vignette), 0, this.bloom.parallelFilters);
-      }
-    }
-    if (this.bloom) {
-      this.bloom.parallelFilters.active = enabled;
-      const config = resolveBloomConfig(tier, true)!;
-      this.bloom.threshold.setEdge(config.threshold, 1);
-      this.bloom.blur.x = config.blurRadius;
-      this.bloom.blur.y = config.blurRadius;
-      this.bloom.blur.steps = config.blurSteps;
-      this.bloom.blur.quality = config.blurQuality;
-      this.bloom.parallelFilters.blend.amount = config.blendAmount;
-    }
     if (webgl && !this.vignette) {
       // 中心保持清楚；UI / 触控在 UIScene 和 DOM，均不经过世界滤镜。
-      this.vignette = camera.filters.external.addVignette(0.5, 0.5, 0.72, 0.08, 0x000000);
+      this.vignette = this.scene.cameras.main.filters.external.addVignette(0.5, 0.5, 0.72, 0.08, 0x000000);
     }
     if (this.vignette) this.vignette.active = this.diagnosticEnabled && settings.ambientEnabled;
     this.onChange();
@@ -68,16 +50,14 @@ export class WorldPostFx {
     this.unsubscribe();
     this.scene.events.off(Phaser.Scenes.Events.SHUTDOWN, this.destroy, this);
     const list = this.scene.cameras.main?.filters?.external;
-    if (this.bloom) {
-      this.bloom.parallelFilters.top.clear();
-      this.bloom.parallelFilters.bottom.clear();
-      this.bloom.parallelFilters.blend.destroy();
-      list?.remove(this.bloom.parallelFilters);
-      this.bloom = null;
-    }
     if (this.vignette) {
       list?.remove(this.vignette);
       this.vignette = null;
     }
   }
+}
+
+/** 画质档是否仍允许辉光（供 GlowComposer 与调试浮层共用，避免两处判定分叉）。 */
+export function profileAllowsGlow(): boolean {
+  return getVisualProfile().bloomEnabled;
 }
