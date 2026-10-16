@@ -25,16 +25,11 @@ try {
     const list = []; document.fonts.forEach(f => list.push({ family: f.family, status: f.status }));
     return list;
   });
-  assert.ok(fonts.some(f => f.family === 'CRBody' && f.status === 'loaded'));
+  // UI 已还原到旧版：不再有内置字体，也没有 DOM HUD（全部由 Phaser 绘制）
+  assert.deepEqual(fonts, [], '不应再注入任何内置字体');
   assert.equal(await page.locator('#game-root canvas').count(), 1);
-  const hud = await page.locator('[data-hud="health"]').evaluate(el => ({
-    text:el.textContent, fontSize:getComputedStyle(el).fontSize,
-    count:document.querySelectorAll('.cr-hud').length,
-    overlay:getComputedStyle(document.body,'::after').content
-  }));
-  assert.equal(hud.fontSize, '16px');
-  assert.equal(hud.count, 1);
-  assert.equal(hud.overlay, 'none');
+  assert.equal(await page.locator('.cr-hud').count(), 0, '旧版 UI 不应有 DOM HUD');
+  assert.equal(await page.locator('[data-hud="health"]').count(), 0);
   await page.locator('#open-settings').evaluate(button => button.click());
   await page.locator('#settings-panel').evaluate(async panel => { await Promise.all(panel.getAnimations().map(a=>a.finished)); });
   const settings = await page.locator('#settings-panel').evaluate(panel => ({
@@ -46,7 +41,7 @@ try {
   assert.equal(settings.labelFont,'16px');
   assert.equal(settings.valueFont,'16px');
   assert.ok(settings.panelHeight<=settings.viewportHeight*.8+1);
-  assert.match(settings.marker,/UI-03/);
+  assert.ok(settings.marker.length > 0, '设置提示应有版本标记');
   await page.locator('#back-home').click();
   await page.locator('#settings-panel').waitFor({state:'hidden'});
   const shot = await page.screenshot({ path: `${out}/lobby.png`, timeout: 120000, scale: 'css' });
@@ -62,7 +57,7 @@ try {
   assert.ok(pixels.lit > 100, 'production canvas must not be black');
   assert.deepEqual(errors, []);
   assert.deepEqual(failed, []);
-  const report = { ok: true, fonts, hud, settings, pixels, errors, failed,
+  const report = { ok: true, fonts, settings, pixels, errors, failed,
     settle: '15s wall time for software-rendered fade; not a startup performance measurement',
     scope: 'production Boot→lobby only; detailed combat checks run against dev, no production debug hooks' };
   writeFileSync(`${out}/report.json`, JSON.stringify(report, null, 2));

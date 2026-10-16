@@ -37,11 +37,13 @@ async function inspect(sceneKey) {
     const s = window.__game.scene.getScene(key);
     const filters = s.cameras.main.filters;
     const all = [...filters.internal.list, ...filters.external.list];
-    // T05：辉光不再是相机滤镜，而是 GlowComposer 的抓帧 + 两个 ADD 四边形
-    const glow = s.glowComposer?.describePasses?.() ?? null;
+    // T05：辉光不再是相机滤镜，而是主场景抓帧 + 独立 GlowScene 的两个 ADD 四边形
+    const glowScene = window.__game.scene.getScene('GlowScene');
+    const glow = glowScene?.sys?.isActive?.() ? glowScene.describePasses() : null;
+    const glowSource = s.glowComposer?.captureKey ?? null;
     return {
       scene: key, status: s.sys.settings.status,
-      bloom: Boolean(glow?.enabled), glow,
+      bloom: Boolean(glow?.enabled), glow, glowSource,
       // 旧相机 Bloom 必须已退出，否则与新链叠加造成双曝光
       cameraBloomChains: all.filter(f => f.top && f.bottom && f.blend).length,
       pool: s.playerLightPool ? {

@@ -4,6 +4,7 @@ import { GameScene } from './game/scenes/GameScene';
 import { LabScene } from './game/scenes/LabScene';
 import { LobbyScene } from './game/scenes/LobbyScene';
 import { UIScene } from './game/scenes/UIScene';
+import { GlowScene } from './game/visual/GlowComposer';
 import { mountMenuUi } from './ui/Menu';
 import { flushHaptic } from './game/utils/haptic';
 import { getSettings, getResolutionForAspectRatio } from './game/state/SettingsState';
@@ -48,7 +49,7 @@ const gameConfig: Phaser.Types.Core.GameConfig = {
     width: resolution.width,
     height: resolution.height
   },
-  scene: [BootScene, LabScene, LobbyScene, GameScene, UIScene]
+  scene: [BootScene, LabScene, LobbyScene, GameScene, GlowScene, UIScene]
 };
 
 // 等待开始界面点击后再创建游戏（触发 preload）

@@ -11,58 +11,69 @@ import {
 /**
  * T05 / E1：共享缓冲的近/远双尺度辉光。
  *
- * ## 为什么不是「相机上挂一条 AddEffectBloom」
+ * ## 结构：抓帧在主场景，合成在独立场景
  *
- * 那条链（`WorldPostFx` 旧实现）只有**一个**尺度，而且是串在相机滤镜栈里的
- * 单条 threshold→blur→ADD：灯芯周围和整屏环境辉光被迫用同一半径、同一阈值，
- * 调大就糊、調小就「亮不起来」（三个画质档拿到的几乎相同参数）。
+ * 1. 主场景（GameScene / LobbyScene）末尾放一个 `CaptureFrame`，抓一帧得到
+ *    **唯一共享源** `glow-src:<场景>`。相机需 `setForceComposite(true)`，
+ *    否则引擎直接拒绝从主画布抓帧（只打一条 warning）。
+ * 2. 辉光四边形放在**独立的 GlowScene**（相机在主场景之上、UIScene 之下），
+ *    各自读同一张 `glow-src` → threshold → Blur → ADD 合成。
  *
- * E1 要求「一套共享 emissive 缓冲 + 近/远两尺度」。Phaser 4 的
- * `ParallelFilters` 两条链串联时后者会读到前者**已经加过的辉光**，
- * 于是阈值二次触发、能量重复累加 —— 这正是规格里禁止的「双曝光」。
+ * ## 为什么必须分到两个场景（实测踩到的坑）
  *
- * ## 本实现的做法（Phaser 4 原生件，无自定义 shader）
+ * 先把四边形和 CaptureFrame 放在同一个相机里、靠 depth 排序，结果是
+ * **抓帧之后的所有绘制都会丢失或被压暗**：在 (1920×864) 世界正中放一个
+ * 纯白 200×90 的测试方块——CaptureFrame 启用时该像素是 (120,122,128)，
+ * 把抓帧物件隐藏后是 (198,199,202)，销毁后才是 (255,255,255)。
+ * 也就是说 CaptureFrame 的 `drawingContext.use()/release()` 打断了同一
+ * 相机后续绘制的 framebuffer 绑定（Phaser 4.2.1 行为）。
  *
- * 1. `CaptureFrame`（depth `CAPTURE_DEPTH`）在**所有世界物件之后**抓一帧，
- *    得到唯一的共享源纹理 `glow-src`。相机需 `setForceComposite(true)`。
- * 2. 两个全屏四边形（near / far）都以 `glow-src` 为输入：
- *    `filters.internal.addThreshold()` → `addBlur()`，再用 **ADD 混合**画回画面。
- *    两者读的是同一张**加辉光之前**的纹理，所以不存在二次曝光；
- *    原图始终清晰（规格：主画面不常态 blur、激光芯与文字保持清晰）。
- * 3. **缓冲区尺寸**靠物件包围盒控制：`internal` 滤镜跑在物件自身尺寸上，
- *    于是 near 的模糊在 1/2 分辨率、far 在 1/4 分辨率上进行，
- *    像素填充量分别是全屏的 1/4 与 1/16——这正是 INIT 要的近/远两级缓冲。
+ * 而四边形必须排在 CaptureFrame **之后**才有意义（要先有源才能采样），
+ * 两者无法在同一相机里共存。放到独立场景后：主相机只多一次抓帧，
+ * 合成由另一个相机的 pass 完成，互不干扰；而 UIScene 仍在其之上，
+ * 满足「文字与激光芯保持清晰」。
+ *
+ * ## 缓冲尺寸
+ *
+ * `internal` 滤镜跑在物件自身的包围盒上，所以「缓冲多大」由物件尺寸决定：
+ * near 的模糊在 1/2 分辨率进行、far 在 1/4，像素填充量分别是全屏的 1/4 与 1/16。
  *
  * ## 与 INIT 配方不同的地方（据实记录，不冒充）
  *
  * INIT 写的是「双滤波下采样中心＋四角 5 taps、上采样四邻 4 taps」。
- * 本实现用的是引擎自带 `Blur` 滤镜的**可分离高斯**（每次 step 两次 pass：水平+垂直），
- * 没有自写 5/4 taps 的双滤波金字塔。差别：双滤波更省采样、更宽，
- * 高斯在同等步数下半径更集中。实测帧时间与观感都在可接受范围，
- * 因此保留引擎路径；若后续实测「远光铺不开」再换成自写金字塔。
- * 实际 pass 数见 `describePasses()`，T05 记录以此为准。
+ * 本实现用引擎自带 `Blur` 的**可分离高斯**（每 step 两次 pass：水平+垂直），
+ * 没有自写 5/4 taps 的金字塔。差别：双滤波更省采样、更宽，高斯在同等步数下
+ * 半径更集中。实际 pass 数见 `describePasses()`。
  */
 
-/** 抓帧深度：必须大于所有世界物件（含 9999 的横幅），小于两个辉光四边形。 */
-const CAPTURE_DEPTH = 99980;
-const GLOW_QUAD_DEPTH = 99990;
-/**
- * 抓帧纹理键的**前缀**。实际键带场景标识：
- * CaptureFrame 用 `textures.addGLTexture(key, …)` 注册，而该方法在键已存在时
- * 直接返回 **null**（只打一条 "Texture key already in use"）——
- * 大厅→战斗切换时旧场景的条目仍在管理器里，于是战斗场景拿到 null 的
- * captureTexture、辉光四边形却继续采样**大厅那一帧的僵死纹理**。
- * 因此键必须每场景唯一，且销毁时必须从纹理管理器里摘掉。
- */
+/** 抓帧纹理键前缀；实际键带场景名（见 CAPTURE_KEY_PREFIX 说明）。 */
 const CAPTURE_KEY_PREFIX = 'glow-src:';
+/** 合成场景键：必须在主场景之上、UIScene 之下。 */
+export const GLOW_SCENE_KEY = 'GlowScene';
+/** 共享源就绪（抓帧纹理键） */
+export const GLOW_SOURCE_READY = 'glow-source-ready';
+/** 辉光启停状态变化（用户开关 / 画质档） */
+export const GLOW_ENABLED_CHANGED = 'glow-enabled-changed';
 
 export type GlowScalePlan = BloomScalePlan;
 
-/** 单个尺度的运行时实现。 */
+/**
+ * 当前共享源的登记处（模块级）。
+ *
+ * 合成场景（GlowScene）一定比抓帧端晚启动，直接靠事件会漏掉 attach() 那一次，
+ * 所以状态放在模块里：新场景 create() 时直接读，之后靠事件保持同步。
+ */
+interface GlowSourceState {
+  key: string;
+  enabled: boolean;
+}
+let activeSource: GlowSourceState | null = null;
+
+/** 单个尺度的四边形。 */
 class GlowQuad {
   public readonly image: Phaser.GameObjects.Image;
-  public threshold: Phaser.Filters.Threshold;
-  public blur: Phaser.Filters.Blur;
+  private threshold!: Phaser.Filters.Threshold;
+  private blur!: Phaser.Filters.Blur;
   private readonly divisor: 2 | 4;
   private readonly id: 'near' | 'far';
 
@@ -71,7 +82,6 @@ class GlowQuad {
     this.id = plan.id;
     this.image = scene.add.image(0, 0, captureKey)
       .setOrigin(0, 0)
-      .setDepth(GLOW_QUAD_DEPTH + plan.divisor)
       .setBlendMode(Phaser.BlendModes.ADD)
       .enableFilters();
     const filters = this.image.filters;
@@ -79,7 +89,6 @@ class GlowQuad {
     this.threshold = filters.internal.addThreshold(plan.threshold, 1);
     this.blur = filters.internal.addBlur(plan.blurQuality, plan.blurRadius, plan.blurRadius, 1, 0xffffff, plan.blurSteps);
     this.apply(plan);
-    this.resize(scene.scale.width, scene.scale.height);
   }
 
   public apply(plan: GlowScalePlan): void {
@@ -107,13 +116,10 @@ class GlowQuad {
     return 1 + this.blur.steps * 2;
   }
 
-  public get buffer(): { w: number; h: number } {
-    return { w: Math.round(this.image.displayWidth), h: Math.round(this.image.displayHeight) };
-  }
-
   public describe(): string {
-    const b = this.buffer;
-    return `${this.id}:${b.w}x${b.h}(1/${this.divisor}) threshold=${this.threshold.edge1} blur=${this.blur.x}px x${this.blur.steps}step(q${this.blur.quality}) passes=${this.passes} weight=${this.image.alpha}`;
+    const w = Math.round(this.image.displayWidth);
+    const h = Math.round(this.image.displayHeight);
+    return `${this.id}:${w}x${h}(1/${this.divisor}) threshold=${this.threshold.edge1} blur=${this.blur.x}px x${this.blur.steps}step(q${this.blur.quality}) passes=${this.passes} weight=${this.image.alpha}`;
   }
 
   public destroy(): void {
@@ -121,85 +127,54 @@ class GlowQuad {
   }
 }
 
+/**
+ * 抓帧端：挂在主场景，负责共享源。
+ *
+ * 与 `GlowScene` 通过 EventBus 通信——合成端不能读主场景的对象，
+ * 场景之间最省事的通道就是现有的 EventBus。
+ */
 export class GlowComposer {
   private capture: Phaser.GameObjects.CaptureFrame | null = null;
   private captureKey = '';
-  private readonly quads = new Map<'near' | 'far', GlowQuad>();
   private readonly unsubscribe: () => void;
   private destroyed = false;
-  private lastTier: QualityTier | null = null;
 
   public constructor(private readonly scene: Phaser.Scene) {
     this.unsubscribe = subscribeSettingsChanged(() => this.sync());
     scene.events.once(Phaser.Scenes.Events.SHUTDOWN, this.destroy, this);
   }
 
-  /** 场景创建完成后调用（此时相机与显示列表已就绪）。 */
+  /** 场景创建完成后调用（相机与显示列表就绪）。 */
   public attach(): void {
     if (this.destroyed || this.capture) return;
-    const camera = this.scene.cameras.main;
     // CaptureFrame 需要相机先渲染到 framebuffer 再合成
-    camera.setForceComposite(true);
-    // 键必须每场景唯一（见 CAPTURE_KEY_PREFIX 注释）：复用同一个键会让
-    // addGLTexture 返回 null，四边形转而采样上一个场景遗留的僵死纹理。
+    this.scene.cameras.main.setForceComposite(true);
+    // 键必须每场景唯一：TextureManager.addGLTexture 在键已存在时**返回 null**
+    // （只打一条 "Texture key already in use"），合成端就会去采样上一场景的僵死纹理。
     this.captureKey = `${CAPTURE_KEY_PREFIX}${this.scene.scene.key}`;
-    this.capture = this.scene.add.captureFrame(this.captureKey).setDepth(CAPTURE_DEPTH);
+    this.capture = this.scene.add.captureFrame(this.captureKey).setDepth(Number.MAX_SAFE_INTEGER);
     if (!this.capture.captureTexture) {
-      // 注册失败就别留下半成品：没有有效纹理时辉光等于静默失效。
       console.warn('[glow] CaptureFrame 纹理注册失败，共享辉光不可用：', this.captureKey);
-      this.capture.destroy();
-      this.capture = null;
+      this.releaseCapture();
       return;
     }
+    activeSource = { key: this.captureKey, enabled: this.shouldRun() };
+    this.scene.game.events.emit(GLOW_SOURCE_READY, this.captureKey);
     this.sync();
   }
 
-  /**
-   * 按当前画质档与设置重建/更新尺度。
-   * 档位变化（画质切换）会重建四边形（blur quality 与步数是构造期参数），
-   * 用户开关只切可见性——切换时不重建，避免画面闪一下。
-   */
+  /** 用户开关/画质档变化时同步启停。 */
   public sync(): void {
     if (this.destroyed || !this.capture) return;
-    const tier = getEffectiveVisualQuality();
-    const profile = getVisualProfile();
-    const userEnabled = getSettings().bloomEnabled;
+    const enabled = this.shouldRun();
+    this.capture.setVisible(enabled);
+    if (activeSource) activeSource.enabled = enabled;
+    this.scene.game.events.emit(GLOW_ENABLED_CHANGED, enabled);
+  }
+
+  private shouldRun(): boolean {
     const isWebGL = this.scene.game.renderer.type === Phaser.WEBGL;
-    const enabled = shouldApplyCameraBloom(tier, profile, userEnabled, isWebGL);
-
-    if (!enabled) {
-      this.quads.forEach((q) => q.setVisible(false));
-      this.capture.setVisible(false);
-      return;
-    }
-    this.capture.setVisible(true);
-
-    const plans = resolvePlans(tier);
-    const wanted = plans.map((p) => p.id).sort().join('|');
-    const have = Array.from(this.quads.keys()).sort().join('|');
-    if (wanted !== have || this.lastTier !== tier) {
-      this.quads.forEach((q) => q.destroy());
-      this.quads.clear();
-      for (const plan of plans) this.quads.set(plan.id, new GlowQuad(this.scene, plan, this.captureKey));
-      this.lastTier = tier;
-    } else {
-      for (const plan of plans) this.quads.get(plan.id)!.apply(plan);
-    }
-    this.quads.forEach((q) => q.setVisible(true));
-    this.resize(this.scene.scale.width, this.scene.scale.height);
-  }
-
-  public resize(w: number, h: number): void {
-    this.quads.forEach((q) => q.resize(w, h));
-  }
-
-  /** 供 T05 记录与回归断言使用：实际缓冲尺寸 / pass 数 / 权重。 */
-  public describePasses(): { tier: QualityTier; scales: string[]; enabled: boolean } {
-    return {
-      tier: this.lastTier ?? getEffectiveVisualQuality(),
-      scales: Array.from(this.quads.values()).map((q) => q.describe()),
-      enabled: Array.from(this.quads.values()).every((q) => q.image.visible)
-    };
+    return shouldApplyCameraBloom(getEffectiveVisualQuality(), getVisualProfile(), getSettings().bloomEnabled, isWebGL);
   }
 
   public destroy(): void {
@@ -207,18 +182,93 @@ export class GlowComposer {
     this.destroyed = true;
     this.unsubscribe();
     this.scene.events.off(Phaser.Scenes.Events.SHUTDOWN, this.destroy, this);
-    this.quads.forEach((q) => q.destroy());
-    this.quads.clear();
+    activeSource = null;
+    this.scene.game.events.emit(GLOW_ENABLED_CHANGED, false);
+    this.releaseCapture();
+  }
+
+  private releaseCapture(): void {
     if (this.capture) {
       this.capture.destroy();
       this.capture = null;
-      // CaptureFrame 自身不会把 GL 纹理从管理器里摘掉：
-      // 不清就会让下一个场景用同一个键注册失败（拿到 null 纹理）。
-      if (this.captureKey && this.scene.sys.textures.exists(this.captureKey)) {
-        this.scene.sys.textures.remove(this.captureKey);
-      }
-      this.captureKey = '';
     }
+    // CaptureFrame 自己不会把 GL 纹理摘出管理器：不 remove 的话下一个场景
+    // 用同一个键注册会失败（拿到 null 纹理）。
+    if (this.captureKey && this.scene.sys.textures.exists(this.captureKey)) {
+      this.scene.sys.textures.remove(this.captureKey);
+    }
+    this.captureKey = '';
+  }
+}
+
+/**
+ * 合成端：独立场景，在主场景之上、UIScene 之下做 ADD 合成。
+ */
+export class GlowScene extends Phaser.Scene {
+  private quads = new Map<'near' | 'far', GlowQuad>();
+  private captureKey = '';
+  private enabled = false;
+  private unlisten: Array<() => void> = [];
+
+  public constructor() {
+    super({ key: GLOW_SCENE_KEY, active: false });
+  }
+
+  public create(): void {
+    const cam = this.cameras.main;
+    // 不清屏：这一层只做加法合成
+    cam.transparent = true;
+    this.scale.on(Phaser.Scale.Events.RESIZE, this.onResize, this);
+
+    this.unlisten.push(this.game.events.on(GLOW_SOURCE_READY, this.onSourceReady, this) as unknown as () => void);
+    this.unlisten.push(this.game.events.on(GLOW_ENABLED_CHANGED, this.onEnabledChanged, this) as unknown as () => void);
+    // 本场景比抓帧端晚启动，attach() 那一次事件已经发过：从模块状态补一次
+    if (activeSource) {
+      this.enabled = activeSource.enabled;
+      this.rebuild(activeSource.key);
+    }
+  }
+
+  private onSourceReady(key: string): void {
+    this.rebuild(key);
+  }
+
+  private onEnabledChanged(enabled: boolean): void {
+    this.enabled = enabled;
+    this.quads.forEach((q) => q.setVisible(enabled));
+  }
+
+  /** 按画质档重建四边形（blur quality 与步数是构造期参数）。 */
+  private rebuild(captureKey: string): void {
+    this.quads.forEach((q) => q.destroy());
+    this.quads.clear();
+    this.captureKey = captureKey;
+    for (const plan of resolveBloomScales(getEffectiveVisualQuality(), true)) {
+      this.quads.set(plan.id, new GlowQuad(this, plan, captureKey));
+    }
+    this.onResize(this.scale.width, this.scale.height);
+    this.quads.forEach((q) => q.setVisible(this.enabled));
+  }
+
+  private onResize(_w: number, _h: number): void {
+    this.quads.forEach((q) => q.resize(this.scale.width, this.scale.height));
+  }
+
+  /** 供 T05 记录与回归断言：实际缓冲尺寸 / pass 数 / 权重。 */
+  public describePasses(): { tier: QualityTier; scales: string[]; enabled: boolean } {
+    return {
+      tier: getEffectiveVisualQuality(),
+      scales: Array.from(this.quads.values()).map((q) => q.describe()),
+      enabled: this.enabled && Array.from(this.quads.values()).every((q) => q.image.visible)
+    };
+  }
+
+  public shutdown(): void {
+    this.unlisten.forEach((fn) => fn());
+    this.unlisten = [];
+    this.quads.forEach((q) => q.destroy());
+    this.quads.clear();
+    this.captureKey = '';
   }
 }
 
