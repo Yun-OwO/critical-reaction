@@ -5,7 +5,7 @@ import { getSettings } from '../state/SettingsState';
 import { getVisualProfile } from '../visual/quality';
 import { projectXZ, depthFromXZ } from '../utils/projection';
 import { mobileInput, resetQueuedActions } from '../input/mobileInput';
-import { computeUiScale, cssToDesignPx, currentViewportMetrics, isTouchDevice } from '../ui/uiScale';
+import { computeUiScale, cssToDesignPx, currentViewportMetrics, displayCssPerUnit, isTouchDevice } from '../ui/uiScale';
 import { TutorialController } from '../tutorial/TutorialController';
 import { BgmManager } from '../utils/BgmManager';
 import { FONT_STACK } from '../visual/FontLoader';
@@ -37,6 +37,8 @@ export class LobbyScene extends Phaser.Scene {
   /** create 时的内部分辨率：用于判断 resize 是否真的改变了比例（FIT 窗口缩放不算） */
   private createdW = 0;
   private createdH = 0;
+  /** create 时的显示比例（displaySize.width / 内部分辨率宽）：变化即需重建文本，见 onResize。 */
+  private createdPer = 0;
   /** 防止 resize 风暴中重复排队重启 */
   private relayoutQueued = false;
   private readonly worldWidth = 2400;
@@ -98,6 +100,7 @@ export class LobbyScene extends Phaser.Scene {
     this.scale.on('resize', this.onResize, this);
     this.createdW = this.scale.width;
     this.createdH = this.scale.height;
+    this.createdPer = displayCssPerUnit(this.scale);
     this.relayoutQueued = false;
     {
       const cam = this.cameras.main;
@@ -121,7 +124,7 @@ export class LobbyScene extends Phaser.Scene {
     this.createParallaxFog();
   }
 
-  private onResize(gameSize: Phaser.Structs.Size): void {
+  private onResize(gameSize: Phaser.Structs.Size, _baseSize: Phaser.Structs.Size, displaySize: Phaser.Structs.Size): void {
     const cam = this.cameras.main;
     if (!cam) return;
     const gameW = this.scale.game.config.width as number;
@@ -129,12 +132,16 @@ export class LobbyScene extends Phaser.Scene {
     const scaleX = gameSize.width / gameW;
     const scaleY = gameSize.height / gameH;
     cam.setZoom(Math.max(scaleX, scaleY));
-    // 内部分辨率变化（全屏切换重算比例）：重建场景让 uiScale 文本按新比例生效。
-    // FIT 下普通窗口缩放不改变内部分辨率，不会走到重启。
-    if ((gameSize.width !== this.createdW || gameSize.height !== this.createdH) && !this.relayoutQueued) {
-      this.relayoutQueued = true;
-      this.time.delayedCall(0, () => this.scene.restart());
-    }
+    // 两种变化都要重建：文本字号是按「设计单位 = 目标 CSS px ÷ per」固化的，
+    // per 一变（哪怕内部分辨率没变）已创建的文本就会缩水。
+    // 640×360 / 1280×720 / 1366×768 都映射到 1920×1080，per 各不相同（见 UIScene.onGameResize）。
+    if (this.relayoutQueued) return;
+    const sizeChanged = gameSize.width !== this.createdW || gameSize.height !== this.createdH;
+    const per = displaySize.width > 0 ? displaySize.width / gameSize.width : 0;
+    const perChanged = this.createdPer > 0 && per > 0 && Math.abs(per - this.createdPer) / this.createdPer > 0.02;
+    if (!sizeChanged && !perChanged) return;
+    this.relayoutQueued = true;
+    this.time.delayedCall(0, () => this.scene.restart());
   }
 
   public update(_time: number, delta: number): void {
@@ -418,12 +425,9 @@ export class LobbyScene extends Phaser.Scene {
     const isMobileDevice = isTouchDevice();
     const m = currentViewportMetrics(this.scale.width, this.scale.height, isMobileDevice);
     this.uiScale = computeUiScale(m);
-    this.fs = (cssPx: number): number => {
+    this.fs = (cssPx: number): number =>
       // 不固化 per：FIT 下内部分辨率不变、CSS 视口变化时 per 仍会变，见 UIScene 注释
-      const c = this.game.canvas.getBoundingClientRect();
-      const per = c.width > 0 && this.scale.width > 0 ? c.width / this.scale.width : 1;
-      return cssPx / Math.max(per, 0.001);
-    };
+      cssPx / Math.max(displayCssPerUnit(this.scale), 0.001);
   }
 
   private createInteractionPoints(): void {

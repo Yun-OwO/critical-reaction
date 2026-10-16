@@ -18,6 +18,7 @@ import {
   valenceElectronPositions,
   freeElectronPositions
 } from './electronCoreGeometry';
+import { displayCssPerUnit } from './uiScale';
 import type { ElectronDot } from './electronCoreGeometry';
 import { FONT_STACK } from '../visual/FontLoader';
 
@@ -186,10 +187,9 @@ export class ElectronCoreWidget {
     this.countText.setText(String(Math.max(0, Math.round(state.valence))));
     // per 随 CSS 视口变化（FIT 内部分辨率可能不变），核内数字字号必须跟手：
     // 构造时固化的设计字号在后来的视口里会缩水（实测 320x568 只剩 13.9 CSS px）。
-    // 用当前 canvas 实际比例重设，保证落在屏幕上的尺寸恒为目标 CSS 像素。
+    // 按 ScaleManager 缓存的 displaySize 重设，保证屏幕上的尺寸恒为目标 CSS 像素。
     {
-      const per = this.scene.game.canvas.getBoundingClientRect().width / Math.max(1, this.scene.scale.width);
-      const want = Math.max(1, Math.ceil(this.targetCountCss / Math.max(per, 0.001)));
+      const want = Math.max(1, Math.ceil(this.targetCountCss / Math.max(displayCssPerUnit(this.scene.scale), 0.001)));
       if (this.countText.style.fontSize !== `${want}px`) this.countText.setFontSize(want);
     }
     const label = `${Math.max(0, Math.round(state.maxValence))}`;

@@ -88,7 +88,7 @@ import type { Diamond } from '../utils/diamond';
 import { getVisualProfile } from '../visual/quality';
 import { depthFromXZ, projectXZ } from '../utils/projection';
 import { getSettings } from '../state/SettingsState';
-import { cssToDesignPx, computeUiScale, currentViewportMetrics, isTouchDevice } from '../ui/uiScale';
+import { cssToDesignPx, computeUiScale, currentViewportMetrics, displayCssPerUnit, isTouchDevice } from '../ui/uiScale';
 import { RunRng } from '../utils/RunRng';
 import { FxRng, DualClock } from '../visual/visualEvent';
 import { AudioDirector } from '../audio/AudioDirector';
@@ -878,12 +878,9 @@ export class GameScene extends Phaser.Scene {
     // 移动端屏幕小、PPI 高：等比缩放后文字会小到不可读，需按实际 CSS 像素密度补偿放大
     const gMetrics = currentViewportMetrics(this.scale.width, this.scale.height, this.isTouch);
     this.uiScale = computeUiScale(gMetrics);
-    this.fontScale = (cssPx: number): number => {
+    this.fontScale = (cssPx: number): number =>
       // 不固化 per：FIT 下内部分辨率不变、CSS 视口变化时 per 仍会变，见 UIScene 注释
-      const c = this.game.canvas.getBoundingClientRect();
-      const per = c.width > 0 && this.scale.width > 0 ? c.width / this.scale.width : 1;
-      return cssPx / Math.max(per, 0.001);
-    };
+      cssPx / Math.max(displayCssPerUnit(this.scale), 0.001);
     // 轨道细分按质量档（低 24 / 中 36 / 高 48），减少每帧 Graphics 重建成本
     this.orbitSegments = getVisualProfile().orbitSegments;
     this.cameras.main.setBackgroundColor('#0A0E1A');

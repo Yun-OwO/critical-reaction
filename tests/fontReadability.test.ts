@@ -122,6 +122,8 @@ describe('ViewportMetrics 携带 dpr', () => {
 });
 describe('移动端字号：赋值顺序与覆盖范围（真机回归）', () => {
   const lobby = readFileSync(resolve(__dirname, '..', 'src/game/scenes/LobbyScene.ts'), 'utf8');
+  const uiScene = readFileSync(resolve(__dirname, '..', 'src/game/scenes/UIScene.ts'), 'utf8');
+  const gameScene = readFileSync(resolve(__dirname, '..', 'src/game/scenes/GameScene.ts'), 'utf8');
 
   it('缩放必须在创建任何文本之前算好', () => {
     // 真实缺陷：computeScales 原先在 createInteractionPoints() **之后**才赋值，
@@ -147,7 +149,15 @@ describe('移动端字号：赋值顺序与覆盖范围（真机回归）', () =
 
   it('几何与字号是两个独立通道（几何不追可读性）', () => {
     expect(lobby).toMatch(/this\.uiScale = computeUiScale\(/);
-    expect(lobby).toMatch(/this\.fs = \(cssPx: number\): number => \{/);
+    expect(lobby).toMatch(/this\.fs = \(cssPx: number\): number =>/);
+  });
+
+  it('字号换算取 ScaleManager 的 displaySize，不在热路径读 canvas 布局尺寸', () => {
+    // getBoundingClientRect() 每次调用强制同步布局；create() 早期画布 CSS 尺寸
+    // 可能尚未落定（读到 0），换算会退化成 1:1，字号凭空翻倍。
+    expect(lobby).toMatch(/displayCssPerUnit\(this\.scale\)/);
+    expect(uiScene).not.toMatch(/getBoundingClientRect\(\)/);
+    expect(gameScene).not.toMatch(/getBoundingClientRect\(\)/);
   });
 });
 

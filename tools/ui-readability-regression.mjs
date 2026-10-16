@@ -74,7 +74,15 @@ try {
       cx: o.x, cy: o.y, r: o.radius, fill: o.fillColor
     }));
     const bar = document.querySelector('.cr-tutorial-bar')?.getBoundingClientRect();
-    return { texts, core, controls, bar,
+    // 全场景扫描：按钮标签/徽标等不在上面那份名单里的文本也必须够大
+    // （真机 320x568 实测触控按钮标签曾只有 5–7 CSS px）。
+    const allTextSizes = [];
+    ui.children.list.forEach((o) => {
+      if (o.type === 'Text' && o.style && o.text) {
+        allTextSizes.push({ text: o.text.slice(0, 12), css: parseFloat(o.style.fontSize) * per });
+      }
+    });
+    return { texts, core, controls, bar, allTextSizes,
       hasCore: !!ui.electronCore, hasThermo: !!ui.tempFill,
       centerTarget: document.elementFromPoint(innerWidth / 2, innerHeight / 2)?.tagName };
   });
@@ -87,6 +95,11 @@ try {
         `${label} "${t.text}" out of bounds: ${JSON.stringify(t)}`);
     }
     if (hud.core) assert.ok(hud.core.count.font >= 14, `${label} core count is ${hud.core.count.font.toFixed(1)} CSS px`);
+    // 其余 HUD 文本（按钮标签、等级徽标等）下限 11 CSS px：触控按钮标签曾按
+    // 「半径 × 0.6 设计单位」算，被 FIT 缩放吃掉后在 320x568 上只剩 5 CSS px。
+    for (const t of hud.allTextSizes) {
+      assert.ok(t.css >= 10.5, `${label} "${t.text}" is only ${t.css.toFixed(1)} CSS px (outside the tracked HUD list)`);
+    }
     for (const t of hud.texts) for (const k of hud.controls) {
       const ox = Math.max(0, Math.min(t.right, k.right) - Math.max(t.x, k.x));
       const oy = Math.max(0, Math.min(t.bottom, k.bottom) - Math.max(t.y, k.y));

@@ -16,12 +16,14 @@ import { getSettings } from '../state/SettingsState';
 import { describeLoad } from '../combat/load';
 import { FONT_STACK } from '../visual/FontLoader';
 import { iconTextureKey } from '../visual/IconBaker';
+import { resolveIconName } from '../visual/iconPaths';
 import {
   computeGeometryScale,
   computeTouchControlLayout,
   cssToDesignPx,
   computeUiScale,
   currentViewportMetrics,
+  displayCssPerUnit,
   hudMaxWidth,
   hudRightEdge,
   isTouchDevice,
@@ -176,22 +178,16 @@ export class UIScene extends Phaser.Scene {
     // 字号换算**不固化 per**：FIT 下内部分辨率不变但 CSS 视口变化时（如
     // 1366×768 与 1024×768 都得到 1920×900），per 仍会变（0.711→0.533）。
     // 固化 create 时的 per 会让字号在后来的视口里缩水（实测 12.3 CSS px）。
-    // 因此每次取值都用当前 canvas 的真实比例换算。
-    const fs = this.fs = (cssPx: number): number => {
-      const c = this.game.canvas.getBoundingClientRect();
-      const per = c.width > 0 && this.scale.width > 0 ? c.width / this.scale.width : 1;
-      return cssPx / Math.max(per, 0.001);
-    };
+    // 每次取值都读 ScaleManager 缓存的 displaySize（见 displayCssPerUnit 注释）。
+    const fs = this.fs = (cssPx: number): number =>
+      cssPx / Math.max(displayCssPerUnit(this.scale), 0.001);
     // 动作控件不参与可读性补偿：放大后会挤占战场并破坏原有操作手感
     this.touchScale = computeGeometryScale(metrics);
     // 控件布局先于 HUD 计算：HUD 的右下元素需要知道按钮组占据到哪里才能避让
     this.controlLayout = computeTouchControlLayout(metrics, this.touchScale, readSafeAreaInsets());
     this.createdW = this.scale.width;
-    {
-      const r = this.game.canvas.getBoundingClientRect();
-      this.createdPer = r.width > 0 && this.scale.width > 0 ? r.width / this.scale.width : 0;
-    }
     this.createdH = this.scale.height;
+    this.createdPer = displayCssPerUnit(this.scale);
     this.relayoutQueued = false;
     // 内部分辨率变化（全屏切换重算比例）时重建全部 HUD/控件，让布局按新比例生效
     this.scale.on(Phaser.Scale.Events.RESIZE, this.onGameResize, this);
@@ -464,11 +460,24 @@ export class UIScene extends Phaser.Scene {
     this.refresh();
   }
 
-  /** 内部分辨率变化（全屏切换后重算比例）：重建场景让 uiScale/控件布局按新比例生效。
-   *  FIT 模式下普通窗口缩放不改变内部分辨率，不会走到重启。 */
-  private onGameResize(gameSize: Phaser.Structs.Size): void {
-    if (gameSize.width === this.createdW && gameSize.height === this.createdH) return;
+  /** 视口变化：重建场景，让 uiScale/控件布局/字号按新比例生效。
+   *
+   * 两种触发都要接：
+   * 1. **内部分辨率变了**（全屏切换按新比例 setGameSize）——布局整体重算。
+   * 2. **内部分辨率没变、CSS 显示尺寸变了**（1366×768 与 1024×768 都映射到
+   *    1920×900，applyAdaptiveResolution 不 resize）。此时 gameSize 不变，
+   *    但 1 设计单位对应的 CSS 像素 `per` 变了（0.711→0.533），按旧 per 创建的
+   *    文本落到屏幕上只有 12.3 CSS px。必须一并重建。
+   *
+   * Phaser 4 的 `refresh()` 无论 gameSize 是否变化都会 emit RESIZE，第三个参数
+   * 就是最新的 `displaySize`，所以这里不必每帧轮询 canvas 尺寸。
+   */
+  private onGameResize(gameSize: Phaser.Structs.Size, _baseSize: Phaser.Structs.Size, displaySize: Phaser.Structs.Size): void {
     if (this.relayoutQueued) return;
+    const sizeChanged = gameSize.width !== this.createdW || gameSize.height !== this.createdH;
+    const per = displaySize.width > 0 ? displaySize.width / gameSize.width : 0;
+    const perChanged = this.createdPer > 0 && per > 0 && Math.abs(per - this.createdPer) / this.createdPer > 0.02;
+    if (!sizeChanged && !perChanged) return;
     this.relayoutQueued = true;
     // 延迟一帧再重启：等 Phaser 结束本轮 resize 广播，避免在事件回调中同步销毁显示对象
     this.time.delayedCall(0, () => this.scene.restart());
@@ -499,18 +508,6 @@ export class UIScene extends Phaser.Scene {
   }
 
   public update(_time: number, delta: number): void {
-    // FIT 下内部分辨率不变、CSS 视口变化（如 1366×768 → 1024×768 都映射到
-    // 1920×900）时，applyAdaptiveResolution 不会 resize，也就没有 restart——
-    // 但 per 已变，按旧 per 固化的文本字号落到屏幕上会缩水（实测 12.3 CSS px）。
-    // 这里检测 canvas 显示比例变化并重建场景，让文本按新 per 重新创建。
-    const rect = this.game.canvas.getBoundingClientRect();
-    const per = rect.width > 0 && this.scale.width > 0 ? rect.width / this.scale.width : 1;
-    if (this.createdPer > 0 && Math.abs(per - this.createdPer) / this.createdPer > 0.02 && !this.relayoutQueued) {
-      this.relayoutQueued = true;
-      this.createdPer = per;
-      this.time.delayedCall(0, () => this.scene.restart());
-      return;
-    }
     // 轨道自转用真实时间推进（秒），与帧率解耦
     this.refreshElectronCore(Math.min(delta, 50) / 1000);
     // 受伤红闪衰减：同样按帧上限 50ms 推进，切走再回来不会一次性闪完
@@ -674,13 +671,18 @@ export class UIScene extends Phaser.Scene {
           const color = def ? SCHOOL_COLORS[def.school].light : '#67e8f9';
           const bg = this.add.rectangle(cx, cy, 30 * this.s, 30 * this.s, 0x0b1e2d, 0.85)
             .setAngle(45).setStrokeStyle(2, Phaser.Display.Color.HexStringToColor(color).color, 0.95);
-          const icon = this.add.text(cx, cy, b.icon, {
-            fontSize: `${Math.round(15 * this.s)}px`, color: '#FFFFFF'
-          }).setOrigin(0.5);
-          const parts = [bg, icon];
+          // 图标用烘焙纹理，不用 add.text(b.icon)：资源键（passive/schoolH…）不是文字，
+          // 曾经直接被当字符串渲染出来（规格 R21：不得输出资源键或符号区字符）。
+          const parts: Phaser.GameObjects.GameObject[] = [bg];
+          const texKey = iconTextureKey(resolveIconName(b.icon));
+          if (this.textures.exists(texKey)) {
+            parts.push(this.add.image(cx, cy, texKey)
+              .setDisplaySize(18 * this.s, 18 * this.s)
+              .setTint(Phaser.Display.Color.HexStringToColor(color).color));
+          }
           if (b.level > 0) {
             parts.push(this.add.text(cx, cy + 27 * this.s, `Lv.${b.level + 1}`, {
-              fontSize: `${Math.round(10 * this.s)}px`, color: '#FDE047'
+              fontFamily: FONT_STACK, fontSize: `${this.fs(11)}px`, color: '#FDE047'
             }).setOrigin(0.5));
             cy += 60 * this.s;
           } else {
@@ -1025,9 +1027,14 @@ export class UIScene extends Phaser.Scene {
     const circle = this.add.circle(x, y, radius, color, 0.08)
       .setStrokeStyle(3, color, 0.85)
       .setDepth(20);
+    // 按钮标签字号按**目标 CSS 像素**给，而不是「半径 × 0.6 设计单位」：
+    // 后者会被 FIT 缩放整个吃掉（真机 320×568 实测按钮标签只有 5–7 CSS px）。
+    // 按钮半径不再变，标签按 11–13 CSS px 反推，视觉比例与原设计接近但可读。
+    const per = displayCssPerUnit(this.scale);
+    const targetCss = Math.max(11, Math.min(16, Math.round(radius * 0.6 * per)));
     const text = this.add.text(x, y, label, {
       fontFamily: FONT_STACK,
-      fontSize: `${Math.floor(radius * 0.6)}px`,
+      fontSize: `${this.fs(targetCss)}px`,
       color: '#FFFFFF'
     }).setOrigin(0.5).setDepth(21);
     circle.setInteractive(new Phaser.Geom.Circle(radius, radius, radius), Phaser.Geom.Circle.Contains);

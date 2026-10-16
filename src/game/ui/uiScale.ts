@@ -109,6 +109,35 @@ export function cssPerUnit(m: ViewportMetrics): number {
 }
 
 /**
+ * Phaser ScaleManager 的最小结构（uiScale 不依赖 Phaser，便于单测）。
+ * 对应 `game.scale`：`width/height` = gameSize（内部分辨率），
+ * `displaySize` = ScaleManager 算出的 CSS 显示尺寸。
+ */
+export interface ScaleDisplayLike {
+  width: number;
+  height: number;
+  displaySize: { width: number; height: number };
+}
+
+/**
+ * FIT 缩放下 1 个设计单位对应的 CSS 像素数（**实时值**，Phaser 官方数据源）。
+ *
+ * 用 `scale.displaySize.width / scale.width`，不用 `canvas.getBoundingClientRect()`：
+ * - ScaleManager 在每次 `refresh()` 里先 `updateBounds()` 再 emit RESIZE，
+ *   所以 displaySize 始终等于 canvas 的 CSS 显示宽（实测两者完全相等），
+ *   但它是缓存字段，在每帧调用的字号换算路径上不会强制同步布局。
+ * - `getBoundingClientRect()` 在 create() 早期可能读到尚未落定的 0 宽，
+ *   那时换算会退化成 1:1，字号凭空翻好几倍。
+ * - RESIZE 回调的第三个参数就是 displaySize，可直接用于判断显示比例变化。
+ */
+export function displayCssPerUnit(scale: ScaleDisplayLike | null | undefined): number {
+  const displayW = scale?.displaySize?.width ?? 0;
+  const gameW = scale?.width ?? 0;
+  if (!(displayW > 0) || !(gameW > 0)) return 1;
+  return displayW / gameW;
+}
+
+/**
  * 动作控件（摇杆/按钮）几何缩放因子。
  * 只按 1920 设计稿等比缩放，保持控件相对屏幕的比例恒定——这是控件原本的尺寸表现。
  * 移动端可读性补偿只应作用于文字/HUD，若一并作用于控件会把按钮顶到挤占战场。

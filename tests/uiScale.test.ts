@@ -12,6 +12,7 @@ import {
   computeUiScale,
   controlEdgePad,
   cssPerUnit,
+  displayCssPerUnit,
   hudRightEdge,
   joystickTravel,
   parseSafeInsets,
@@ -98,6 +99,31 @@ describe('uiScale 移动端 UI 缩放', () => {
   it('cssPerUnit 取宽高两个方向比例的较小值', () => {
     expect(cssPerUnit(metrics(1920, 1000, 960, 900, false))).toBeCloseTo(0.5);
     expect(cssPerUnit(metrics(0, 0, 960, 900, false))).toBe(0);
+  });
+});
+
+describe('displayCssPerUnit（Phaser ScaleManager 实时显示比例）', () => {
+  it('等于 displaySize.width / 内部分辨率宽（真机实测与 canvas CSS 宽一致）', () => {
+    // 320x568 竖屏：内部分辨率 900x1920，displaySize 266.25x568
+    const scale = { width: 900, height: 1920, displaySize: { width: 266.25, height: 568 } };
+    expect(displayCssPerUnit(scale)).toBeCloseTo(266.25 / 900, 6);
+  });
+
+  it('内部分辨率不变、CSS 显示尺寸变时比例随之变化（1366x768 -> 1024x768 同为 1920x900）', () => {
+    const wide = { width: 1920, height: 900, displaySize: { width: 1366, height: 641.4 } };
+    const narrow = { width: 1920, height: 900, displaySize: { width: 1024, height: 480 } };
+    expect(displayCssPerUnit(wide)).toBeCloseTo(0.7115, 3);
+    expect(displayCssPerUnit(narrow)).toBeCloseTo(0.5333, 3);
+    // 同一内部分辨率下比例确实会变：字号换算必须每次现取，不能固化
+    expect(displayCssPerUnit(narrow)).not.toBeCloseTo(displayCssPerUnit(wide), 3);
+  });
+
+  it('数据未就绪时退回 1:1，不产生 0 或 Infinity（字号换算不得被除爆）', () => {
+    expect(displayCssPerUnit(null)).toBe(1);
+    expect(displayCssPerUnit(undefined)).toBe(1);
+    expect(displayCssPerUnit({ width: 0, height: 0, displaySize: { width: 0, height: 0 } })).toBe(1);
+    expect(displayCssPerUnit({ width: 1920, height: 900, displaySize: { width: 0, height: 0 } })).toBe(1);
+    expect(displayCssPerUnit({ width: 1920, height: 900, displaySize: { width: 1024, height: 480 } })).toBeGreaterThan(0);
   });
 });
 
