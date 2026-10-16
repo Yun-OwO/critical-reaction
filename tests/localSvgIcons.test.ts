@@ -61,9 +61,9 @@ describe('T12 不再用 Emoji/字符当图标', () => {
   });
 
   it('学校符号全部指向本地 SVG', () => {
-    for (const [school, icon] of Object.entries(SCHOOL_SYMBOLS)) {
+    // 图标名只能是本地图形；把它们当文字渲染会让面板出现 "schoolH" 这种键名。
+    for (const icon of Object.values(SCHOOL_SYMBOLS)) {
       expect(names).toContain(icon as IconName);
-      expect(icon, `${school} 仍是用字符当图标`).not.toMatch(/[\p{Extended_Pictographic}]/u);
     }
   });
 

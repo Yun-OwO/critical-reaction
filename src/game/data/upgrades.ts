@@ -52,6 +52,11 @@ export const SCHOOL_NAMES: Record<ElementSchool, string> = {
   H: '氢·爆裂', O: '氧·氧化', C: '碳·结构', cat: '催化·加速'
 };
 
+/**
+ * 学派图标名。**只作为图标名使用**，不得直接当文字渲染——
+ * 旧版祝福面板曾把这些键原样打印出来（画面上出现 "schoolH" 这种技术键名）。
+ * 渲染入口一律走 iconSvg(resolveIconName(...))。
+ */
 export const SCHOOL_SYMBOLS: Record<ElementSchool, string> = {
   H: 'schoolH', O: 'schoolO', C: 'schoolC', cat: 'schoolCat'
 };

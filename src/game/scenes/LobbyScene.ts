@@ -23,6 +23,8 @@ interface LobbyPoint {
   label: string;
   radius: number;
   action: 'start' | 'dye' | 'relic' | 'weapon' | 'gear' | 'settings';
+  /** 站点图标纹理（原战斗地物纹理，战斗地物移除后转作交互点图标）。 */
+  icon: string;
 }
 
 export class LobbyScene extends Phaser.Scene {
@@ -419,13 +421,15 @@ export class LobbyScene extends Phaser.Scene {
   private createInteractionPoints(): void {
     this.stationLightPools = [];
     const lightTexture = createLightPoolTexture(this);
-    const defs: Array<{ wx: number; wz: number; label: string; radius: number; action: LobbyPoint['action'] }> = [
-      { wx: 0, wz: -320, label: '反应核心：开始实验', radius: 160, action: 'start' },
-      { wx: -520, wz: 0, label: '染色工作台：混色/装备染料', radius: 150, action: 'dye' },
-      { wx: -260, wz: 200, label: '遗物展示柜：装备遗物', radius: 150, action: 'relic' },
-      { wx: 260, wz: 200, label: '武器架：升级武器与形态', radius: 150, action: 'weapon' },
-      { wx: 0, wz: 320, label: '装备库：购买/携带装备', radius: 150, action: 'gear' },
-      { wx: 520, wz: 0, label: '设置终端：打开设置', radius: 150, action: 'settings' }
+    // 站点图标：原为「椭圆台 + 一个字」，现改用地物纹理（战斗地物移除后转作图标）。
+    // 每个站点一套器皿/几何图形，语义直读；底座椭圆保留，承接光池与接地感。
+    const defs: Array<{ wx: number; wz: number; label: string; radius: number; action: LobbyPoint['action']; icon: string }> = [
+      { wx: 0, wz: -320, label: '反应核心：开始实验', radius: 160, action: 'start', icon: 'tex-flask' },
+      { wx: -520, wz: 0, label: '染色工作台：混色/装备染料', radius: 150, action: 'dye', icon: 'tex-beaker' },
+      { wx: -260, wz: 200, label: '遗物展示柜：装备遗物', radius: 150, action: 'relic', icon: 'chem-lattice' },
+      { wx: 260, wz: 200, label: '武器架：升级武器与形态', radius: 150, action: 'weapon', icon: 'chem-polymer' },
+      { wx: 0, wz: 320, label: '装备库：购买/携带装备', radius: 150, action: 'gear', icon: 'chem-molecule' },
+      { wx: 520, wz: 0, label: '设置终端：打开设置', radius: 150, action: 'settings', icon: 'chem-burette' }
     ];
 
     this.points = defs.map((def) => {
@@ -458,10 +462,27 @@ export class LobbyScene extends Phaser.Scene {
         ...PLAYER_LIGHT_POOL, color, radius: 180, intensity: 0.2
       }));
 
-      // Platform ring (ellipse)
+      // Platform ring (ellipse)：底座保留，承接光池与接地感
       this.add.ellipse(scr.x, scr.y, rx * 2, ry * 2, 0x102f43, 0.85)
         .setStrokeStyle(3, color, 0.9)
         .setDepth(depthFromXZ(scr.depth, 1));
+
+      // 站点图标：地物纹理，2.5D 压扁 + 按功能着色，替代原来的纯圆环
+      const iconSize = rx * 1.3;
+      const stationIcon = this.add.image(scr.x, scr.y - ry * 0.3, point.icon)
+        .setOrigin(0.5, 0.82)
+        .setDisplaySize(iconSize, iconSize * 0.74)
+        .setTint(color)
+        .setAlpha(0.95)
+        .setDepth(depthFromXZ(scr.depth, 2));
+      this.tweens.add({
+        targets: stationIcon,
+        y: scr.y - ry * 0.3 - 6,
+        duration: 1800,
+        yoyo: true,
+        repeat: -1,
+        ease: 'Sine.inOut'
+      });
 
       // Label
       const shortLabel = point.action === 'start' ? '反应核心'

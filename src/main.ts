@@ -7,7 +7,6 @@ import { UIScene } from './game/scenes/UIScene';
 import { mountMenuUi } from './ui/Menu';
 import { flushHaptic } from './game/utils/haptic';
 import { getSettings, getResolutionForAspectRatio } from './game/state/SettingsState';
-import './ui/panels.css';
 
 const settings = getSettings();
 const resolution = getResolutionForAspectRatio(settings.aspectRatio);

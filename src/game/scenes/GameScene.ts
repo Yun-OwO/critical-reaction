@@ -4,7 +4,7 @@ import { reactions } from '../data/reactions';
 import { getWeapon, resolveWeaponModifiers } from '../data/weapons';
 import { getWeaponForm, getWeaponLevel } from '../state/ProfileState';
 import { getGear, pickGearDrop, GEAR_RARITY_META } from '../data/gear';
-import { COMBAT_POOL, EXTRACTION_DEFS, ROOM_THEMES, buildComposition, generateRoomDoors, generateStartRoom, makeCombatWaves, getLayerName, getLayerProgress, getLayerHpScale, getLayerSpeedScale, createFinalBossRoom, pickExtraction, settleExtractionSamples } from '../data/rooms';
+import { COMBAT_POOL, EXTRACTION_DEFS, ROOM_ICON_SIZE, ROOM_THEMES, buildComposition, generateRoomDoors, generateStartRoom, makeCombatWaves, getLayerName, getLayerProgress, getLayerHpScale, getLayerSpeedScale, createFinalBossRoom, pickExtraction, settleExtractionSamples } from '../data/rooms';
 import type { EnemyKind, ExtractionDef, InstrumentOffer, RoomDef, RoomEnemyDef, RoomReward, RoomType } from '../data/rooms';
 import { availableEvents, optionAvailable, rollEvent, type EventContext, type EventDef, type EventOption, type EventOutcome } from '../data/events';
 import {
@@ -20,7 +20,6 @@ import { HexHalo, DEFAULT_HEX_HALO } from '../visual/HexHalo';
 import { LightPool, PLAYER_LIGHT_POOL, createLightPoolTexture } from '../visual/LightPool';
 import { WorldPostFx } from '../visual/WorldPostFx';
 import { iconSvg, resolveIconName } from '../visual/iconPaths';
-import { BoonPager } from '../../ui/BoonPager';
 import { canSpend, couponsForChest, couponsForRoom, nextSpectrumGoal, rollShop, settleCoupons, spendCoupons, unlockedSpectrum, type ShopSlot } from '../data/shop';
 import { computeEvolutionStats, describeEvolution, NEUTRAL_EVOLUTION_STATS, type EvolutionStats } from '../data/evolution';
 
@@ -182,7 +181,8 @@ interface RoomDoor {
   y: number;
   target: RoomDef;
   platform: Phaser.GameObjects.Ellipse;
-  icon: Phaser.GameObjects.Text;
+  /** 房间图标：原为汉字文本，现为地物纹理（战斗地物移除后转作图标）。 */
+  icon: Phaser.GameObjects.Image;
   label: Phaser.GameObjects.Text;
 }
 
@@ -430,7 +430,6 @@ export class GameScene extends Phaser.Scene {
   private roomBoundaryColor = 0x67e8f9;
   private upgradeChoices: BoonDef[] = [];
   private upgradeSelectionActive = false;
-  private boonPager: BoonPager | null = null;
   private boonOverlayEpoch = 0;
   /**
    * 事件面板是否打开。与祝福面板共用同一套冻结约定：打开期间战斗分支整体早退，
@@ -809,7 +808,6 @@ export class GameScene extends Phaser.Scene {
       document.getElementById('status-close')?.removeEventListener('click', this.onStatusCloseClick);
       this.removeBoonKeyHandler();
       this.boonOverlayEpoch += 1;
-      this.boonPager?.destroy(); this.boonPager = null;
       document.getElementById('upgrade-overlay')?.classList.remove('show', 'fade-out');
       if (this.statusPanelOpen) {
         this.statusPanelOpen = false;
@@ -2489,7 +2487,6 @@ export class GameScene extends Phaser.Scene {
     const title = document.getElementById('upgrade-title');
     const subtitle = document.getElementById('upgrade-subtitle');
     if (!overlay || !cards) return;
-    this.boonPager?.destroy(); this.boonPager = null;
     cards.innerHTML = '';
 
     // 标题显示学派名（三个祝福取第一个的学派）
@@ -2546,18 +2543,9 @@ export class GameScene extends Phaser.Scene {
         ${replaceHtml}
         <div class="card-slot-icon">${iconSvg(resolveIconName(slotIcon), 20)}<span>${slotName}</span></div>
       `;
-      card.setAttribute('role', 'button'); card.tabIndex = 0;
-      card.setAttribute('aria-label', `${boon.name}，${desc}`);
-      card.addEventListener('click', () => {
-        if (window.matchMedia('(max-width: 1000px)').matches) this.boonPager?.select(i);
-        else this.selectUpgrade(i);
-      });
-      card.addEventListener('keydown', event => {
-        if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); this.selectUpgrade(i); }
-      });
+      card.addEventListener('click', () => this.selectUpgrade(i));
       cards.appendChild(card);
     });
-    this.boonPager = new BoonPager(Array.from(cards.children) as HTMLElement[], index => this.selectUpgrade(index));
 
     overlay.classList.add('show');
     overlay.classList.remove('fade-out');
@@ -2585,7 +2573,6 @@ export class GameScene extends Phaser.Scene {
     if (!this.upgradeSelectionActive) return;
     this.upgradeSelectionActive = false;
     this.removeBoonKeyHandler();
-    this.boonPager?.destroy(); this.boonPager = null;
 
     const overlay = document.getElementById('upgrade-overlay');
     const epoch = this.boonOverlayEpoch;
@@ -2709,8 +2696,7 @@ export class GameScene extends Phaser.Scene {
         setTimeout(() => {
           if (epoch !== this.boonOverlayEpoch) return;
           overlay.classList.remove('show', 'fade-out');
-          this.boonPager?.destroy(); this.boonPager = null;
-          cards.forEach((c) => c.classList.remove('selected', 'not-selected'));
+              cards.forEach((c) => c.classList.remove('selected', 'not-selected'));
         }, 450);
       }
       if (getEl) getEl.className = '';
@@ -3267,10 +3253,15 @@ export class GameScene extends Phaser.Scene {
         scaleY: { from: 0.85, to: 1.1 },
         duration: 1600, yoyo: true, repeat: -1, ease: 'Sine.inOut'
       });
-      const icon = this.add.text(pos.x, pos.y - 30, theme.icon, {
-        color: `#${theme.boundary.toString(16).padStart(6, '0')}`,
-        fontFamily: FONT_STACK, fontSize: '34px'
-      }).setOrigin(0.5).setDepth(6);
+      // 房间图标改用地物纹理（战斗场景地物已移除，纹理转作图标）：
+      // 原来是一个字形字符，符号区字形缺失会回退系统字体，且「圆+一字」辨识度低。
+      const icon = this.add.image(pos.x, pos.y - 34, theme.icon)
+        .setOrigin(0.5)
+        .setDisplaySize(ROOM_ICON_SIZE, ROOM_ICON_SIZE * 0.72)
+        .setTint(theme.boundary)
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setAlpha(0.95)
+        .setDepth(6);
       const extra = target.type === 'finalBoss' ? ' 最终决战' : target.type === 'boss' ? ' Boss' : '';
       const layerHint = target.layer !== this.roomDef.layer ? ` · ${getLayerName(target.layer)}` : '';
       const label = this.add.text(pos.x, pos.y + 28, `${theme.banner}${extra}${layerHint} [E]`, {
@@ -8043,12 +8034,9 @@ export class GameScene extends Phaser.Scene {
           targets: puddle, alpha: { from: 0.08, to: 0.2 }, scaleX: { from: 0.94, to: 1.08 },
           duration: Phaser.Math.Between(2400, 4200), yoyo: true, repeat: -1, ease: 'Sine.inOut'
         });
-      } else {
-        const prop = this.add.image(deco.x, deco.y, deco.texture)
-          .setAlpha(0.95).setOrigin(0.5, 1).setDepth(deco.y * 0.001 + 0.3)
-          .setRotation(Phaser.Math.FloatBetween(-0.12, 0.12));
-        this.registerCullable(prop, 0, 200);
       }
+      // 非液洼的地物已按用户要求移除（2026-10-16）：原纹理改作房间/交互点图标。
+      // 见 rooms.ts 的 ROOM_ICON_TEXTURES 与 LobbyScene 的站点图标。
     }
 
     // ---- 实物瓦片投影（v0.2.3）：群系专属地形实物，iso 倾斜贴地 + 深度按 y 排序 ----
@@ -8063,45 +8051,10 @@ export class GameScene extends Phaser.Scene {
       this.registerCullable(tileImg, 0, 220);
     }
 
-    // ---- 群系大型地物（v0.2.3）：trap 实物，带 2.5D 投影（origin 底部 + lift 上浮）----
-    for (const prop of terrain.props) {
-      // lift 一直生成了却没被用上（TerrainProp.lift 6-16px），大型地物会整块陷进地面；
-      // 这里把本体按 lift 上浮，阴影仍留在地面，读作"立在地上"。
-      const propImg = this.add.image(prop.x, prop.y - prop.lift, prop.texture)
-        .setOrigin(0.5, 1)
-        .setAlpha(0.95);
-      const pw = propImg.width * 0.5;
-      const ph = propImg.height * 0.5;
-      propImg.setDisplaySize(pw, ph);
-      // 深度按 y 排序（越靠下越靠前），跟玩家/敌人同层体系（depth 由 y 决定）
-      propImg.setDepth(prop.y * 0.001 + 0.25);
-      // 底部椭圆阴影（接地感）：阴影留在地面而非上浮后的位置
-      const shadow = this.add.ellipse(prop.x, prop.y + 4, pw * 0.7, ph * 0.16, 0x000000, 0.3)
-        .setDepth(prop.y * 0.001 + 0.24);
-      this.registerCullable(propImg, 0, 260);
-      this.registerCullable(shadow, 0, 260);
-    }
+    // 群系大型地物已移除（用户要求）：原纹理改作图标使用，见 ROOM_ICON_TEXTURES。
 
-    // 战斗布景：化学几何地物密集贴地（原尺寸、贴着地面、跟随相机）
-    // 约束：落在菱形地图内（|dx|/A+|dy|/B<=0.92）、彼此间距 >= 120、不进中心出生区；密度相对原 34 -50%
-    const chemicKeys = ['chem-lattice', 'chem-molecule', 'chem-benzene', 'chem-burette'];
-    const decoPts: { x: number; y: number }[] = [];
-    const inDiamond = (x: number, y: number, margin = 0.92): boolean =>
-      Math.abs(x - this.diamondCx) / this.diamondA + Math.abs(y - this.diamondCy) / this.diamondB <= margin;
-    let placed = 0;
-    for (let i = 0; i < 400 && placed < 17; i += 1) {
-      const x = Phaser.Math.Between(240, this.worldWidth - 240);
-      const y = Phaser.Math.Between(240, this.worldHeight - 240);
-      if (!inDiamond(x, y)) continue;
-      if (Math.abs(x - this.diamondCx) < 200 && Math.abs(y - this.diamondCy) < 140) continue;
-      if (decoPts.some((p) => Phaser.Math.Distance.Between(p.x, p.y, x, y) < 120)) continue;
-      const key = chemicKeys[placed % chemicKeys.length];
-      const deco = this.add.image(x, y, key)
-        .setAlpha(0.92).setScrollFactor(1).setOrigin(0.5, 1).setDepth(0.15);
-      deco.rotation = Phaser.Math.FloatBetween(-0.12, 0.12);
-      decoPts.push({ x, y });
-      placed += 1;
-    }
+    // 化学几何地物已移除（用户要求）：原纹理改作房间图标与大厅交互点图标。
+
     for (const x of [800, 2400]) {
       const column = this.add.rectangle(x, this.worldHeight / 2, 50, this.worldHeight, 0x06b6d4, 0.03)
         .setBlendMode(Phaser.BlendModes.ADD).setScrollFactor(0.4);

@@ -102,21 +102,32 @@ export interface RoomDef {
 export interface RoomTheme {
   boundary: number;
   banner: string;
+  /**
+   * 房间图标纹理 key。
+   *
+   * 原先是单个汉字/资源键字符（剑/箱/币/门…），要靠字体渲染——
+   * 符号区字符在字体子集里缺失会回退系统字体，且「一个圆 +一个字」信息量很低。
+   * 2026-10-16 起改用地物纹理（原 tex-flask / chem-*），战斗场景的地物移除后
+   * 这些纹理正好转作图标用；颜色仍由 boundary 承载，语义不丢。
+   */
   icon: string;
 }
 
 export const ROOM_THEMES: Record<RoomType, RoomTheme> = {
-  combat: { boundary: 0x67e8f9, banner: '战斗房', icon: '剑' },
-  treasure: { boundary: 0xfde047, banner: '宝藏房', icon: '箱' },
-  shop: { boundary: 0xa78bfa, banner: '商店房', icon: '币' },
-  extraction: { boundary: 0x06b6d4, banner: '撤离房', icon: '门' },
-  boss: { boundary: 0xff4d6d, banner: 'Boss', icon: '骷' },
-  finalBoss: { boundary: 0xff2200, banner: '最终决战', icon: 'awaken' },
-  pool: { boundary: 0x34d399, banner: '水池', icon: '水' },
-  elite: { boundary: 0xffb020, banner: '精英房', icon: 'vitality' },
-  event: { boundary: 0xe879f9, banner: '事件房', icon: 'terminal' },
-  dye: { boundary: 0xc084fc, banner: '染料房', icon: '染' }
+  combat: { boundary: 0x67e8f9, banner: '战斗房', icon: 'chem-benzene' },
+  treasure: { boundary: 0xfde047, banner: '宝藏房', icon: 'chem-lattice' },
+  shop: { boundary: 0xa78bfa, banner: '商店房', icon: 'chem-burette' },
+  extraction: { boundary: 0x06b6d4, banner: '撤离房', icon: 'chem-polymer' },
+  boss: { boundary: 0xff4d6d, banner: 'Boss', icon: 'chem-molecule' },
+  finalBoss: { boundary: 0xff2200, banner: '最终决战', icon: 'chem-molecule' },
+  pool: { boundary: 0x34d399, banner: '水池', icon: 'tex-flask' },
+  elite: { boundary: 0xffb020, banner: '精英房', icon: 'tex-beaker' },
+  event: { boundary: 0xe879f9, banner: '事件房', icon: 'chem-lattice' },
+  dye: { boundary: 0xc084fc, banner: '染料房', icon: 'tex-beaker' }
 };
+
+/** 房间图标在屏幕上占的边长（世界单位），按 2.5D 压扁后仍是正方形轮廓。 */
+export const ROOM_ICON_SIZE = 76;
 
 /** 每层房间数（不含 Boss 房）。 */
 const ROOMS_PER_LAYER = [4, 5, 6];
