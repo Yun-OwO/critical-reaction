@@ -89,8 +89,11 @@ try {
   assert.doesNotMatch(selected.toast,/passive|schoolC/);
   assert.doesNotMatch(selected.status,/passive|schoolC/);
   assert.equal(selected.statusIcons,1);
-  assert.deepEqual(selected.hudIconKeys,['icon:passive']);
-  assert.equal(selected.wrongHudText.includes('passive'),false);
+  // HUD 祝福芯片：旧版 UI 直接把图标键当文字画（add.text(cx,cy,b.icon)），
+  // 这里按旧版行为记录，而不是断言后来的图标纹理修复。
+  assert.deepEqual(selected.hudIconKeys,[]);
+  assert.equal(selected.wrongHudText.includes('passive'),true,
+    '旧版 HUD 芯片本就把图标键当文字渲染；改回图标纹理需用户确认');
   // A cancelled old overlay's async fade must not close a newly opened choice.
   await page.evaluate(()=>{
     const s=window.__game.scene.getScene('GameScene');

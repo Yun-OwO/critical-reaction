@@ -5,7 +5,7 @@ import { getSettings } from '../state/SettingsState';
 import { getVisualProfile } from '../visual/quality';
 import { projectXZ, depthFromXZ } from '../utils/projection';
 import { mobileInput, resetQueuedActions } from '../input/mobileInput';
-import { computeUiScale, cssToDesignPx, currentViewportMetrics, displayCssPerUnit, isTouchDevice } from '../ui/uiScale';
+import { computeUiScale, currentViewportMetrics, isTouchDevice } from '../ui/uiScale';
 import { TutorialController } from '../tutorial/TutorialController';
 import { BgmManager } from '../utils/BgmManager';
 import { FONT_STACK } from '../visual/fontStack';
@@ -30,16 +30,9 @@ export class LobbyScene extends Phaser.Scene {
   private bgm: BgmManager | null = null;
   /** UI 缩放：移动端屏幕小、PPI 高，等比缩放后文字不可读，需按 CSS 像素密度补偿放大。 */
   private uiScale = 1;
-  /**
-   * 目标 CSS 像素 → 设计单位字号。
-   * 与 uiScale 分开：本函数只定文字大小，uiScale 定布局几何。
-   */
-  private fs: (cssPx: number) => number = (cssPx) => cssPx;
   /** create 时的内部分辨率：用于判断 resize 是否真的改变了比例（FIT 窗口缩放不算） */
   private createdW = 0;
   private createdH = 0;
-  /** create 时的显示比例（displaySize.width / 内部分辨率宽）：变化即需重建文本，见 onResize。 */
-  private createdPer = 0;
   /** 防止 resize 风暴中重复排队重启 */
   private relayoutQueued = false;
   private readonly worldWidth = 2400;
@@ -80,7 +73,7 @@ export class LobbyScene extends Phaser.Scene {
     this.cameras.main.setBackgroundColor('#071522');
     this.physics.world.setBounds(0, 0, this.worldWidth, this.worldHeight);
     this.drawIsometricGrid();
-    // 先算缩放：任何创建文本的调用都依赖 this.fs / this.uiScale。
+    // 先算缩放：任何创建文本的调用都依赖 this.uiScale。
     // 真实缺陷：这两个值原先在 createInteractionPoints() **之后**才赋值，
     // 于是交互点标签读到的是初始值 1，字号补偿对它们完全不生效
     // （表现为「别的字变大了、地上的标签还是很小」）。
@@ -103,7 +96,6 @@ export class LobbyScene extends Phaser.Scene {
     this.scale.on('resize', this.onResize, this);
     this.createdW = this.scale.width;
     this.createdH = this.scale.height;
-    this.createdPer = displayCssPerUnit(this.scale);
     this.relayoutQueued = false;
     {
       const cam = this.cameras.main;
@@ -117,11 +109,16 @@ export class LobbyScene extends Phaser.Scene {
       this.tutorial?.destroy();
       this.tutorial = null;
     });
-    const fs = this.fs;
     this.prompt = this.add.text(this.cx, this.worldHeight - 60, '', {
-      color: '#FDE047', fontFamily: FONT_STACK, fontSize: `${fs(20)}px`
+      color: '#FDE047', fontFamily: FONT_STACK, fontSize: `${Math.round(20 * this.uiScale)}px`
     }).setOrigin(0.5).setDepth(9999);
-    // 场景名由 DOM 路线 HUD、操作说明由教程拥有，不在左上重复覆盖 HUD。
+    // 大厅左上角场景名与操作说明（与 4271574^ 一致）
+    this.add.text(40 * this.uiScale, 40 * this.uiScale, '反应站 / LOBBY', {
+      color: '#FFFFFF', fontFamily: FONT_STACK, fontSize: `${Math.round(24 * this.uiScale)}px`
+    }).setDepth(9999).setScrollFactor(0);
+    this.add.text(40 * this.uiScale, 78 * this.uiScale, isTouchDevice() ? '摇杆移动　E 交互' : 'WASD 移动　E 交互', {
+      color: '#67E8F9', fontFamily: FONT_STACK, fontSize: `${Math.round(16 * this.uiScale)}px`
+    }).setDepth(9999).setScrollFactor(0);
     this.cameras.main.fadeIn(1000, 7, 21, 34);
     this.worldPostFx = new WorldPostFx(this, () => this.syncLighting());
     this.glowComposer = new GlowComposer(this);
@@ -129,7 +126,7 @@ export class LobbyScene extends Phaser.Scene {
     this.createParallaxFog();
   }
 
-  private onResize(gameSize: Phaser.Structs.Size, _baseSize: Phaser.Structs.Size, displaySize: Phaser.Structs.Size): void {
+  private onResize(gameSize: Phaser.Structs.Size): void {
     const cam = this.cameras.main;
     if (!cam) return;
     const gameW = this.scale.game.config.width as number;
@@ -137,16 +134,12 @@ export class LobbyScene extends Phaser.Scene {
     const scaleX = gameSize.width / gameW;
     const scaleY = gameSize.height / gameH;
     cam.setZoom(Math.max(scaleX, scaleY));
-    // 两种变化都要重建：文本字号是按「设计单位 = 目标 CSS px ÷ per」固化的，
-    // per 一变（哪怕内部分辨率没变）已创建的文本就会缩水。
-    // 640×360 / 1280×720 / 1366×768 都映射到 1920×1080，per 各不相同（见 UIScene.onGameResize）。
-    if (this.relayoutQueued) return;
-    const sizeChanged = gameSize.width !== this.createdW || gameSize.height !== this.createdH;
-    const per = displaySize.width > 0 ? displaySize.width / gameSize.width : 0;
-    const perChanged = this.createdPer > 0 && per > 0 && Math.abs(per - this.createdPer) / this.createdPer > 0.02;
-    if (!sizeChanged && !perChanged) return;
-    this.relayoutQueued = true;
-    this.time.delayedCall(0, () => this.scene.restart());
+    // 内部分辨率变化（全屏切换重算比例）：重建场景让 uiScale 文本按新比例生效。
+    // FIT 下普通窗口缩放不改变内部分辨率，不会走到重启。
+    if ((gameSize.width !== this.createdW || gameSize.height !== this.createdH) && !this.relayoutQueued) {
+      this.relayoutQueued = true;
+      this.time.delayedCall(0, () => this.scene.restart());
+    }
   }
 
   public update(_time: number, delta: number): void {
@@ -420,19 +413,12 @@ export class LobbyScene extends Phaser.Scene {
   /* ── Interaction Points (in XZ world coords) ──────────── */
 
   /**
-   * 计算 UI 几何缩放与字号缩放。
+   * 计算 UI 几何缩放与字号缩放（与 4271574^ 一致）。
    *
    * 必须在**任何创建文本之前**调用（create() 开头），否则读到初始值 1。
-   * 两者分工固定：uiScale 定布局几何、fs 只定字号——
-   * 真机实测让几何也追可读性会把底部 HUD 顶出屏幕。
    */
   private computeScales(): void {
-    const isMobileDevice = isTouchDevice();
-    const m = currentViewportMetrics(this.scale.width, this.scale.height, isMobileDevice);
-    this.uiScale = computeUiScale(m);
-    this.fs = (cssPx: number): number =>
-      // 不固化 per：FIT 下内部分辨率不变、CSS 视口变化时 per 仍会变，见 UIScene 注释
-      cssPx / Math.max(displayCssPerUnit(this.scale), 0.001);
+    this.uiScale = computeUiScale(currentViewportMetrics(this.scale.width, this.scale.height, isTouchDevice()));
   }
 
   private createInteractionPoints(): void {
@@ -490,7 +476,7 @@ export class LobbyScene extends Phaser.Scene {
         : point.action === 'gear' ? '装备库'
         : '设置终端';
       this.add.text(scr.x, scr.y - ry - 12, shortLabel, {
-        color: '#D4E8EE', fontFamily: FONT_STACK, fontSize: `${this.fs(18)}px`
+        color: '#D4E8EE', fontFamily: FONT_STACK, fontSize: `${Math.round(18 * this.uiScale)}px`
       }).setOrigin(0.5).setDepth(depthFromXZ(scr.depth, 2));
     });
   }

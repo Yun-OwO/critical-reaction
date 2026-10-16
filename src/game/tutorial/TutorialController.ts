@@ -3,19 +3,17 @@ import { gameState } from '../state/GameState';
 import { profileState, saveProfile } from '../state/ProfileState';
 import { on } from '../events/EventBus';
 import { isTouchDevice } from '../ui/uiScale';
-import { TutorialView } from '../../ui/TutorialView';
-import { findSceneStep } from './tutorialProgress';
 
 /**
  * 新手引导（首次进入游戏后逐步骤解锁，完成/跳过后永久关闭）。
  *
  * 设计原则（商业级引导的三个硬指标）：
- * 1. 不打断：默认紧凑摘要，详情可展开；空白区域不拦截输入；
+ * 1. 不打断：全程可正常操作，提示条常驻顶部但不拦截输入；
  * 2. 可恢复：步骤进度跨场景/跨死亡保留（模块级），完成状态跨会话持久化（profile）；
  * 3. 有指向：触屏端用脉动光环圈出对应按钮/区域，桌面端以键位文案引导。
  *
  * 两段式：大厅段（武器架/染色台/装备库）→ 战斗段（攻击/电子/模式/特殊/面板/撤离）。
- * 文字由 DOM 使用 CSS 字号排版，不经过世界相机滤镜 / FIT 缩放。
+ * 移动端提示条按可读性放大字号（设计稿 1:1 在手机上太小，实测反馈 v0.2）。
  */
 
 type TutorialWhere = 'lobby' | 'battle';
@@ -99,7 +97,13 @@ interface Unlisten {
 export class TutorialController {
   private scene: Phaser.Scene;
   private sceneKind: TutorialWhere;
-  private view: TutorialView | null = null;
+  private container: Phaser.GameObjects.Container | null = null;
+  private titleText: Phaser.GameObjects.Text | null = null;
+  private descText: Phaser.GameObjects.Text | null = null;
+  private counterText: Phaser.GameObjects.Text | null = null;
+  private dots: Phaser.GameObjects.Arc[] = [];
+  private bannerBg: Phaser.GameObjects.Rectangle | null = null;
+  private skipBtn: Phaser.GameObjects.Text | null = null;
   private hudRing: Phaser.GameObjects.Arc | null = null;
   private worldRing: Phaser.GameObjects.Arc | null = null;
   private unlisten: Unlisten[] = [];
@@ -125,10 +129,15 @@ export class TutorialController {
 
   public start(): void {
     if (profileState.tutorialDone || this.finished) return;
-    const next = findSceneStep(STEPS, this.stepIndex, this.sceneKind);
-    if (next === null) return;
-    this.stepIndex = next;
-    resumeStepIndex = next;
+    // 跳过不属于当前场景的步骤（大厅段在战斗里自动略过，反之亦然）
+    while (this.stepIndex < STEPS.length && STEPS[this.stepIndex].where !== this.sceneKind) {
+      this.stepIndex += 1;
+      resumeStepIndex = this.stepIndex;
+    }
+    if (this.stepIndex >= STEPS.length) {
+      this.complete();
+      return;
+    }
     this.buildUi();
     this.registerEvents();
     this.showStep(this.stepIndex);
@@ -137,13 +146,49 @@ export class TutorialController {
   /* ── UI ── */
 
   private buildUi(): void {
-    this.view = new TutorialView(() => this.complete(true));
+    const W = this.scale_width();
+    const H = this.scale_height();
+    const s = Math.max(0.75, Math.min(1, W / 1920));
+    // 移动端可读性放大：实测反馈 v0.2——设计稿 1:1 字号在手机上太小
+    const touch = this.isTouch ? 1.35 : 1;
+    this.container = this.scene.add.container(W / 2, 0).setScrollFactor(0).setDepth(9500);
+
+    const panelW = Math.min((this.isTouch ? 900 : 860) * s * touch, W - 24);
+    const panelH = (this.isTouch ? 118 : 92) * s;
+    this.bannerBg = this.scene.add.rectangle(0, 20 * s, panelW, panelH, 0x06121e, 0.82)
+      .setStrokeStyle(1.5, 0x67e8f9, 0.55)
+      .setOrigin(0.5, 0);
+    this.titleText = this.scene.add.text(0, (20 + 12) * s, '', {
+      color: '#67E8F9', fontFamily: 'monospace', fontSize: `${Math.round(17 * s * touch)}px`, fontStyle: 'bold'
+    }).setOrigin(0.5, 0);
+    this.descText = this.scene.add.text(0, (20 + 40) * s, '', {
+      color: '#C9DCE4', fontFamily: 'monospace', fontSize: `${Math.round(13 * s * touch)}px`,
+      align: 'center', wordWrap: { width: panelW - 50 * s }
+    }).setOrigin(0.5, 0);
+    this.counterText = this.scene.add.text(panelW / 2 - 16 * s, (20 + 10) * s, '', {
+      color: '#5C8FA3', fontFamily: 'monospace', fontSize: `${Math.round(11 * s * touch)}px`
+    }).setOrigin(1, 0);
+    this.container.add([this.bannerBg, this.titleText, this.descText, this.counterText]);
+
+    this.dots = STEPS.map((_, i) => {
+      const dot = this.scene.add.circle(-(STEPS.length - 1) * 11 * s + i * 22 * s, 20 * s + panelH + 13 * s, 4.5 * s, 0x274552, 0.9);
+      container_add(this.container, dot);
+      return dot;
+    });
+
+    this.skipBtn = this.scene.add.text(W - 24 * s, H - 30 * s, this.isTouch ? '跳过教程 ×' : '跳过教程 (Esc)', {
+      color: '#7FA3B0', fontFamily: 'monospace', fontSize: `${Math.round(13 * s * touch)}px`
+    }).setOrigin(1, 1).setScrollFactor(0).setDepth(9500)
+      .setInteractive({ useHandCursor: true })
+      .on('pointerdown', () => this.complete(true));
     this.hudRing = this.scene.add.circle(0, 0, 60, 0x67e8f9, 0)
       .setScrollFactor(0).setDepth(9499).setStrokeStyle(3, 0x67e8f9, 0.9).setVisible(false);
     this.worldRing = this.scene.add.circle(0, 0, 130, 0xfde047, 0)
       .setDepth(8).setStrokeStyle(4, 0xfde047, 0.9).setVisible(false);
   }
 
+  private scale_width(): number { return this.scene.scale.width; }
+  private scale_height(): number { return this.scene.scale.height; }
 
   private showStep(index: number): void {
     this.stepIndex = index;
@@ -153,15 +198,19 @@ export class TutorialController {
       return;
     }
     const step = STEPS[index];
-    if (step.where !== this.sceneKind) {
-      // 下一阶段留给对应场景；当前场景不画别处的按钮高亮。
-      this.view?.destroy(); this.view = null;
-      this.hudRing?.setVisible(false); this.worldRing?.setVisible(false);
-      return;
-    }
     const touch = this.isTouch;
-    this.view?.update(step.title, touch ? step.descTouch : step.descDesktop, `${index + 1}/${STEPS.length}`);
+    this.titleText?.setText(`◆ ${step.title}`);
+    this.descText?.setText(touch ? step.descTouch : step.descDesktop);
+    this.counterText?.setText(`${index + 1}/${STEPS.length}`);
+    this.dots.forEach((dot, i) => {
+      dot.setFillStyle(i < index ? 0x5cffb1 : i === index ? 0x67e8f9 : 0x274552, 0.95);
+      dot.setScale(i === index ? 1.35 : 1);
+    });
     this.stepShownAt = this.scene.time.now;
+    if (this.container) {
+      this.container.setAlpha(0.0);
+      this.scene.tweens.add({ targets: this.container, alpha: 1, duration: 260, ease: 'Cubic.out' });
+    }
     this.updateHighlight();
   }
 
@@ -171,7 +220,7 @@ export class TutorialController {
     this.showStep(this.stepIndex + 1);
   }
 
-  private complete(_skipped = false): void {
+  private complete(skipped = false): void {
     if (this.finished) return;
     this.finished = true;
     resumeStepIndex = 0;
@@ -179,10 +228,24 @@ export class TutorialController {
     void saveProfile();
     this.unlisten.forEach((off) => off());
     this.unlisten = [];
-    this.view?.destroy();
-    this.view = null;
+    this.skipBtn?.destroy();
     this.hudRing?.setVisible(false);
     this.worldRing?.setVisible(false);
+    if (this.container) {
+      this.scene.tweens.add({
+        targets: this.container,
+        alpha: 0,
+        duration: 700,
+        delay: skipped ? 0 : 1200,
+        onComplete: () => {
+          this.container?.destroy(true);
+          this.container = null;
+        }
+      });
+      this.titleText?.setText(skipped ? '教程已跳过' : '◆ 训练完成 · 实验记录已保存');
+      this.descText?.setText(skipped ? '随时可在设置里重置教程' : '记住：氧化抢血，还原控温，活着撤离');
+      this.counterText?.setText('');
+    }
   }
 
   /* ── 事件与条件 ── */
@@ -197,7 +260,6 @@ export class TutorialController {
       })
     );
     const onKey = (e: KeyboardEvent): void => {
-      if (document.querySelector('.ui-panel:not([hidden]), #status-overlay.show, #event-overlay.show, #upgrade-overlay.show')) return;
       if (e.key === 'Escape') this.complete(true);
     };
     window.addEventListener('keydown', onKey);
@@ -224,7 +286,7 @@ export class TutorialController {
 
   /** 每帧驱动：轮询型条件 + 完成判定 + 高亮定位。 */
   public update(dt: number): void {
-    if (this.finished || this.view == null) return;
+    if (this.finished || this.container == null) return;
     if (this.sceneKind === 'battle') {
       const player = (this.scene as unknown as { player?: Phaser.GameObjects.Image }).player;
       if (player) {
@@ -283,7 +345,7 @@ export class TutorialController {
       return; // 桌面端以键位文案引导，不画控件光环
     }
     const layout = (this.scene.scene.get('UIScene') as unknown as {
-      getControlLayout?: () => { attackX: number; attackY: number; btnAttackR: number; modeX: number; modeY: number; btnSmallR: number; statusX: number; statusY: number } | null;
+      getControlLayout?: () => { attackX: number; attackY: number; attackR: number; modeX: number; modeY: number; smallR: number; statusX: number; statusY: number } | null;
     }).getControlLayout?.();
     if (!layout) {
       this.hudRing.setVisible(false);
@@ -293,15 +355,15 @@ export class TutorialController {
     let y = 0;
     let r = 60;
     if (step.highlight === 'attack') {
-      x = layout.attackX; y = layout.attackY; r = layout.btnAttackR + 10;
+      x = layout.attackX; y = layout.attackY; r = layout.attackR + 10;
     } else if (step.highlight === 'mode') {
-      x = layout.modeX; y = layout.modeY; r = layout.btnSmallR + 10;
+      x = layout.modeX; y = layout.modeY; r = layout.smallR + 10;
     } else if (step.highlight === 'status') {
-      x = layout.statusX; y = layout.statusY; r = layout.btnSmallR + 10;
+      x = layout.statusX; y = layout.statusY; r = layout.smallR + 10;
     } else if (step.highlight === 'core') {
-      // 自由电子已迁移为 DOM 读数，不再按旧左下坐标画错误指示环。
-      this.hudRing.setVisible(false);
-      return;
+      x = 120 * this.scale_width() / 1920;
+      y = this.scale_height() - 150 * this.scale_width() / 1920;
+      r = 64;
     }
     this.hudRing.setVisible(true).setPosition(x, y).setRadius(r);
     this.hudRing.setStrokeStyle(3, 0x67e8f9, pulse);
@@ -310,9 +372,15 @@ export class TutorialController {
   public destroy(): void {
     this.unlisten.forEach((off) => off());
     this.unlisten = [];
-    this.view?.destroy();
-    this.view = null;
+    this.container?.destroy(true);
+    this.container = null;
+    this.skipBtn?.destroy();
     this.hudRing?.destroy();
     this.worldRing?.destroy();
   }
+}
+
+/** container 兜底添加（container 在 buildUi 中已保证非空）。 */
+function container_add(container: Phaser.GameObjects.Container | null, obj: Phaser.GameObjects.GameObject): void {
+  container?.add(obj);
 }

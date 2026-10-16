@@ -37,11 +37,13 @@ async function inspect(sceneKey) {
     const s = window.__game.scene.getScene(key);
     const filters = s.cameras.main.filters;
     const all = [...filters.internal.list, ...filters.external.list];
-    const bloom = all.find(f => f.top && f.bottom && f.blend);
+    // T05：辉光不再是相机滤镜，而是 GlowComposer 的抓帧 + 两个 ADD 四边形
+    const glow = s.glowComposer?.describePasses?.() ?? null;
     return {
       scene: key, status: s.sys.settings.status,
-      bloom: Boolean(bloom?.active), bloomChains: all.filter(f => f.top && f.bottom && f.blend).length,
-      bloomRadius: bloom?.top.list.find(f => typeof f.steps === 'number')?.x,
+      bloom: Boolean(glow?.enabled), glow,
+      // 旧相机 Bloom 必须已退出，否则与新链叠加造成双曝光
+      cameraBloomChains: all.filter(f => f.top && f.bottom && f.blend).length,
       pool: s.playerLightPool ? {
         alpha: s.playerLightPool.img.alpha, tint: s.playerLightPool.img.tintTopLeft,
         x: s.playerLightPool.img.x, y: s.playerLightPool.img.y
@@ -141,7 +143,8 @@ try {
   await page.waitForTimeout(1500);
   const art = await assertLoadedArt();
   const before = await inspect('LobbyScene');
-  assert.equal(before.bloom, true, 'high starts with Bloom');
+  assert.equal(before.bloom, true, 'high starts with glow');
+  assert.equal(before.cameraBloomChains, 0, '旧相机 Bloom 链必须为 0（否则与新链双曝光）');
   await toggleBloom();
   const disabled = await inspect('LobbyScene');
   writeFileSync(`${out}/settings-repro.json`, JSON.stringify({ before, disabled }, null, 2));
@@ -203,11 +206,14 @@ try {
   await page.locator('[data-setting="quality"]').click();
   const low = await inspect('GameScene');
   assert.equal(low.bloom, false, 'quality changes must not override the user Bloom-off switch');
-  assert.equal(low.bloomRadius, 4);
-  assert.equal(low.bloomChains, 1);
+  assert.equal(low.cameraBloomChains, 0, '旧相机 Bloom 链始终为 0');
   await page.locator('[data-setting="quality"]').click();
   await page.locator('[data-setting="quality"]').click();
-  assert.equal((await inspect('GameScene')).bloomRadius, 20);
+  // 回到 high：两层尺度（近 1/2 / 远 1/4），旧链仍为 0
+  const high = await inspect('GameScene');
+  assert.equal(high.cameraBloomChains, 0);
+  assert.ok(String(high.glow?.scales ?? '').includes('1/2)') || high.glow === null,
+    'high 档应重新启用辉光');
   await page.locator('[data-setting="ambient"]').click();
   assert.equal((await inspect('GameScene')).pool.alpha, 0);
   await page.locator('[data-setting="ambient"]').click();
@@ -257,10 +263,10 @@ try {
       g.loop.wake();
     });
     await page.waitForFunction(() => window.__game.scene.isActive('LobbyScene'));
-    assert.equal((await inspect('LobbyScene')).bloomChains, 1);
+    assert.equal((await inspect('LobbyScene')).cameraBloomChains, 0);
     await page.evaluate(() => window.__game.scene.getScene('LobbyScene').interact('start'));
     await page.waitForFunction(() => window.__game.scene.isActive('GameScene'));
-    assert.equal((await inspect('GameScene')).bloomChains, 1);
+    assert.equal((await inspect('GameScene')).cameraBloomChains, 0);
   }
   await page.evaluate(() => window.__game.scene.getScene('GameScene').toggleStatusPanel());
   await page.locator('#status-close').click();

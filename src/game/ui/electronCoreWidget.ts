@@ -18,9 +18,7 @@ import {
   valenceElectronPositions,
   freeElectronPositions
 } from './electronCoreGeometry';
-import { displayCssPerUnit } from './uiScale';
 import type { ElectronDot } from './electronCoreGeometry';
-import { FONT_STACK } from '../visual/fontStack';
 
 export type { ElectronDot };
 export {
@@ -32,13 +30,6 @@ export {
   freeElectronPositions,
   shieldArcRatio
 } from './electronCoreGeometry';
-
-/** 核内文字占核心半径的比例（对照 git 4271574^ 的 0.62 / 0.30、0.26）。 */
-const CORE_TEXT_RATIO = { count: 0.62, label: 0.3 } as const;
-/** 核内数字的 CSS 像素下限：比例值在窄屏上会被 FIT 缩放吃掉（320×568 只有 4.6）。 */
-const MIN_CORE_COUNT_CSS = 12;
-/** 次级标签（/最大价、自由电子）的 CSS 像素下限。 */
-const MIN_CORE_LABEL_CSS = 11;
 
 export interface ElectronCoreState {
   valence: number;
@@ -78,11 +69,8 @@ export class ElectronCoreWidget {
   private readonly freeLabel: Phaser.GameObjects.Text;
   private phase = 0;
   private freePhase = 0;
-  /** 构造时注入的字号换算函数（refresh 里按当前 per 重算用）。 */
-  private readonly fontScale: (cssPx: number) => number;
 
-  public constructor(scene: Phaser.Scene, cx: number, cy: number, radius: number, fontScale: (cssPx: number) => number = (v) => v) {
-    this.fontScale = fontScale;
+  public constructor(scene: Phaser.Scene, cx: number, cy: number, radius: number) {
     this.scene = scene;
     this.cx = cx;
     this.cy = cy;
@@ -115,43 +103,15 @@ export class ElectronCoreWidget {
     this.nucleusHi = scene.add.circle(cx - radius * 0.12, cy - radius * 0.14, radius * 0.17, 0xffffff, 0.5)
       .setBlendMode(Phaser.BlendModes.ADD).setDepth(depth + 3);
 
-    // 核内文字字号回到原设计：按**半径比例**（对照 git 4271574^ 的 0.62/0.30/0.26），
-    // 同时给一个 CSS 像素下限——比例式字号在窄屏上会被 FIT 缩放吃掉
-    // （320×568 实测 4.6 CSS px，数字直接看不见）。桌面 per=1 时取比例值，与原实现一致。
-    // 三段文字共用 fontSizes()：视口变化导致 per 变化时，refresh() 会按同一条规则重取。
     this.countText = scene.add.text(cx, cy, '', {
-      color: '#FFFFFF', fontFamily: FONT_STACK,
-      fontSize: `${this.fontSizes().count}px`, fontStyle: 'bold'
+      color: '#FFFFFF', fontFamily: 'monospace', fontSize: `${Math.round(radius * 0.62)}px`, fontStyle: 'bold'
     }).setOrigin(0.5).setDepth(depth + 4);
     this.maxText = scene.add.text(cx + radius * 0.52, cy + radius * 0.42, '', {
-      color: '#9FD8E8', fontFamily: FONT_STACK,
-      fontSize: `${this.fontSizes().label}px`
+      color: '#9FD8E8', fontFamily: 'monospace', fontSize: `${Math.round(radius * 0.3)}px`
     }).setOrigin(0.5).setDepth(depth + 4);
     this.freeLabel = scene.add.text(cx, cy + radius * ORBIT_TILT + radius * 0.55, '自由电子', {
-      color: '#67E8F9', fontFamily: FONT_STACK,
-      fontSize: `${this.fontSizes().label}px`
+      color: '#67E8F9', fontFamily: 'monospace', fontSize: `${Math.round(radius * 0.26)}px`
     }).setOrigin(0.5, 0).setDepth(depth + 4).setAlpha(0.75);
-  }
-
-  /**
-   * 核内三段文字的设计字号（设计单位）。
-   * `max(半径比例, CSS 下限)`：桌面 per=1 时比例值胜出（与原实现一致），
-   * 窄屏时 CSS 下限胜出，避免数字被 FIT 缩放吃掉。
-   */
-  private fontSizes(): { count: number; label: number } {
-    const floor = (cssPx: number): number => Math.ceil(cssPx / Math.max(displayCssPerUnit(this.scene.scale), 0.001));
-    return {
-      count: Math.max(Math.round(this.r * CORE_TEXT_RATIO.count), floor(MIN_CORE_COUNT_CSS)),
-      label: Math.max(Math.round(this.r * CORE_TEXT_RATIO.label), floor(MIN_CORE_LABEL_CSS))
-    };
-  }
-
-  /** per 变化时（FIT 内部分辨率不变、CSS 视口变了）按同一条规则重设三段字号。 */
-  private syncFontSizes(): void {
-    const { count, label } = this.fontSizes();
-    if (this.countText.style.fontSize !== `${count}px`) this.countText.setFontSize(count);
-    if (this.maxText.style.fontSize !== `${label}px`) this.maxText.setFontSize(label);
-    if (this.freeLabel.style.fontSize !== `${label}px`) this.freeLabel.setFontSize(label);
   }
 
   /** 每帧更新：orbit 缓慢自转（dt 秒），电子位置由纯函数推导。 */
@@ -217,9 +177,6 @@ export class ElectronCoreWidget {
     // 原子核与数字
     this.nucleus.setFillStyle(state.coreColor, 0.9);
     this.countText.setText(String(Math.max(0, Math.round(state.valence))));
-    // per 随 CSS 视口变化（FIT 内部分辨率可能不变），核内字号必须跟手：
-    // 构造时固化的设计字号在后来的视口里会缩水（实测 320x568 只剩 13.9 CSS px）。
-    this.syncFontSizes();
     const label = `${Math.max(0, Math.round(state.maxValence))}`;
     if (this.maxText.text !== `/${label}`) this.maxText.setText(`/${label}`);
     this.maxText.setColor(`#${state.ringColor.toString(16).padStart(6, '0')}`);

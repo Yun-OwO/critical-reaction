@@ -46,7 +46,15 @@ import {
 /** 抓帧深度：必须大于所有世界物件（含 9999 的横幅），小于两个辉光四边形。 */
 const CAPTURE_DEPTH = 99980;
 const GLOW_QUAD_DEPTH = 99990;
-const CAPTURE_KEY = 'glow-src';
+/**
+ * 抓帧纹理键的**前缀**。实际键带场景标识：
+ * CaptureFrame 用 `textures.addGLTexture(key, …)` 注册，而该方法在键已存在时
+ * 直接返回 **null**（只打一条 "Texture key already in use"）——
+ * 大厅→战斗切换时旧场景的条目仍在管理器里，于是战斗场景拿到 null 的
+ * captureTexture、辉光四边形却继续采样**大厅那一帧的僵死纹理**。
+ * 因此键必须每场景唯一，且销毁时必须从纹理管理器里摘掉。
+ */
+const CAPTURE_KEY_PREFIX = 'glow-src:';
 
 export type GlowScalePlan = BloomScalePlan;
 
@@ -58,10 +66,10 @@ class GlowQuad {
   private readonly divisor: 2 | 4;
   private readonly id: 'near' | 'far';
 
-  public constructor(scene: Phaser.Scene, plan: GlowScalePlan) {
+  public constructor(scene: Phaser.Scene, plan: GlowScalePlan, captureKey: string) {
     this.divisor = plan.divisor;
     this.id = plan.id;
-    this.image = scene.add.image(0, 0, CAPTURE_KEY)
+    this.image = scene.add.image(0, 0, captureKey)
       .setOrigin(0, 0)
       .setDepth(GLOW_QUAD_DEPTH + plan.divisor)
       .setBlendMode(Phaser.BlendModes.ADD)
@@ -115,6 +123,7 @@ class GlowQuad {
 
 export class GlowComposer {
   private capture: Phaser.GameObjects.CaptureFrame | null = null;
+  private captureKey = '';
   private readonly quads = new Map<'near' | 'far', GlowQuad>();
   private readonly unsubscribe: () => void;
   private destroyed = false;
@@ -131,7 +140,17 @@ export class GlowComposer {
     const camera = this.scene.cameras.main;
     // CaptureFrame 需要相机先渲染到 framebuffer 再合成
     camera.setForceComposite(true);
-    this.capture = this.scene.add.captureFrame(CAPTURE_KEY).setDepth(CAPTURE_DEPTH);
+    // 键必须每场景唯一（见 CAPTURE_KEY_PREFIX 注释）：复用同一个键会让
+    // addGLTexture 返回 null，四边形转而采样上一个场景遗留的僵死纹理。
+    this.captureKey = `${CAPTURE_KEY_PREFIX}${this.scene.scene.key}`;
+    this.capture = this.scene.add.captureFrame(this.captureKey).setDepth(CAPTURE_DEPTH);
+    if (!this.capture.captureTexture) {
+      // 注册失败就别留下半成品：没有有效纹理时辉光等于静默失效。
+      console.warn('[glow] CaptureFrame 纹理注册失败，共享辉光不可用：', this.captureKey);
+      this.capture.destroy();
+      this.capture = null;
+      return;
+    }
     this.sync();
   }
 
@@ -161,7 +180,7 @@ export class GlowComposer {
     if (wanted !== have || this.lastTier !== tier) {
       this.quads.forEach((q) => q.destroy());
       this.quads.clear();
-      for (const plan of plans) this.quads.set(plan.id, new GlowQuad(this.scene, plan));
+      for (const plan of plans) this.quads.set(plan.id, new GlowQuad(this.scene, plan, this.captureKey));
       this.lastTier = tier;
     } else {
       for (const plan of plans) this.quads.get(plan.id)!.apply(plan);
@@ -193,6 +212,12 @@ export class GlowComposer {
     if (this.capture) {
       this.capture.destroy();
       this.capture = null;
+      // CaptureFrame 自身不会把 GL 纹理从管理器里摘掉：
+      // 不清就会让下一个场景用同一个键注册失败（拿到 null 纹理）。
+      if (this.captureKey && this.scene.sys.textures.exists(this.captureKey)) {
+        this.scene.sys.textures.remove(this.captureKey);
+      }
+      this.captureKey = '';
     }
   }
 }

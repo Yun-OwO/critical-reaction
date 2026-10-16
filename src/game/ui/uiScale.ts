@@ -109,35 +109,6 @@ export function cssPerUnit(m: ViewportMetrics): number {
 }
 
 /**
- * Phaser ScaleManager 的最小结构（uiScale 不依赖 Phaser，便于单测）。
- * 对应 `game.scale`：`width/height` = gameSize（内部分辨率），
- * `displaySize` = ScaleManager 算出的 CSS 显示尺寸。
- */
-export interface ScaleDisplayLike {
-  width: number;
-  height: number;
-  displaySize: { width: number; height: number };
-}
-
-/**
- * FIT 缩放下 1 个设计单位对应的 CSS 像素数（**实时值**，Phaser 官方数据源）。
- *
- * 用 `scale.displaySize.width / scale.width`，不用 `canvas.getBoundingClientRect()`：
- * - ScaleManager 在每次 `refresh()` 里先 `updateBounds()` 再 emit RESIZE，
- *   所以 displaySize 始终等于 canvas 的 CSS 显示宽（实测两者完全相等），
- *   但它是缓存字段，在每帧调用的字号换算路径上不会强制同步布局。
- * - `getBoundingClientRect()` 在 create() 早期可能读到尚未落定的 0 宽，
- *   那时换算会退化成 1:1，字号凭空翻好几倍。
- * - RESIZE 回调的第三个参数就是 displaySize，可直接用于判断显示比例变化。
- */
-export function displayCssPerUnit(scale: ScaleDisplayLike | null | undefined): number {
-  const displayW = scale?.displaySize?.width ?? 0;
-  const gameW = scale?.width ?? 0;
-  if (!(displayW > 0) || !(gameW > 0)) return 1;
-  return displayW / gameW;
-}
-
-/**
  * 动作控件（摇杆/按钮）几何缩放因子。
  * 只按 1920 设计稿等比缩放，保持控件相对屏幕的比例恒定——这是控件原本的尺寸表现。
  * 移动端可读性补偿只应作用于文字/HUD，若一并作用于控件会把按钮顶到挤占战场。
@@ -229,37 +200,6 @@ export function minReadableCssPx(m: ViewportMetrics): number {
   // 返回的却必须是 CSS 像素，否则后续乘法则整体偏移。
   const physicalPx = (MIN_READABLE_MM / 25.4) * ppi;
   return Math.max(MIN_READABLE_CSS_FLOOR, physicalPx / dpr);
-}
-
-/**
- * 目标 CSS 字号 → Phaser 设计单位字号。
- *
- * ## 为什么需要这个函数（真实缺陷修复）
- *
- * 原实现用 `computeFontScale` 把「可读 CSS 像素」换算成一个**乘数**，
- * 再乘到设计稿字号上（`fontSize: 15 * fs`）。问题是设计稿字号只是中间量：
- * 最终落到屏幕上还要再乘一次 FIT 缩放 `per`（画布 CSS 宽 ÷ 画布设计宽）。
- *
- * 真机实测（1920×864 设计分辨率，SwiftShader + CSS 视口）：
- *   - 800×360 CSS 视口 → per = 0.417，`15px 设计稿 × 1.88 × 0.417` = **11.7 CSS px**
- *   - 960×432 CSS 视口 → per = 0.500，同样算式 = **14.0 CSS px**
- *   - 640×360 CSS 视口 → per = 0.333，同样算式 = **11.7 CSS px**
- * 也就是 `computeFontScale` 算出的 1.88 倍被 per 整个吃掉，
- * 表现为「改了三次字号、真机上还是那么小」。
- *
- * 这里改成**从目标 CSS 像素反推**：Phaser 的 fontSize 单位是设计单位，
- * 所以设计单位字号 = 目标 CSS 像素 ÷ per。这样不管 FIT 缩放是多少，
- * 落到屏幕上的尺寸都等于目标 CSS 像素值。
- *
- * 注意：这是**布局几何**，不追「物理毫米」——浏览器拿不到真实屏幕英寸，
- * 任何 mm 估算都是假设的。可读性用 CSS 像素这个玩家能实际感知的单位来对齐。
- */
-export function cssToDesignPx(cssPx: number, m: ViewportMetrics): number {
-  const per = cssPerUnit(m);
-  if (!(per > 0)) return cssPx;
-  // 向上取整：先取整再乘 FIT 缩放会落到目标之下（实测 14 目标只得到 13.9），
-  // 向上取整保证屏幕上的实际字号不小于请求的 CSS 像素值。
-  return Math.ceil(cssPx / per);
 }
 
 /** 无测量数据时的参考 PPI 与典型手机对角尺寸（英寸）。 */

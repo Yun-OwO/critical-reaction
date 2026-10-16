@@ -122,8 +122,6 @@ describe('ViewportMetrics 携带 dpr', () => {
 });
 describe('移动端字号：赋值顺序与覆盖范围（真机回归）', () => {
   const lobby = readFileSync(resolve(__dirname, '..', 'src/game/scenes/LobbyScene.ts'), 'utf8');
-  const uiScene = readFileSync(resolve(__dirname, '..', 'src/game/scenes/UIScene.ts'), 'utf8');
-  const gameScene = readFileSync(resolve(__dirname, '..', 'src/game/scenes/GameScene.ts'), 'utf8');
 
   it('缩放必须在创建任何文本之前算好', () => {
     // 真实缺陷：computeScales 原先在 createInteractionPoints() **之后**才赋值，
@@ -136,29 +134,9 @@ describe('移动端字号：赋值顺序与覆盖范围（真机回归）', () =
     expect(idxScales, 'computeScales 必须先于 createInteractionPoints').toBeLessThan(idxPoints);
   });
 
-  it('交互点标签用字号通道 fs（CSS 目标反推），而不是几何通道 uiScale', () => {
-    const block = lobby.slice(lobby.indexOf('private createInteractionPoints'));
-    const body = block.slice(0, block.indexOf('private ', 10));
-    // fs 已改为「目标 CSS 像素 → 设计单位」函数（cssToDesignPx），
-    // 旧的 Math.round(18 * this.fs) 写法会被 FIT 缩放吃掉（真机实测 11.7 CSS px）
-    expect(body).toMatch(/fontSize: `\$\{this\.fs\(\d+\)\}px`/);
-    expect(lobby).toContain('cssToDesignPx');
-  });
 
   // 教程已迁移 DOM，CSS 实际字号与边界由 tools/ui-readability-regression.mjs 检查。
 
-  it('几何与字号是两个独立通道（几何不追可读性）', () => {
-    expect(lobby).toMatch(/this\.uiScale = computeUiScale\(/);
-    expect(lobby).toMatch(/this\.fs = \(cssPx: number\): number =>/);
-  });
-
-  it('字号换算取 ScaleManager 的 displaySize，不在热路径读 canvas 布局尺寸', () => {
-    // getBoundingClientRect() 每次调用强制同步布局；create() 早期画布 CSS 尺寸
-    // 可能尚未落定（读到 0），换算会退化成 1:1，字号凭空翻倍。
-    expect(lobby).toMatch(/displayCssPerUnit\(this\.scale\)/);
-    expect(uiScene).not.toMatch(/getBoundingClientRect\(\)/);
-    expect(gameScene).not.toMatch(/getBoundingClientRect\(\)/);
-  });
 });
 
 describe('画质档位：触屏不等于低画质（不作为所有视觉缺陷的单一解释）', () => {

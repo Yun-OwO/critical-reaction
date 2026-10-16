@@ -42,6 +42,7 @@ function makeScene(scaleW = 1920, scaleH = 900) {
   let forceComposite = false;
   const events = { once: vi.fn(), off: vi.fn() };
 
+  const liveKeys = new Set<string>();
   const makeImage = (key: string): FakeImage => {
     const thresholds: FakeFilterList['thresholds'] = [];
     const blurs: FakeFilterList['blurs'] = [];
@@ -76,8 +77,11 @@ function makeScene(scaleW = 1920, scaleH = 900) {
     return img;
   };
 
+  const removedKeys: string[] = [];
   const scene = {
+    scene: { key: 'GameScene' },
     game: { renderer: { type: Phaser.WEBGL } },
+    sys: { textures: { exists: (k: string) => liveKeys.has(k), remove: (k: string) => { liveKeys.delete(k); removedKeys.push(k); } } },
     scale: { width: scaleW, height: scaleH },
     cameras: { main: { setForceComposite(v: boolean) { forceComposite = v; } } },
     events,
@@ -85,18 +89,19 @@ function makeScene(scaleW = 1920, scaleH = 900) {
       image: (_x: number, _y: number, key: string) => makeImage(key),
       captureFrame: (key: string) => {
         const c = {
-          key, depth: 0, visible: true, destroyed: false,
+          key, depth: 0, visible: true, destroyed: false, captureTexture: { key },
           setDepth(d: number) { c.depth = d; return c; },
           setVisible(v: boolean) { c.visible = v; return c; },
           destroy() { c.destroyed = true; }
         };
+        liveKeys.add(key);
         captures.push(c);
         return c;
       }
     }
   } as unknown as Phaser.Scene;
 
-  return { scene, created, captures, isComposite: () => forceComposite, events };
+  return { scene, created, captures, isComposite: () => forceComposite, events, liveKeys, removedKeys };
 }
 
 beforeEach(() => {
@@ -142,7 +147,7 @@ describe('T05 GlowComposer：共享源 + 生命周期', () => {
     glow.attach();
     expect(isComposite()).toBe(true);
     expect(captures).toHaveLength(1);
-    const quads = created.filter((c) => c.textureKey === 'glow-src');
+    const quads = created.filter((c) => c.textureKey === captures[0].key);
     expect(quads).toHaveLength(2);
     expect(new Set(quads.map((q) => q.textureKey)).size).toBe(1);
     // 两个尺度都是 ADD 合成，且各自只读同一张抓帧纹理
@@ -221,6 +226,21 @@ describe('T05 GlowComposer：共享源 + 生命周期', () => {
     glow.destroy();
     expect(created.every((c) => c.destroyed)).toBe(true);
     expect(captures[0].destroyed).toBe(true);
+  });
+
+  it('抓帧纹理键每场景唯一，销毁时从纹理管理器摘掉（否则下一场景拿到 null 纹理）', () => {
+    setVisualQuality('high');
+    const f = makeScene();
+    const glow = new GlowComposer(f.scene);
+    glow.attach();
+    const key = f.captures[0].key;
+    expect(key).toContain('GameScene');
+    expect(f.liveKeys.has(key)).toBe(true);
+    glow.destroy();
+    // CaptureFrame 自身不会摘 GL 纹理；不手动 remove 的话
+    // 大厅→战斗切换时 addGLTexture 会返回 null，四边形改为采样上一场景的僵死纹理
+    expect(f.removedKeys).toContain(key);
+    expect(f.liveKeys.has(key)).toBe(false);
   });
 
   it('未 attach 前不创建任何物件（场景还没建好时不能提前抓帧）', () => {
