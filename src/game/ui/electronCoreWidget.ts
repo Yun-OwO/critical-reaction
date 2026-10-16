@@ -70,8 +70,13 @@ export class ElectronCoreWidget {
   private readonly freeLabel: Phaser.GameObjects.Text;
   private phase = 0;
   private freePhase = 0;
+  /** 核内数字的目标 CSS 字号（构造时记录，refresh 时按当前 per 重算设计字号）。 */
+  private readonly targetCountCss: number;
+  /** 构造时注入的字号换算函数（refresh 里按当前 per 重算用）。 */
+  private readonly fontScale: (cssPx: number) => number;
 
-  public constructor(scene: Phaser.Scene, cx: number, cy: number, radius: number) {
+  public constructor(scene: Phaser.Scene, cx: number, cy: number, radius: number, fontScale: (cssPx: number) => number = (v) => v) {
+    this.fontScale = fontScale;
     this.scene = scene;
     this.cx = cx;
     this.cy = cy;
@@ -105,13 +110,14 @@ export class ElectronCoreWidget {
       .setBlendMode(Phaser.BlendModes.ADD).setDepth(depth + 3);
 
     this.countText = scene.add.text(cx, cy, '', {
-      color: '#FFFFFF', fontFamily: FONT_STACK, fontSize: `${Math.round(radius * 0.62)}px`, fontStyle: 'bold'
+      color: '#FFFFFF', fontFamily: FONT_STACK, fontSize: `${Math.round(fontScale(14))}px`, fontStyle: 'bold'
     }).setOrigin(0.5).setDepth(depth + 4);
+    this.targetCountCss = 14;
     this.maxText = scene.add.text(cx + radius * 0.52, cy + radius * 0.42, '', {
-      color: '#9FD8E8', fontFamily: FONT_STACK, fontSize: `${Math.round(radius * 0.3)}px`
+      color: '#9FD8E8', fontFamily: FONT_STACK, fontSize: `${Math.round(fontScale(12))}px`
     }).setOrigin(0.5).setDepth(depth + 4);
     this.freeLabel = scene.add.text(cx, cy + radius * ORBIT_TILT + radius * 0.55, '自由电子', {
-      color: '#67E8F9', fontFamily: FONT_STACK, fontSize: `${Math.round(radius * 0.26)}px`
+      color: '#67E8F9', fontFamily: FONT_STACK, fontSize: `${Math.round(fontScale(12))}px`
     }).setOrigin(0.5, 0).setDepth(depth + 4).setAlpha(0.75);
   }
 
@@ -178,6 +184,14 @@ export class ElectronCoreWidget {
     // 原子核与数字
     this.nucleus.setFillStyle(state.coreColor, 0.9);
     this.countText.setText(String(Math.max(0, Math.round(state.valence))));
+    // per 随 CSS 视口变化（FIT 内部分辨率可能不变），核内数字字号必须跟手：
+    // 构造时固化的设计字号在后来的视口里会缩水（实测 320x568 只剩 13.9 CSS px）。
+    // 用当前 canvas 实际比例重设，保证落在屏幕上的尺寸恒为目标 CSS 像素。
+    {
+      const per = this.scene.game.canvas.getBoundingClientRect().width / Math.max(1, this.scene.scale.width);
+      const want = Math.max(1, Math.ceil(this.targetCountCss / Math.max(per, 0.001)));
+      if (this.countText.style.fontSize !== `${want}px`) this.countText.setFontSize(want);
+    }
     const label = `${Math.max(0, Math.round(state.maxValence))}`;
     if (this.maxText.text !== `/${label}`) this.maxText.setText(`/${label}`);
     this.maxText.setColor(`#${state.ringColor.toString(16).padStart(6, '0')}`);

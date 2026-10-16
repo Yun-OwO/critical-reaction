@@ -1,24 +1,29 @@
 import Phaser from 'phaser';
 import { on } from '../events/EventBus';
 import { gameState } from '../state/GameState';
-import { mobileInput, resetQueuedActions } from '../input/mobileInput';
+import { mobileInput } from '../input/mobileInput';
 import { haptic } from '../utils/haptic';
 import { getWeapon } from '../data/weapons';
-import { ROOM_THEMES } from '../data/rooms';
+import { ROOM_THEMES, getLayerName } from '../data/rooms';
 import type { RoomDef } from '../data/rooms';
+import { getDye } from '../data/dyes';
+import { ElectronCoreWidget } from '../ui/electronCoreWidget';
+import { BASE_COLORS, STATE_COLORS, hexString } from '../visual/palette';
+import { describeElectronState } from '../combat/electronState';
 import { SCHOOL_COLORS, getBoonDef } from '../data/upgrades';
+import { BALANCE } from '../data/balance';
 import { getSettings } from '../state/SettingsState';
-import { HudView } from '../../ui/HudView';
-import { hudSnapshot } from '../../ui/hudSnapshot';
+import { describeLoad } from '../combat/load';
 import { FONT_STACK } from '../visual/FontLoader';
-import { resolveIconName } from '../visual/iconPaths';
 import { iconTextureKey } from '../visual/IconBaker';
 import {
   computeGeometryScale,
   computeTouchControlLayout,
-  computeFontScale,
+  cssToDesignPx,
   computeUiScale,
   currentViewportMetrics,
+  hudMaxWidth,
+  hudRightEdge,
   isTouchDevice,
   readSafeAreaInsets,
   type TouchControlLayout
@@ -31,6 +36,9 @@ function setTextSafe(text: Phaser.GameObjects.Text, value: string): void {
   if (text.text !== value) text.setText(value);
 }
 
+function setColorSafe(text: Phaser.GameObjects.Text, value: string): void {
+  if (text.style.color !== value) text.setColor(value);
+}
 
 /** UIScene 访问 GameScene 运行时数据的最小接口（避免循环依赖）。 */
 interface GameSceneRef {
@@ -44,19 +52,55 @@ interface GameSceneRef {
   vaporParticleCount?: () => number;
 }
 
+/** 温度状态分段（设计文档 §6.1 温度标度，色值取自 STATE_COLORS）。 */
+const TEMP_STATES = [
+  { max: 20, label: '低温', color: hexString(STATE_COLORS.tempCold) },
+  { max: 60, label: '稳定', color: hexString(STATE_COLORS.tempStable) },
+  { max: 80, label: '过热', color: hexString(STATE_COLORS.tempOverheat) },
+  { max: 95, label: '临界', color: hexString(STATE_COLORS.tempCritical) },
+  { max: 101, label: '熔毁', color: hexString(STATE_COLORS.tempMeltdown) }
+];
 
 export class UIScene extends Phaser.Scene {
-  private hud!: HudView;
-  private hudResizeObserver: ResizeObserver | null = null;
+  private freeElectronText!: Phaser.GameObjects.Text;
   private eventText!: Phaser.GameObjects.Text;
   private electronDeltaText!: Phaser.GameObjects.Text;
   private bossNameText!: Phaser.GameObjects.Text;
   private weaponText!: Phaser.GameObjects.Text;
+  /** 哈迪斯式紧凑数值：条右血量 / 电子数 / 模式芯片 / 右下样本负载催化 */
+  private hpValText!: Phaser.GameObjects.Text;
+  private electronValText!: Phaser.GameObjects.Text;
+  private modeChipText!: Phaser.GameObjects.Text;
+  /** 局内货币「催化券」读数（常驻）。 */
+  private couponText!: Phaser.GameObjects.Text;
+  private sampleValText!: Phaser.GameObjects.Text;
+  private loadValText!: Phaser.GameObjects.Text;
+  private catalValText!: Phaser.GameObjects.Text;
+  /** 右下数值行的本地几何图标（替代符号区字符，见下方注释） */
+  private sampleIcon!: Phaser.GameObjects.Image;
+  private loadIcon!: Phaser.GameObjects.Image;
+  private catalIcon!: Phaser.GameObjects.Image;
+  /** 血量文本的最小锚点（设计单位）：窄竖屏下文本可能比血条宽，见 create() 注释。 */
+  private hpMinAnchor = 0;
   /** 祝福图标芯片列（左缘）：菱形底 + 图标 + 等级徽标 */
   private boonChipLayer!: Phaser.GameObjects.Container;
   private boonChipKey = '';
+  private hudRightVal = 0;
   /** 开发者调试叠层：右上角 FPS / 敌人数 / 碰撞箱状态（设置面板「开发者」页开关） */
   private devOverlayText!: Phaser.GameObjects.Text;
+  private tempLabel!: Phaser.GameObjects.Text;
+  private tempStateLabel!: Phaser.GameObjects.Text;
+  // ---- EHP 血条 ----
+  private ehpBarFill!: Phaser.GameObjects.Rectangle;
+  private shieldBarFill!: Phaser.GameObjects.Rectangle;
+  /** 电子轨道生命核心（§14.3）：价电子轨道 + 原子核 + 护盾弧 + 自由电子卫星。 */
+  private electronCore!: ElectronCoreWidget;
+
+  /** 电子态（§2.1）：与攻击模式无关，由价电子亏损/自由电子持有量推导。 */
+  /** 染料槽图形化（§14.5）：主/副/底 三个色块 + 纯度。 */
+  // ---- 温度计 ----
+  private tempFill!: Phaser.GameObjects.Rectangle;
+  private tempTicks!: Phaser.GameObjects.Graphics;
   // ---- Boss 血条 ----
   private bossBarBg!: Phaser.GameObjects.Rectangle;
   private bossBarFill!: Phaser.GameObjects.Rectangle;
@@ -80,15 +124,23 @@ export class UIScene extends Phaser.Scene {
   /** 攻击按钮（特殊攻击蓄力/触发反馈用）。 */
   private attackBtnCircle!: Phaser.GameObjects.Arc;
   private attackBtnText!: Phaser.GameObjects.Text;
+  /** HUD 布局缓存。 */
+  private ehpBarW = 340;
   /** UI 几何缩放因子：1920 宽设计稿基准。内部分辨率随设备缩小时等比缩放，
    *  保证控件在屏幕上的实际大小与贴边位置恒定（移动端画布更小，不缩放会显示过大且错位）。 */
   private s = 1;
   /** 字号缩放因子（只作用于文字，与几何分离；见 uiScale.computeFontScale）。 */
-  private fs = 1;
+  /**
+   * 目标 CSS 像素 → 设计单位字号（见 create() 里的 fs 定义）。
+   * 这样 HUD 文字在屏幕上的实际大小与 FIT 缩放无关。
+   */
+  private fs: (cssPx: number) => number = (cssPx) => cssPx;
   /** 动作控件专用缩放：只按设计稿等比，不含移动端可读性补偿，保持控件原有尺寸手感。 */
   private touchScale = 1;
   /** create 时的内部分辨率：resize 事件用它判断比例是否真的变了（FIT 窗口缩放不改变内部分辨率） */
   private createdW = 0;
+  /** create 时的 canvas 显示比例（CSS 宽 / 内部宽）：update 里检测其变化并重建场景。 */
+  private createdPer = 0;
   private createdH = 0;
   /** 防止 resize 风暴中重复排队重启 */
   private relayoutQueued = false;
@@ -108,20 +160,37 @@ export class UIScene extends Phaser.Scene {
     this.unlisten = [];
     this.joystickPointerId = -1;
     this.attackPointerId = -1;
-    mobileInput.moveX = 0; mobileInput.moveY = 0; mobileInput.attackHeld = false;
-    mobileInput.active = false; resetQueuedActions();
     this.isMobile = isTouchDevice();
     const W = this.scale.width;
     const H = this.scale.height;
     // 移动端屏幕小、PPI 高：等比缩放后文字会小到不可读，需按实际 CSS 像素密度补偿放大
     const metrics = currentViewportMetrics(W, H, this.isMobile);
     const s = this.s = computeUiScale(metrics);
-    const fs = this.fs = computeFontScale(metrics);
+    /**
+     * 字号不再用「设计稿字号 × 补偿乘数」。
+     *
+     * 真实缺陷：那种算法得到的是**设计单位**字号，而设计单位到屏幕还要乘
+     * FIT 缩放 `per`，补偿乘数被整个吃掉（真机实测血量只有 11.7 CSS px）。
+     * 改为直接指定目标 CSS 像素，再反推成 Phaser 的设计单位字号。
+     */
+    // 字号换算**不固化 per**：FIT 下内部分辨率不变但 CSS 视口变化时（如
+    // 1366×768 与 1024×768 都得到 1920×900），per 仍会变（0.711→0.533）。
+    // 固化 create 时的 per 会让字号在后来的视口里缩水（实测 12.3 CSS px）。
+    // 因此每次取值都用当前 canvas 的真实比例换算。
+    const fs = this.fs = (cssPx: number): number => {
+      const c = this.game.canvas.getBoundingClientRect();
+      const per = c.width > 0 && this.scale.width > 0 ? c.width / this.scale.width : 1;
+      return cssPx / Math.max(per, 0.001);
+    };
     // 动作控件不参与可读性补偿：放大后会挤占战场并破坏原有操作手感
     this.touchScale = computeGeometryScale(metrics);
     // 控件布局先于 HUD 计算：HUD 的右下元素需要知道按钮组占据到哪里才能避让
     this.controlLayout = computeTouchControlLayout(metrics, this.touchScale, readSafeAreaInsets());
     this.createdW = this.scale.width;
+    {
+      const r = this.game.canvas.getBoundingClientRect();
+      this.createdPer = r.width > 0 && this.scale.width > 0 ? r.width / this.scale.width : 0;
+    }
     this.createdH = this.scale.height;
     this.relayoutQueued = false;
     // 内部分辨率变化（全屏切换重算比例）时重建全部 HUD/控件，让布局按新比例生效
@@ -134,34 +203,160 @@ export class UIScene extends Phaser.Scene {
     // ---- 屏幕外单位指示器 ----
     this.indicatorGfx = this.add.graphics().setDepth(3);
 
-    // 这六组信息由 DOM 单独拥有，不保留旧 Canvas 显示宿主。
-    this.hud = new HudView();
-    const layoutHud = (): void => {
-      const rect = this.game.canvas.getBoundingClientRect();
-      const per = rect.width / this.scale.width;
-      const controls = this.isMobile && this.controlLayout ? {
-        left: (this.controlLayout.joyX + this.controlLayout.baseR) * per + 8,
-        right: this.controlLayout.clusterLeft * per - 8
-      } : undefined;
-      this.hud.layout(rect, controls);
-    };
-    layoutHud();
-    this.hudResizeObserver = new ResizeObserver(layoutHud);
-    this.hudResizeObserver.observe(this.game.canvas);
-    window.addEventListener('resize', layoutHud);
-    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
-      this.hudResizeObserver?.disconnect();
-      this.hudResizeObserver = null;
-      window.removeEventListener('resize', layoutHud);
-      this.hud.destroy();
-    });
+    // ---- 左下：EHP 血条 + 价电子 + 自由电子 ----
+    // 宽度按屏宽封顶：移动端 s 最高 1.6 倍，若把 260 直接乘上去，
+    // 窄屏上血条会连同右侧的数值一起顶出屏幕。字变大是为可读性，
+    // 但元素占位必须按屏宽封顶（见 hudMaxWidth 注释）。
+    this.ehpBarW = hudMaxWidth((this.isMobile ? 260 : 340) * s, W, this.isMobile ? 0.36 : 0.26);
+    const barX = 40 * s;
+    // 电子核半径按**目标 CSS 尺寸**反推设计单位，不再用几何缩放 s。
+    // 原实现 `26*s` 设计单位在 per=0.417 时只有 10.8 CSS px，而核内数字字号
+    // 已按 16 CSS px 反推，数字会溢出小核（真机截图里数字直接看不见）。
+    // 目标直径 46 CSS px，容纳 16 CSS px 数字；同时按屏宽封顶避免挤出战场。
+    const coreR = Math.min(fs(21), W * 0.028);
+    // 触屏端摇杆占左下角：状态栏顶部（核心中心上方 48+22）须落在摇杆底沿下方 8px。
+    // 上限钳制保证血条底缘不出屏——极端矮屏宁可贴近摇杆也不能被裁剪。
+    const barY = this.isMobile && this.controlLayout
+      ? Math.min(
+          H - 23 * s,
+          Math.max(H - 66 * s, this.controlLayout.joyY + this.controlLayout.baseR + coreR + 78 * s)
+        )
+      : H - 66 * s;
+    // 血条 / 数值的底缘钳制：数值文字（15 CSS px，origin 0.5）半高随字号变化，
+    // 不能再用固定设计单位；以文字半高 + 屏幕安全边距反推设计单位上限。
+    const hpCssPx = 15;
+    const hpHalfDesign = fs(hpCssPx) * 0.75;
+    const barBottomLimit = H - Math.max(8 * s, hpHalfDesign + 4 * s);
+    const barTopLimit = Math.min(barY, barBottomLimit);
+    this.add.rectangle(barX - 3 * s, barY - 3 * s, this.ehpBarW + 6 * s, 26 * s, BASE_COLORS.panel, 0.72)
+      .setStrokeStyle(1.5, BASE_COLORS.panelEdge, 0.9).setDepth(9).setOrigin(0, 0);
+    this.add.rectangle(barX, barY, this.ehpBarW, 20 * s, 0x0b1e2d, 0.9)
+      .setOrigin(0, 0).setDepth(10);
+    this.ehpBarFill = this.add.rectangle(barX + 1, barY + 1, this.ehpBarW - 2, 18 * s, STATE_COLORS.tempCold, 1)
+      .setOrigin(0, 0).setDepth(11);
+    this.shieldBarFill = this.add.rectangle(barX + 1, barY - 6 * s, this.ehpBarW - 2, 5 * s, STATE_COLORS.shield, 0.95)
+      .setOrigin(0, 0).setDepth(11);
+    // 哈迪斯式血量：纯数值（护盾以 +N 追加）。
+    // 位置：血条**上方右对齐**。原来放条右侧（origin 0,0.5），极窄竖屏下满值
+    // 长文本会横向伸进摇杆热区；改为贴条上沿、宽度增长只向左发展。
+    // 锚点取「血条右缘」与「屏幕安全右界」较小者：极窄横屏（640×360）下
+    // 长文本比血条还宽，仅按血条右缘对齐会从屏幕左侧出屏（实测 x=-9）。
+    // 血量数值垂直中心取「血条底缘 - 文字半高」，保证底缘不越过钳制线
+    const hpAnchorRight = Math.min(barX + this.ehpBarW, W - 8 * s);
+    // 极窄横屏（640×360）下满值长文本「9999/9999 +933」宽 328 设计单位，比血条
+    // （258）还宽，右对齐后必然向左越过屏幕（实测 x=-9.3）。右对齐在数学上
+    // 无法容纳比锚区宽的文本，因此给文本限宽为「锚点 − 屏幕安全左界」，
+    // 超宽时自动折行（护盾值换到第二行），而不是任其出屏。
+    const hpMaxWidth = hpAnchorRight - 8 * s;
+    // 竖屏窄屏（360×800 / 320×568）下血条被摇杆顶高、右缘很窄，15 CSS px 的
+    // 满值文本比血条宽——锚点动态抬到「安全左界 + 文本宽」仍会压进摇杆圆面
+    // （实测 320x568 重叠 310px²）。因此 y 也做双钳制：不低于屏幕顶部安全带，
+    // 不高于摇杆圆面上沿（joystickTop）——放不进条右侧就上浮到摇杆上方的空带。
+    const hpJoyTopLimit = this.isMobile && this.controlLayout
+      ? this.controlLayout.joystickTop - 4 * s
+      : barBottomLimit;
+    // origin 用 (1,1)：锚定文本**底缘**。折行后文本高度会变（护盾值换行），
+    // 以中心定位会压进摇杆（实测 320x568 两行文本底缘越过 joystickTop 80 设计单位）；
+    // 锚定底缘则无论几行，底缘恒在摇杆上方。
+    this.hpValText = this.add.text(hpAnchorRight,
+      Phaser.Math.Clamp(barY - 12 * s, 40 * s, Math.min(barBottomLimit, hpJoyTopLimit)),
+      '', {
+      color: '#FFFFFF', fontFamily: FONT_STACK, fontSize: `${fs(15)}px`,
+      wordWrap: { width: Math.max(hpMaxWidth, fs(15) * 6), useAdvancedWrap: true },
+      align: 'right'
+    }).setOrigin(1, 1).setDepth(12);
+    // 竖屏窄屏（360×800）下血条被摇杆顶高、右缘仅 150 设计单位，而 15 CSS px
+    // 字号的「9999/9999」至少 174 设计单位——锚点比最小文本还靠左，wrap 也救不了。
+    // 此时把锚点右移到「安全左界 + 实际文本宽」：数值完整性优先于贴齐血条，
+    // 文本伸到血条右侧的空白区（摇杆在该视口占据的是下方，不冲突）。
+    this.hpMinAnchor = 8 * s + fs(15) * 10;
+
+    // ---- 电子轨道生命核心（§14.3）：置于血条左上方，成为左下角的视觉锚点 ----
+    const coreX = barX + coreR + 4 * s;
+    const coreY = barY - coreR - 22 * s;
+    this.electronCore = new ElectronCoreWidget(this, coreX, coreY, coreR, fs);
+
+    // 哈迪斯式紧凑数值：图标+数值（细节全部收进状态面板 ☰）
+    this.electronValText = this.add.text(coreX + coreR + 12 * s, coreY, '', {
+      color: '#FFFFFF', fontFamily: FONT_STACK, fontSize: `${fs(16)}px`, fontStyle: 'bold'
+    }).setOrigin(0, 0.5).setDepth(12);
+    // 模式芯片与催化券不再用固定偏移 84*s：字号按 CSS 反推后电子数文本会变宽，
+    // 固定偏移会让两者重叠（真机截图「0/5◆氧化」挤在一起）。
+    // 改为每帧按电子数文本的实际右缘定位，见 refresh()。
+    this.modeChipText = this.add.text(0, coreY, '', {
+      color: '#FF8A4C', fontFamily: FONT_STACK, fontSize: `${fs(14)}px`, fontStyle: 'bold'
+    }).setOrigin(0, 0.5).setDepth(12);
+
+    // 催化券读数（局内货币）：必须常驻可见，否则整个投资闭环玩家算不清账。
+    // 放在模式芯片正下方，不挤占温度计那一列；X 同样每帧跟随。
+    this.couponText = this.add.text(0, coreY + 20 * s, '', {
+      color: '#67E8F9', fontFamily: FONT_STACK, fontSize: `${fs(14)}px`
+    }).setOrigin(0, 0.5).setDepth(12);
+
+    // dashText 已移除（用户反馈 2026-10-16）：冲刺冷却读数在底部常驻文字里
+    // 价值低，却占一行并在窄屏上被摇杆挤到出屏。冷却状态改由冲刺按钮自身的
+    // 反馈与状态面板表达，不再单设一行文字。
+
+    // 右下染料槽芯片已移除（v0.2.2：进化等级改由状态面板与主槽徽标呈现）
+
+    // ---- 右侧：温度计（设计文档 §14.4）----
+    // 温度读数与状态标签右对齐到安全边距，不再以温度计中心为锚。
+    // 原因：字号按目标 CSS 反推后，「熔毁 15.0s」这类文本的设计宽度远大于
+    // 温度计主体（22*s），以 thermoX+9*s 居中会整体越过屏幕右缘（真机实测出屏）。
+    const tempCssPx = 15;
+    const stateCssPx = 14;
+    // 温度计组（主体 + 上下标签）右对齐到触控按钮组的**上沿**，而不是屏幕右缘下探。
+    // 原因：字号按 CSS 反推后「熔毁 15.0s」的设计宽度大，若贴右缘且底部标签
+    // 随温度计伸到按钮区，会在窄屏（640×360）压到 E/☰ 触控热区（实测 58px² 重叠）。
+    // statusY - btnSmallR 是 ☰ 按钮的上沿，组必须整体停在这条线以上。
+    const layout = this.controlLayout;
+    const tempGroupHalf = Math.max(fs(stateCssPx) * 4, 22 * s);
+    const tempGroupRight = W - Math.max(8 * s, 12);
+    const tempAnchorX = tempGroupRight - tempGroupHalf;
+    // 温度计主体：与标签同组，位于标签左侧
+    const thermoX = tempAnchorX - tempGroupHalf;
+    // 组的竖直上限：☰ 按钮上沿再留一行状态文字 + 间距
+    const tempGroupBottomLimit = this.isMobile && layout
+      ? layout.statusY - layout.btnSmallR - fs(stateCssPx) * 2.2
+      : H - 60 * s;
+    const thermoTop = Math.max(64 * s, tempGroupBottomLimit - 200 * s);
+    // 触屏端温度计必须停在按钮组之上；极矮屏可缩到 64，优先保证不与按钮重叠
+    const thermoNatural = Math.min(320 * s, H * 0.42);
+    const thermoBottomLimit = Math.min(thermoTop + thermoNatural, tempGroupBottomLimit);
+    const thermoH = Phaser.Math.Clamp(thermoBottomLimit - thermoTop, 48 * s, thermoNatural);
+    const thermoBottom = thermoTop + thermoH;
+    this.add.rectangle(thermoX - 2 * s, thermoTop - 2 * s, 22 * s, thermoH + 4 * s, 0x06131e, 0.72)
+      .setStrokeStyle(1.5, 0x2a6080, 0.9).setDepth(9).setOrigin(0, 0);
+    this.add.rectangle(thermoX, thermoTop, 18 * s, thermoH, 0x0b1e2d, 0.9)
+      .setOrigin(0, 0).setDepth(10);
+    this.tempFill = this.add.rectangle(thermoX + 2 * s, thermoBottom - 2 * s, 14 * s, thermoH - 4 * s, 0x5CFFB1, 1)
+      .setOrigin(0, 1).setDepth(11);
+    this.tempTicks = this.add.graphics().setDepth(12);
+    for (const t of [40, 60, 80, 95]) {
+      const ty = thermoBottom - (thermoH - 4 * s) * (t / 100);
+      const major = t === 80 || t === 95;
+      this.tempTicks.lineStyle(major ? 2 : 1, major ? 0xff4d6d : 0x67e8f9, major ? 0.9 : 0.4);
+      this.tempTicks.beginPath();
+      this.tempTicks.moveTo(thermoX - (major ? 8 : 4) * s, ty);
+      this.tempTicks.lineTo(thermoX + 18 * s + (major ? 8 : 4) * s, ty);
+      this.tempTicks.strokePath();
+    }
+    // 温度读数放在温度计右侧、垂直居中（不再放顶部：组已上移，顶部可能出屏）；
+    // 状态标签仍在温度计下方。两者锚 X 相同，整组右对齐不越界。
+    const tempLabelX = tempAnchorX + tempGroupHalf * 0.5;
+    this.tempLabel = this.add.text(tempLabelX, thermoTop + thermoH * 0.4, '', {
+      color: '#67E8F9', fontFamily: FONT_STACK, fontSize: `${fs(tempCssPx)}px`
+    }).setOrigin(0.5).setDepth(12);
+    this.tempStateLabel = this.add.text(tempLabelX, thermoBottom + 8 * s, '', {
+      color: '#5CFFB1', fontFamily: FONT_STACK, fontSize: `${fs(stateCssPx)}px`
+    }).setOrigin(0.5).setDepth(12);
 
     // ---- 顶部：Boss 血条 ----
     // 两侧各留 160*s 的对称余量；窄屏上 W-320*s 会退化成负数或极小值，
     // 故再按屏宽比例封一个下限，保证血条在窄屏上仍然可读。
     const bossBarW = Math.max(Math.min(620 * s, W - 320 * s), W * 0.42);
     this.bossNameText = this.add.text(W / 2, 56 * s, '', {
-      color: '#E0AAFF', fontFamily: FONT_STACK, fontSize: `${Math.round(16 * fs)}px`, fontStyle: 'bold'
+      color: '#E0AAFF', fontFamily: FONT_STACK, fontSize: `${fs(16)}px`, fontStyle: 'bold'
     }).setOrigin(0.5).setDepth(12).setVisible(false);
     this.bossBarBg = this.add.rectangle(W / 2, 82 * s, bossBarW, 14 * s, 0x06131e, 0.8)
       .setStrokeStyle(1.5, 0x9d4edd, 0.95).setDepth(11).setOrigin(0.5, 0).setVisible(false);
@@ -174,20 +369,40 @@ export class UIScene extends Phaser.Scene {
     }
 
     this.eventText = this.add.text(W / 2, 140 * s, '', {
-      color: '#FDE047', fontFamily: FONT_STACK, fontSize: `${Math.round(22 * fs)}px`
+      color: '#FDE047', fontFamily: FONT_STACK, fontSize: `${fs(20)}px`
     }).setOrigin(0.5).setAlpha(0).setDepth(12);
-    this.electronDeltaText = this.add.text(40 * s, 230 * s, '', {
-      color: '#67E8F9', fontFamily: FONT_STACK, fontSize: `${Math.round(20 * fs)}px`, fontStyle: 'bold'
+    this.electronDeltaText = this.add.text(barX + this.ehpBarW + 14 * s, barY - 30 * s, '', {
+      color: '#67E8F9', fontFamily: FONT_STACK, fontSize: `${fs(18)}px`, fontStyle: 'bold'
     }).setOrigin(0, 0.5).setAlpha(0).setDepth(12);
     this.weaponText = this.add.text(W / 2, H - 34 * s, '', {
-      color: '#A0A0A0', fontFamily: FONT_STACK, fontSize: `${Math.round(14 * fs)}px`
+      color: '#A0A0A0', fontFamily: FONT_STACK, fontSize: `${fs(14)}px`
     }).setOrigin(0.5, 1).setAlpha(0).setDepth(12);
     // 哈迪斯式祝福列：左缘垂直图标芯片（菱形底 + 图标 + 等级徽标）
     this.boonChipLayer = this.add.container(0, 0).setDepth(12);
     this.boonChipKey = '';
+    // 哈迪斯式右下数值行：样本 / 负载 / 催化（右对齐链）。
+    // 不用 ◆▲✦ 等装饰符号：它们位于符号区，项目字体子集实测全部缺失，
+    // 会静默回退系统字体（违反 R21 跨设备一致）。改用本地几何图标纹理。
+    this.sampleIcon = this.add.image(this.hudRightVal, H - 22 * s, iconTextureKey('bag'))
+      .setDisplaySize(fs(13), fs(13)).setOrigin(1, 0.5).setDepth(12);
+    this.loadIcon = this.add.image(this.hudRightVal, H - 22 * s, iconTextureKey('invest'))
+      .setDisplaySize(fs(13), fs(13)).setOrigin(1, 0.5).setDepth(12);
+    this.catalIcon = this.add.image(this.hudRightVal, H - 22 * s, iconTextureKey('core'))
+      .setDisplaySize(fs(13), fs(13)).setOrigin(1, 0.5).setDepth(12);
+    this.sampleValText = this.add.text(this.hudRightVal, H - 22 * s, '', {
+      color: '#FDE047', fontFamily: FONT_STACK, fontSize: `${fs(14)}px`
+    }).setOrigin(1, 1).setDepth(12);
+    this.loadValText = this.add.text(this.hudRightVal, H - 22 * s, '', {
+      color: '#D4E8EE', fontFamily: FONT_STACK, fontSize: `${fs(14)}px`
+    }).setOrigin(1, 1).setDepth(12);
+    this.catalValText = this.add.text(this.hudRightVal, H - 22 * s, '', {
+      color: '#5CFFB1', fontFamily: FONT_STACK, fontSize: `${fs(14)}px`
+    }).setOrigin(1, 1).setDepth(12);
+    this.hudRightVal = this.hudRightEdge(W, s);
+    this.sampleValText.setPosition(this.hudRightVal, H - 22 * s);
     // 开发者调试叠层：右上角小字（FPS / 敌人数 / 碰撞箱），默认隐藏
     this.devOverlayText = this.add.text(W - 14 * s, 14 * s, '', {
-      color: '#5CFFB1', fontFamily: FONT_STACK, fontSize: `${Math.round(12 * fs)}px`,
+      color: '#5CFFB1', fontFamily: FONT_STACK, fontSize: `${fs(13)}px`,
       align: 'right', backgroundColor: '#00000099', padding: { x: 6 * s, y: 4 * s }
     }).setOrigin(1, 0).setScrollFactor(0).setDepth(9998).setVisible(false);
 
@@ -242,11 +457,10 @@ export class UIScene extends Phaser.Scene {
       this.unlisten.forEach((off) => off());
       this.unlisten = [];
       this.scale.off(Phaser.Scale.Events.RESIZE, this.onGameResize, this);
-      mobileInput.moveX = 0; mobileInput.moveY = 0; mobileInput.attackHeld = false;
-      mobileInput.active = false; resetQueuedActions();
     });
     this.buildTouchControls();
-    this.setTouchControlsVisible(persistentTouchEnabled || this.isMobile);
+    this.setTouchControlsVisible(persistentTouchEnabled);
+    this.refreshElectronCore(0);
     this.refresh();
   }
 
@@ -285,6 +499,20 @@ export class UIScene extends Phaser.Scene {
   }
 
   public update(_time: number, delta: number): void {
+    // FIT 下内部分辨率不变、CSS 视口变化（如 1366×768 → 1024×768 都映射到
+    // 1920×900）时，applyAdaptiveResolution 不会 resize，也就没有 restart——
+    // 但 per 已变，按旧 per 固化的文本字号落到屏幕上会缩水（实测 12.3 CSS px）。
+    // 这里检测 canvas 显示比例变化并重建场景，让文本按新 per 重新创建。
+    const rect = this.game.canvas.getBoundingClientRect();
+    const per = rect.width > 0 && this.scale.width > 0 ? rect.width / this.scale.width : 1;
+    if (this.createdPer > 0 && Math.abs(per - this.createdPer) / this.createdPer > 0.02 && !this.relayoutQueued) {
+      this.relayoutQueued = true;
+      this.createdPer = per;
+      this.time.delayedCall(0, () => this.scene.restart());
+      return;
+    }
+    // 轨道自转用真实时间推进（秒），与帧率解耦
+    this.refreshElectronCore(Math.min(delta, 50) / 1000);
     // 受伤红闪衰减：同样按帧上限 50ms 推进，切走再回来不会一次性闪完
     if (this.hurtFlashTimer > 0) this.hurtFlashTimer = Math.max(0, this.hurtFlashTimer - Math.min(delta, 50) / 1000);
     this.refresh();
@@ -294,9 +522,144 @@ export class UIScene extends Phaser.Scene {
     this.updateDevOverlay();
   }
 
+  /** 电子轨道生命核心：把「电子即生命」渲染成可一眼读出缺失的轨道图。 */
+  private refreshElectronCore(dt: number): void {
+    // 原子核与轨道使用当前主槽染料色 / 模式色，保证染色变化立刻可见
+    const mainDye = gameState.dyeSlots[0].dyeId ? getDye(gameState.dyeSlots[0].dyeId) : undefined;
+    const coreColor = mainDye ? parseInt(mainDye.color.replace('#', ''), 16) : gameState.mode === 'oxidized' ? 0xff8a4c : 0xfde047;
+    const ringColor = gameState.mode === 'oxidized' ? 0xff8a4c : 0xfde047;
+    this.electronCore.refresh({
+      valence: gameState.valence,
+      maxValence: gameState.maxValence,
+      shieldHp: gameState.shieldHp,
+      freeElectrons: gameState.freeElectrons,
+      coreColor,
+      ringColor,
+      // 过载判定（与 GameScene 一致）：温度超过第二阈值
+      overload: gameState.temperature >= BALANCE.overload.tempThreshold
+    }, dt);
+  }
+
   private refresh(): void {
-    const gs = this.scene.get('GameScene') as unknown as GameSceneRef | null;
-    this.hud.update(hudSnapshot(gameState, !!gs?.scene.isActive() || !!gs?.scene.isPaused(), gs?.meltdownSecondsLeft));
+    const ehpRatio = gameState.ehpMax > 0 ? Phaser.Math.Clamp(gameState.ehp / gameState.ehpMax, 0, 1) : 1;
+    // EHP 血条：颜色随比例 青→黄→红（仅在值变化时更新，避免每帧触发渲染状态变更）
+    const ehpColor = ehpRatio > 0.55 ? STATE_COLORS.tempCold : ehpRatio > 0.28 ? STATE_COLORS.tempOverheat : STATE_COLORS.tempMeltdown;
+    const ehpW = Math.max(0, (this.ehpBarW - 2) * ehpRatio);
+    if (this.ehpBarFill.width !== ehpW) this.ehpBarFill.width = ehpW;
+    if (this.ehpBarFill.fillColor !== ehpColor) this.ehpBarFill.fillColor = ehpColor;
+    this.shieldBarFill.visible = gameState.shieldHp > 0;
+    if (gameState.shieldHp > 0) {
+      const shieldW = Math.max(4, (this.ehpBarW - 2) * Math.min(1, gameState.shieldHp / 200));
+      if (this.shieldBarFill.width !== shieldW) this.shieldBarFill.width = shieldW;
+    }
+    // 哈迪斯式紧凑数值：条右数字 / 电子数 / 模式芯片
+    setTextSafe(this.hpValText, `${Math.max(0, Math.ceil(gameState.ehp))}/${gameState.ehpMax}${gameState.shieldHp > 0 ? ` +${Math.ceil(gameState.shieldHp)}` : ''}`);
+    setTextSafe(this.electronValText, `${gameState.freeElectrons}/${gameState.maxFreeElectrons}`);
+    // §2.1 电子态：把真实生效的修正直接写出来，避免玩家只能靠猜
+    const es = describeElectronState(
+      gameState.valence,
+      gameState.maxValence,
+      gameState.freeElectrons,
+      gameState.maxFreeElectrons,
+      gameState.temperature >= BALANCE.overload.tempThreshold
+    );
+    const parts: string[] = [];
+    if (es.damageMult > 1) parts.push(`伤害 ×${es.damageMult.toFixed(2)}`);
+    if (es.moveSpeedBonus > 0) parts.push(`移速 +${es.moveSpeedBonus}%`);
+    if (es.cdReduction > 0) parts.push(`冷却 -${es.cdReduction}%`);
+    if (es.shieldBonusPct > 0) parts.push(`护盾上限 +${es.shieldBonusPct}%`);
+    if (es.overloaded) parts.push(`过载 ${BALANCE.overload.selfDamagePerSec}/s（温度超限 · 还原态降温解除）`);
+    // 过载/濒死仅以颜色告警，细节在状态面板
+    setColorSafe(this.electronValText, es.overloaded ? '#FF5C7A' : es.overOxidized ? '#FF4D6D' : '#FFFFFF');
+    setTextSafe(this.modeChipText, gameState.mode === 'oxidized' ? '◆ 氧化' : '◆ 还原');
+    setColorSafe(this.modeChipText, gameState.mode === 'oxidized' ? '#FF8A4C' : '#FDE047');
+    // 催化券：局内唯一可消费的资源，常驻显示才谈得上「精打细算」。
+    // 只在有券时占位，0 券时留空，避免开局视野里多一块永远为 0 的噪声。
+    setTextSafe(this.couponText, gameState.coupons > 0 ? `◈ ${gameState.coupons} 券` : '');
+
+    // 温度计
+    const tempRatio = Phaser.Math.Clamp(gameState.temperature / 100, 0, 1);
+    const roundedRatio = Math.round(tempRatio * 200) / 200;
+    if (this.tempFill.scaleY !== roundedRatio) this.tempFill.scaleY = Math.max(0.001, roundedRatio);
+    const tempState = TEMP_STATES.find((s) => gameState.temperature < s.max) ?? TEMP_STATES[TEMP_STATES.length - 1];
+    const fillColor = gameState.temperature >= 95 ? STATE_COLORS.tempMeltdown : gameState.temperature >= 80 ? STATE_COLORS.tempCritical : gameState.temperature >= 60 ? STATE_COLORS.tempOverheat : gameState.temperature >= 20 ? STATE_COLORS.tempStable : STATE_COLORS.tempCold;
+    if (this.tempFill.fillColor !== fillColor) this.tempFill.fillColor = fillColor;
+    setTextSafe(this.tempLabel, `${Math.round(gameState.temperature)}°`);
+    setColorSafe(this.tempLabel, tempState.color);
+    // 熔毁读秒（Hades 复盘 P1-8）：把剩余秒数直接写进状态标签本身，不新建 Text、
+    // 不动布局 —— 移动端温度计下方的空间是按「一行状态文字」预留的，多加一行会压到按钮组。
+    setTextSafe(this.tempStateLabel, tempState.label);
+    let tempStateColor = tempState.color;
+    const gsRef = this.scene.get('GameScene') as unknown as GameSceneRef | null;
+    const meltdownLeft = gsRef?.meltdownSecondsLeft;
+    if (gameState.temperature >= 95 && typeof meltdownLeft === 'number') {
+      setTextSafe(this.tempStateLabel, `${tempState.label} ${Math.max(0, meltdownLeft).toFixed(1)}s`);
+      // 最后 3s 转白：读作"马上就要炸了"
+      if (meltdownLeft <= 3) tempStateColor = '#FFFFFF';
+    }
+    setColorSafe(this.tempStateLabel, tempStateColor);
+    if (gameState.temperature >= 80) {
+      // 最后 3s 脉冲频率翻倍，让"快炸了"从读数变成能感知的节奏
+      const urgent = gameState.temperature >= 95 && typeof meltdownLeft === 'number' && meltdownLeft <= 3;
+      this.tempStateLabel.setAlpha(0.6 + 0.4 * Math.sin(this.time.now * (urgent ? 0.024 : 0.012)));
+    } else if (this.tempStateLabel.alpha !== 1) {
+      this.tempStateLabel.setAlpha(1);
+    }
+
+    // §4.3 负载：携带样本 / 背包容量，直接决定移速与冲刺冷却
+    const load = describeLoad(gameState.samples, gameState.bagCapacity);
+    // 右下数值行（样本 / 负载 / 催化，右对齐链）。文本只放数字与单位，
+    // 图标用本地几何纹理；符号区字符在字体子集里缺失会回退系统字体。
+    setTextSafe(this.sampleValText, `${gameState.samples}/${gameState.bagCapacity}`);
+    setTextSafe(this.loadValText, `${load.percent}%${gameState.carriedGear.length > 0 ? ` +${gameState.carriedGear.length}` : ''}`);
+    const loadColor = load.band.speedMult < 0.75 ? '#FF8A4C' : load.band.speedMult < 1 ? '#FFD199' : '#D4E8EE';
+    setColorSafe(this.loadValText, loadColor);
+    setTextSafe(this.catalValText, gameState.reactionLayers > 0 ? `L${gameState.reactionLayers}` : '');
+    // 图标贴在各自文本左侧，间距按图标尺寸算（不写死 18*s）
+    const iconGap = this.sampleIcon.displayWidth + 6 * this.s;
+    const catalW = gameState.reactionLayers > 0 ? this.catalValText.width + iconGap : 0;
+    const loadW = this.loadValText.width + iconGap;
+    this.catalValText.setPosition(this.hudRightVal, this.scale.height - 22 * this.s);
+    this.loadValText.setPosition(this.hudRightVal - catalW, this.scale.height - 22 * this.s);
+    this.sampleValText.setPosition(this.hudRightVal - catalW - loadW, this.scale.height - 22 * this.s);
+    // 整条链左界钳制：极窄屏（640×360）+ 满值读数时链条总宽会超过可用宽度，
+    // sampleValText 向左出屏（实测 x=-9 CSS px）。钳制到安全左界后整条右移，
+    // 允许右端超过 hudRightVal（按钮组在此视口下贴近底部中央，横向重叠可容忍，
+    // 优先保证读数可读），但不越过屏幕右缘。
+    const chainLeft = this.sampleValText.x - this.sampleValText.width - iconGap * 0.5;
+    const safeLeft = 8 * this.s;
+    if (chainLeft < safeLeft) {
+      const shift = safeLeft - chainLeft;
+      this.catalValText.setX(this.catalValText.x + shift);
+      this.loadValText.setX(this.loadValText.x + shift);
+      this.sampleValText.setX(this.sampleValText.x + shift);
+    }
+    this.catalIcon.setPosition(this.catalValText.x - iconGap * 0.5, this.scale.height - 22 * this.s)
+      .setVisible(gameState.reactionLayers > 0);
+    this.loadIcon.setPosition(this.loadValText.x - iconGap * 0.5, this.scale.height - 22 * this.s);
+    this.sampleIcon.setPosition(this.sampleValText.x - iconGap * 0.5, this.scale.height - 22 * this.s);
+    // 电子数/模式芯片（核心右侧）
+    setTextSafe(this.electronValText, `${gameState.freeElectrons}/${gameState.maxFreeElectrons}`);
+    // 不用 ◆ 前缀：符号区字符在字体子集里缺失，会回退系统字体（R21）。
+    // 氧化/还原已用颜色区分（橙 / 黄），文字本身即可读。
+    setTextSafe(this.modeChipText, gameState.mode === 'oxidized' ? '氧化' : '还原');
+    setColorSafe(this.modeChipText, gameState.mode === 'oxidized' ? '#FF8A4C' : '#FDE047');
+    // 模式芯片 / 催化券跟随电子数文本的实际右缘，避免字号变化后重叠。
+    // 必须用文本自身宽度而不是固定偏移：宽度随「0/5」「12/20」与字号一起变。
+    const electronRight = this.electronValText.x + this.electronValText.width + 8 * this.s;
+    this.modeChipText.setX(electronRight);
+    this.couponText.setX(electronRight);
+    // 过载/濒死仅以颜色告警
+    const esHud = describeElectronState(gameState.valence, gameState.maxValence, gameState.freeElectrons, gameState.maxFreeElectrons, gameState.temperature >= BALANCE.overload.tempThreshold);
+    setColorSafe(this.electronValText, esHud.overloaded ? '#FF5C7A' : esHud.overOxidized ? '#FF4D6D' : '#FFFFFF');
+    // 条右血量数值（护盾以 +N 追加）
+    setTextSafe(this.hpValText, `${Math.max(0, Math.ceil(gameState.ehp))}/${gameState.ehpMax}${gameState.shieldHp > 0 ? ` +${Math.ceil(gameState.shieldHp)}` : ''}`);
+    // 窄竖屏下锚点可能比最小文本还靠左（血条被摇杆顶高变窄），
+    // 动态把锚点抬到「安全左界 + 当前文本宽」，保证文本左缘不出屏。
+    this.hpValText.setX(Math.max(this.hpValText.x, this.hpMinAnchor + this.hpValText.width));
+    const theme = ROOM_THEMES[gameState.currentRoomType];
+    const layerStr = gameState.currentRoomType === 'finalBoss' ? '最终决战' : getLayerName(gameState.layer);
+    // 小地图只用图标：层名/房间文字已删（纯图标 + 颜色语义）
 
     // 祝福图标芯片列（左缘）：菱形底 + 图标 + 等级徽标（变化时才重建）
     {
@@ -304,24 +667,24 @@ export class UIScene extends Phaser.Scene {
       if (chipKey !== this.boonChipKey) {
         this.boonChipKey = chipKey;
         this.boonChipLayer.removeAll(true);
-        const per = Math.max(0.01, this.game.canvas.getBoundingClientRect().width / this.scale.width);
-        let cy = 100 / per;
-        const cx = 28 / per;
+        let cy = 150 * this.s;
+        const cx = 34 * this.s;
         for (const b of gameState.equippedBoons) {
           const def = getBoonDef(b.id);
           const color = def ? SCHOOL_COLORS[def.school].light : '#67e8f9';
-          const bg = this.add.rectangle(cx, cy, 26 / per, 26 / per, 0x0b1e2d, 0.85)
+          const bg = this.add.rectangle(cx, cy, 30 * this.s, 30 * this.s, 0x0b1e2d, 0.85)
             .setAngle(45).setStrokeStyle(2, Phaser.Display.Color.HexStringToColor(color).color, 0.95);
-          const icon = this.add.image(cx, cy, iconTextureKey(resolveIconName(b.icon)))
-            .setDisplaySize(20 / per, 20 / per).setOrigin(0.5);
-          const parts: Phaser.GameObjects.GameObject[] = [bg, icon];
+          const icon = this.add.text(cx, cy, b.icon, {
+            fontSize: `${Math.round(15 * this.s)}px`, color: '#FFFFFF'
+          }).setOrigin(0.5);
+          const parts = [bg, icon];
           if (b.level > 0) {
-            parts.push(this.add.text(cx, cy + 22 / per, `Lv.${b.level + 1}`, {
-              fontFamily: FONT_STACK, fontSize: `${Math.round(14 / per)}px`, color: '#FDE047'
+            parts.push(this.add.text(cx, cy + 27 * this.s, `Lv.${b.level + 1}`, {
+              fontSize: `${Math.round(10 * this.s)}px`, color: '#FDE047'
             }).setOrigin(0.5));
-            cy += 58 / per;
+            cy += 60 * this.s;
           } else {
-            cy += 42 / per;
+            cy += 50 * this.s;
           }
           this.boonChipLayer.add(parts);
         }
@@ -345,7 +708,7 @@ export class UIScene extends Phaser.Scene {
     if (!boss || !show) return;
     const total = boss.config ? 1 : 1;
     void total;
-    setTextSafe(this.bossNameText, boss.config.name);
+    this.bossNameText.setText(boss.config.name);
     const count = gs ? this.countBossElectrons(gs) : 0;
     const maxCount = this.bossMaxElectrons ?? Math.max(1, count);
     if (count > (this.bossMaxElectrons ?? 0)) this.bossMaxElectrons = count;
@@ -543,6 +906,12 @@ export class UIScene extends Phaser.Scene {
     this.tweens.add({ targets: this.weaponText, alpha: 0, delay: 800, duration: 400 });
   }
 
+  /** HUD 右下角元素的右边界（设计单位）：移动端让开按钮组，避免相互遮挡。 */
+  private hudRightEdge(W: number, s: number): number {
+    const layout = this.controlLayout;
+    return hudRightEdge(W - 40 * s, layout ? layout.clusterLeft : 0, 12 * s, this.isMobile && !!layout);
+  }
+
   /** 触摸控件布局（只读访问：新手引导需要在对应按钮上画高亮光环）。 */
   public getControlLayout(): TouchControlLayout | null {
     return this.controlLayout;
@@ -658,7 +1027,7 @@ export class UIScene extends Phaser.Scene {
       .setDepth(20);
     const text = this.add.text(x, y, label, {
       fontFamily: FONT_STACK,
-      fontSize: `${Math.round(Math.max(radius * 0.6, 14 / Math.max(0.01, this.game.canvas.getBoundingClientRect().width / this.scale.width)))}px`,
+      fontSize: `${Math.floor(radius * 0.6)}px`,
       color: '#FFFFFF'
     }).setOrigin(0.5).setDepth(21);
     circle.setInteractive(new Phaser.Geom.Circle(radius, radius, radius), Phaser.Geom.Circle.Contains);

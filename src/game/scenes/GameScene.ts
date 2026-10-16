@@ -88,7 +88,7 @@ import type { Diamond } from '../utils/diamond';
 import { getVisualProfile } from '../visual/quality';
 import { depthFromXZ, projectXZ } from '../utils/projection';
 import { getSettings } from '../state/SettingsState';
-import { computeFontScale, computeUiScale, currentViewportMetrics, isTouchDevice } from '../ui/uiScale';
+import { cssToDesignPx, computeUiScale, currentViewportMetrics, isTouchDevice } from '../ui/uiScale';
 import { RunRng } from '../utils/RunRng';
 import { FxRng, DualClock } from '../visual/visualEvent';
 import { AudioDirector } from '../audio/AudioDirector';
@@ -714,8 +714,14 @@ export class GameScene extends Phaser.Scene {
   }
   /** UI 缩放因子（1920 设计稿基准）：内部分辨率缩小时等比缩放浮字/提示字号，保持屏幕观感。 */
   private uiScale = 1;
-  /** 字号缩放因子（只作用于文字，与 uiScale 分离；见 uiScale.computeFontScale）。 */
-  private fontScale = 1;
+  /**
+   * 目标 CSS 像素 → 设计单位字号。
+   *
+   * 与 uiScale 分离：本函数只定文字大小，uiScale 定布局几何。
+   * 改成从目标 CSS 像素反推，因为「设计稿字号 × 补偿乘数」会被 FIT 缩放
+   * 整个吃掉（真机实测 HUD 血量只有 11.7 CSS px）。
+   */
+  private fontScale: (cssPx: number) => number = (cssPx) => cssPx;
 
   /** 从池中取出一条战斗文本（无可用则新建），调用方负责用完后 recycle。 */
   private obtainCombatText(): Phaser.GameObjects.Text {
@@ -872,7 +878,12 @@ export class GameScene extends Phaser.Scene {
     // 移动端屏幕小、PPI 高：等比缩放后文字会小到不可读，需按实际 CSS 像素密度补偿放大
     const gMetrics = currentViewportMetrics(this.scale.width, this.scale.height, this.isTouch);
     this.uiScale = computeUiScale(gMetrics);
-    this.fontScale = computeFontScale(gMetrics);
+    this.fontScale = (cssPx: number): number => {
+      // 不固化 per：FIT 下内部分辨率不变、CSS 视口变化时 per 仍会变，见 UIScene 注释
+      const c = this.game.canvas.getBoundingClientRect();
+      const per = c.width > 0 && this.scale.width > 0 ? c.width / this.scale.width : 1;
+      return cssPx / Math.max(per, 0.001);
+    };
     // 轨道细分按质量档（低 24 / 中 36 / 高 48），减少每帧 Graphics 重建成本
     this.orbitSegments = getVisualProfile().orbitSegments;
     this.cameras.main.setBackgroundColor('#0A0E1A');
@@ -2437,7 +2448,7 @@ export class GameScene extends Phaser.Scene {
     // 等比单调字体的字宽约 0.6em，留 0.9 的屏宽余量即 (W*0.9)/(len*0.6)。
     const fit = (this.scale.width * 0.9) / Math.max(1, text.length * 0.6);
     const flash = this.add.text(this.diamondCx, this.diamondCy - 160, text, {
-      color, fontFamily: FONT_STACK, fontSize: `${Math.round(Math.min(30 * this.fontScale, fit))}px`
+      color, fontFamily: FONT_STACK, fontSize: `${Math.min(this.fontScale(24), fit)}px`
     }).setOrigin(0.5).setDepth(9999).setAlpha(0);
     this.tweens.add({
       targets: flash, alpha: { from: 0, to: 1 }, y: flash.y - 30, duration: 500, ease: 'Cubic.out',
@@ -4107,7 +4118,7 @@ export class GameScene extends Phaser.Scene {
 
   private showFloatingText(x: number, y: number, text: string, color: string): void {
     const t = this.obtainCombatText();
-    t.setFontSize(20 * this.fontScale)
+    t.setFontSize(this.fontScale(15))
       .setPosition(x, y)
       .setText(text)
       .setColor(color)

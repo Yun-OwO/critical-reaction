@@ -5,7 +5,7 @@ import { getSettings } from '../state/SettingsState';
 import { getVisualProfile } from '../visual/quality';
 import { projectXZ, depthFromXZ } from '../utils/projection';
 import { mobileInput, resetQueuedActions } from '../input/mobileInput';
-import { computeUiScale, computeFontScale, currentViewportMetrics, isTouchDevice } from '../ui/uiScale';
+import { computeUiScale, cssToDesignPx, currentViewportMetrics, isTouchDevice } from '../ui/uiScale';
 import { TutorialController } from '../tutorial/TutorialController';
 import { BgmManager } from '../utils/BgmManager';
 import { FONT_STACK } from '../visual/FontLoader';
@@ -30,12 +30,10 @@ export class LobbyScene extends Phaser.Scene {
   /** UI 缩放：移动端屏幕小、PPI 高，等比缩放后文字不可读，需按 CSS 像素密度补偿放大。 */
   private uiScale = 1;
   /**
-   * 字号缩放：只作用于文本，不动布局几何。
-   *
-   * 必须与 uiScale 分开——真机实测让几何也追可读性会把底部 HUD 顶出屏幕。
-   * 可读性补偿只能付在字号上（见 uiScale.computeFontScale 的注释）。
+   * 目标 CSS 像素 → 设计单位字号。
+   * 与 uiScale 分开：本函数只定文字大小，uiScale 定布局几何。
    */
-  private fs = 1;
+  private fs: (cssPx: number) => number = (cssPx) => cssPx;
   /** create 时的内部分辨率：用于判断 resize 是否真的改变了比例（FIT 窗口缩放不算） */
   private createdW = 0;
   private createdH = 0;
@@ -115,7 +113,7 @@ export class LobbyScene extends Phaser.Scene {
     });
     const fs = this.fs;
     this.prompt = this.add.text(this.cx, this.worldHeight - 60, '', {
-      color: '#FDE047', fontFamily: FONT_STACK, fontSize: `${Math.round(20 * fs)}px`
+      color: '#FDE047', fontFamily: FONT_STACK, fontSize: `${fs(18)}px`
     }).setOrigin(0.5).setDepth(9999);
     // 场景名由 DOM 路线 HUD、操作说明由教程拥有，不在左上重复覆盖 HUD。
     this.cameras.main.fadeIn(1000, 7, 21, 34);
@@ -420,7 +418,12 @@ export class LobbyScene extends Phaser.Scene {
     const isMobileDevice = isTouchDevice();
     const m = currentViewportMetrics(this.scale.width, this.scale.height, isMobileDevice);
     this.uiScale = computeUiScale(m);
-    this.fs = computeFontScale(m);
+    this.fs = (cssPx: number): number => {
+      // 不固化 per：FIT 下内部分辨率不变、CSS 视口变化时 per 仍会变，见 UIScene 注释
+      const c = this.game.canvas.getBoundingClientRect();
+      const per = c.width > 0 && this.scale.width > 0 ? c.width / this.scale.width : 1;
+      return cssPx / Math.max(per, 0.001);
+    };
   }
 
   private createInteractionPoints(): void {
@@ -478,7 +481,7 @@ export class LobbyScene extends Phaser.Scene {
         : point.action === 'gear' ? '装备库'
         : '设置终端';
       this.add.text(scr.x, scr.y - ry - 12, shortLabel, {
-        color: '#D4E8EE', fontFamily: FONT_STACK, fontSize: `${Math.round(18 * this.fs)}px`
+        color: '#D4E8EE', fontFamily: FONT_STACK, fontSize: `${this.fs(16)}px`
       }).setOrigin(0.5).setDepth(depthFromXZ(scr.depth, 2));
     });
   }

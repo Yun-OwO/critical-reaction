@@ -134,18 +134,20 @@ describe('移动端字号：赋值顺序与覆盖范围（真机回归）', () =
     expect(idxScales, 'computeScales 必须先于 createInteractionPoints').toBeLessThan(idxPoints);
   });
 
-  it('交互点标签用字号通道 fs，而不是几何通道 uiScale', () => {
+  it('交互点标签用字号通道 fs（CSS 目标反推），而不是几何通道 uiScale', () => {
     const block = lobby.slice(lobby.indexOf('private createInteractionPoints'));
     const body = block.slice(0, block.indexOf('private ', 10));
-    // 标签字号必须随 fs 变，否则又回到「18px 固定」
-    expect(body).toMatch(/fontSize: `\$\{Math\.round\(\d+ \* this\.fs\)\}px`/);
+    // fs 已改为「目标 CSS 像素 → 设计单位」函数（cssToDesignPx），
+    // 旧的 Math.round(18 * this.fs) 写法会被 FIT 缩放吃掉（真机实测 11.7 CSS px）
+    expect(body).toMatch(/fontSize: `\$\{this\.fs\(\d+\)\}px`/);
+    expect(lobby).toContain('cssToDesignPx');
   });
 
   // 教程已迁移 DOM，CSS 实际字号与边界由 tools/ui-readability-regression.mjs 检查。
 
   it('几何与字号是两个独立通道（几何不追可读性）', () => {
     expect(lobby).toMatch(/this\.uiScale = computeUiScale\(/);
-    expect(lobby).toMatch(/this\.fs = computeFontScale\(/);
+    expect(lobby).toMatch(/this\.fs = \(cssPx: number\): number => \{/);
   });
 });
 

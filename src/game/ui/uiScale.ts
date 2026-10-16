@@ -202,6 +202,37 @@ export function minReadableCssPx(m: ViewportMetrics): number {
   return Math.max(MIN_READABLE_CSS_FLOOR, physicalPx / dpr);
 }
 
+/**
+ * 目标 CSS 字号 → Phaser 设计单位字号。
+ *
+ * ## 为什么需要这个函数（真实缺陷修复）
+ *
+ * 原实现用 `computeFontScale` 把「可读 CSS 像素」换算成一个**乘数**，
+ * 再乘到设计稿字号上（`fontSize: 15 * fs`）。问题是设计稿字号只是中间量：
+ * 最终落到屏幕上还要再乘一次 FIT 缩放 `per`（画布 CSS 宽 ÷ 画布设计宽）。
+ *
+ * 真机实测（1920×864 设计分辨率，SwiftShader + CSS 视口）：
+ *   - 800×360 CSS 视口 → per = 0.417，`15px 设计稿 × 1.88 × 0.417` = **11.7 CSS px**
+ *   - 960×432 CSS 视口 → per = 0.500，同样算式 = **14.0 CSS px**
+ *   - 640×360 CSS 视口 → per = 0.333，同样算式 = **11.7 CSS px**
+ * 也就是 `computeFontScale` 算出的 1.88 倍被 per 整个吃掉，
+ * 表现为「改了三次字号、真机上还是那么小」。
+ *
+ * 这里改成**从目标 CSS 像素反推**：Phaser 的 fontSize 单位是设计单位，
+ * 所以设计单位字号 = 目标 CSS 像素 ÷ per。这样不管 FIT 缩放是多少，
+ * 落到屏幕上的尺寸都等于目标 CSS 像素值。
+ *
+ * 注意：这是**布局几何**，不追「物理毫米」——浏览器拿不到真实屏幕英寸，
+ * 任何 mm 估算都是假设的。可读性用 CSS 像素这个玩家能实际感知的单位来对齐。
+ */
+export function cssToDesignPx(cssPx: number, m: ViewportMetrics): number {
+  const per = cssPerUnit(m);
+  if (!(per > 0)) return cssPx;
+  // 向上取整：先取整再乘 FIT 缩放会落到目标之下（实测 14 目标只得到 13.9），
+  // 向上取整保证屏幕上的实际字号不小于请求的 CSS 像素值。
+  return Math.ceil(cssPx / per);
+}
+
 /** 无测量数据时的参考 PPI 与典型手机对角尺寸（英寸）。 */
 const CSS_REFERENCE_PPI = 96;
 const FALLBACK_DIAGONAL_INCH = 6.3;
