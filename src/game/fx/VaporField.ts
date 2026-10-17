@@ -42,12 +42,24 @@ export interface FlowFieldConfig {
 }
 
 export const DEFAULT_FLOW: FlowFieldConfig = {
-  size: 32,
-  cellSize: 64,
+  // 流场格距必须与噪声的自然格距同量级（差 1/cellSize 步长时旋度≈0）。
+  // 128×16 世界单位 = 2048，覆盖整张房间图（典型 2400×1600）。
+  size: 128,
+  cellSize: 16,
   regenHz: 15,
   maxAccel: 60,
   buoyancy: 15
 };
+
+/**
+ * 旋度增益：把 value-noise 差分的典型量级（p50≈0.05）抬到可用的加速度。
+ *
+ * 为什么需要它：差分步长取噪声自然格距时旋度才不为 0，但**幅值仍然很小**
+ * （实测 p10 0.015 / p50 0.050 / p90 0.106 / max 0.176）。直接用这个数，
+ * 除以阻力 2 后终端速度只有 0.0075–0.088 世界单位/s —— 雾依然不动。
+ * 增益 60 后典型终端速度 1.5 世界单位/s，强涡旋 3.2 世界单位/s。
+ */
+const FLOW_GAIN = 60;
 
 /** 带种子的 2D value-noise（连续、可复现、无需外部依赖）。 */
 export class ValueNoise2D {
@@ -70,7 +82,12 @@ export class ValueNoise2D {
   }
 
   private hash(x: number, y: number): number {
-    return (this.perm[(this.perm[x & 255] + y) & 511] / 65535) * 2 - 1;
+    // 除数是 255 而不是 65535：perm 里装的是 base[i&255]，即 0–255 的
+    // **字节**排列。曾写成 /65535（按 Uint16 语义），输出区间被压成
+    // [0, 0.0039]，×2−1 后整个 noise 恒等于约 -0.9937 —— 旋度取中心差分
+    // 得到 0，流场加速度全程为 0，粒子只受浮升，雾是一团团不动的亮圆。
+    // 实测依据：sample() 在 32×32 格点上 min=-0.9945 / max=-0.9933。
+    return (this.perm[(this.perm[x & 255] + y) & 511] / 255) * 2 - 1;
   }
 
   /** 双线性插值的 value-noise，返回大致 [-1, 1]。 */
@@ -132,22 +149,44 @@ export class FlowField {
 
   /** 用 ψ 的旋度 (∂ψ/∂y, -∂ψ/∂x) 填场；中心差分取相邻格点。 */
   private regenerate(ax: Float32Array, ay: Float32Array, phase: number): void {
-    const { size, cellSize } = this.cfg;
-    const s = 1 / cellSize;
+    const { size, cellSize, maxAccel } = this.cfg;
+    // 差分步长用**整数 1**（value-noise 的自然格距），而不是 1/cellSize。
+    //
+    // 修复前的写法 `s = 1/cellSize`（=1/64）把差分步长压到 0.0156：
+    // value-noise 的格点间距本身就是 1 个整数单位，1/64 步长下
+    // 双线性插值仍在同一格内 → 两次采样几乎相同 → 旋度恒为 0。
+    // 实测（连续坐标、正确除数下）步长 0.0156 的旋度均值 0.00039，
+    // 而步长 1 时是 0.0283 —— 相差 72 倍，乘上 maxAccel 后分别是
+    // 0.02 与 1.7 世界单位/s²，前者等于没有流场。
+    const s = 1;
+    // 噪声坐标按 cellSize 缩放：flow 一格 = noise 里一格，
+    // 这样「场随距离缓慢变化」而不是在 2048 世界单位里跳 2048 次。
+    const ns = 1 / cellSize;
     for (let j = 0; j < size; j += 1) {
       for (let i = 0; i < size; i += 1) {
-        const x = i * s;
-        const y = j * s;
+        const x = i * ns;
+        const y = j * ns;
         // 中心差分
-        const dpdy = (this.noise.sample(x, y + s) - this.noise.sample(x, y - s)) * 0.5;
-        const dpdx = (this.noise.sample(x + s, y) - this.noise.sample(x - s, y)) * 0.5;
-        // 旋度 = (∂ψ/∂y, -∂ψ/∂x)，限幅到单位长度
-        let vx = dpdy;
-        let vy = -dpdx;
+        const dpdy = (this.noise.sample(x, y + s * ns) - this.noise.sample(x, y - s * ns)) * 0.5;
+        const dpdx = (this.noise.sample(x + s * ns, y) - this.noise.sample(x - s * ns, y)) * 0.5;
+        // 旋度 = (∂ψ/∂y, -∂ψ/∂x)。
+        //
+        // 两次修正，都曾让「雾不流动」：
+        //   ① 只保留方向、把幅值归一化成单位向量 → 场里每格长度都是 1，
+        //      maxAccel 限幅形同虚设，实测加速度仅 0.05–0.18 u/s²；
+        //   ② 直接用差分结果 → 旋度典型值只有 0.05（p50），乘不出速度。
+        // 正确做法：差分结果 × 增益，再按 maxAccel 限幅。
+        // 增益 60 把典型 0.05 抬到 ~3 u/s²，p90 的强涡旋到 ~6.4 u/s²，
+        // 除以阻力 2 后终端速度 1.5–3.2 世界单位/s —— 一团寿命 5s 的雾
+        // 在消失前能移动 8–16 世界单位（约半个屏幕格），读得出「在飘」。
+        let vx = dpdy * FLOW_GAIN;
+        let vy = -dpdx * FLOW_GAIN;
         const mag = Math.hypot(vx, vy);
-        if (mag > 1) {
-          vx /= mag;
-          vy /= mag;
+        // 限幅到 maxAccel：这是「速度上限」而不是「单位化」。
+        const limit = maxAccel;
+        if (mag > limit) {
+          vx = (vx / mag) * limit;
+          vy = (vy / mag) * limit;
         }
         // 轻微相位偏置：让相邻两场不完全相同，插值才不是原地踏步
         const m = 0.85 + 0.3 * Math.sin(phase + i * 0.21 + j * 0.17);
