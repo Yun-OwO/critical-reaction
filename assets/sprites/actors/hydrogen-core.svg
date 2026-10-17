@@ -22,10 +22,10 @@
   </defs>
 
   <!-- 本体：暗面本体 + 更粗的霓虹勾线 -->
-  <circle cx="64" cy="64" r="36" fill="#12354f" stroke="#45e8ff" stroke-width="2.6"/>
+  <circle cx="64" cy="64" r="36" fill="#12354f" stroke="#45e8ff" stroke-width="2.6" fill-opacity=".5"/>
 
   <!-- 亮面：左上半，硬边切出（不是渐变） -->
-  <path d="M64 28A36 36 0 0 0 28 64 36 36 0 0 0 64 100Z" fill="#3d9fc4"/>
+  <path d="M64 28A36 36 0 0 0 28 64 36 36 0 0 0 64 100Z" fill="#3d9fc4" fill-opacity=".72"/>
   <!-- 亮暗交界：一条更亮的勾线，把「两个面」的交界读出来 -->
   <path d="M64 28A36 36 0 0 0 28 64 36 36 0 0 0 64 100" fill="none" stroke="#a5f3ff" stroke-width="1.8" stroke-opacity=".95"/>
 
@@ -39,11 +39,11 @@
   </g>
 
   <!-- 活性菱形面：硬边两分 -->
-  <path d="M64 42 84 64 64 86 44 64Z" fill="#0e2c42" stroke="#bff4ff" stroke-width="1.8" stroke-linejoin="miter"/>
+  <path d="M64 42 84 64 64 86 44 64Z" fill="#0e2c42" stroke="#bff4ff" stroke-width="1.8" stroke-linejoin="miter" fill-opacity=".5"/>
   <path d="M64 42 84 64 64 64Z" fill="#8ef0ff"/>
 
   <!-- 氢核：亮芯 + 勾线，是整个角色最亮的一点 -->
-  <circle cx="64" cy="64" r="12" fill="#0a2b3f" stroke="#ffffff" stroke-width="2"/>
+  <circle cx="64" cy="64" r="12" fill="#0a2b3f" stroke="#ffffff" stroke-width="2" fill-opacity=".5"/>
   <circle cx="64" cy="64" r="5" fill="#ffffff"/>
 
   <!-- 外圈定位刻度：四段短线，勾线语言 -->

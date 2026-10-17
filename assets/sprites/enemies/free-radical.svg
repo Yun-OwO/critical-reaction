@@ -11,10 +11,10 @@
   </defs>
 
   <!-- 暗面本体 -->
-  <path d="M48 14 84 78 12 78Z" fill="#1a0c18" stroke="#ff6a7e" stroke-width="1.8" stroke-linejoin="miter"/>
+  <path d="M48 14 84 78 12 78Z" fill="#1a0c18" stroke="#ff6a7e" stroke-width="1.8" stroke-linejoin="miter" fill-opacity=".5"/>
 
   <!-- 亮面：左上半，硬边 -->
-  <path d="M48 14 48 78 12 78Z" fill="#4a1c33"/>
+  <path d="M48 14 48 78 12 78Z" fill="#4a1c33" fill-opacity=".5"/>
   <path d="M48 14 48 78" fill="none" stroke="#ffb4c1" stroke-width="1.2" stroke-opacity=".9"/>
 
   <!-- 暗面等距排线（7px 间距，45°） -->
@@ -23,11 +23,11 @@
   </g>
 
   <!-- 内层三角（层级几何，非渐变） -->
-  <path d="M48 28 70 68 26 68Z" fill="#240f1f" stroke="#ff6a7e" stroke-width="1" stroke-linejoin="miter"/>
-  <path d="M48 28 48 68 26 68Z" fill="#6b2740"/>
+  <path d="M48 28 70 68 26 68Z" fill="#240f1f" stroke="#ff6a7e" stroke-width="1" stroke-linejoin="miter" fill-opacity=".5"/>
+  <path d="M48 28 48 68 26 68Z" fill="#6b2740" fill-opacity=".62"/>
 
   <!-- 偏心单电子：亮芯 + 勾线环 -->
-  <circle cx="42" cy="46" r="5" fill="#1a0c18" stroke="#eafbff" stroke-width="1.4"/>
+  <circle cx="42" cy="46" r="5" fill="#1a0c18" stroke="#eafbff" stroke-width="1.4" fill-opacity=".5"/>
   <circle cx="42" cy="46" r="2" fill="#eafbff"/>
 
   <!-- 顶点标记 -->

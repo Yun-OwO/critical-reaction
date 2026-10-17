@@ -5,12 +5,12 @@
       · 禁止渐变、厚描边、拟物高光
   -->
   <!-- 商店房：天平（两侧托盘 + 中柱） -->
-  <path d="M40 14 46 20 46 70 34 70 34 20Z" fill="#1a1030" stroke="#a78bfa" stroke-width="2.2" stroke-linejoin="miter"/>
-  <path d="M40 14 46 20 46 40 40 40Z" fill="#4a3080"/>
+  <path d="M40 14 46 20 46 70 34 70 34 20Z" fill="#1a1030" stroke="#a78bfa" stroke-width="2.2" stroke-linejoin="miter" fill-opacity=".5"/>
+  <path d="M40 14 46 20 46 40 40 40Z" fill="#4a3080" fill-opacity=".62"/>
   <path d="M12 30 68 30" fill="none" stroke="#a78bfa" stroke-width="2.2"/>
-  <path d="M4 44 28 44 22 62 10 62Z" fill="#1a1030" stroke="#a78bfa" stroke-width="2" stroke-linejoin="miter"/>
-  <path d="M4 44 28 44 28 52 4 52Z" fill="#4a3080"/>
-  <path d="M52 44 76 44 70 62 58 62Z" fill="#1a1030" stroke="#a78bfa" stroke-width="2" stroke-linejoin="miter"/>
-  <path d="M52 44 76 44 76 52 52 52Z" fill="#4a3080"/>
-  <rect x="22" y="68" width="36" height="10" fill="#1a1030" stroke="#a78bfa" stroke-width="2"/>
+  <path d="M4 44 28 44 22 62 10 62Z" fill="#1a1030" stroke="#a78bfa" stroke-width="2" stroke-linejoin="miter" fill-opacity=".5"/>
+  <path d="M4 44 28 44 28 52 4 52Z" fill="#4a3080" fill-opacity=".62"/>
+  <path d="M52 44 76 44 70 62 58 62Z" fill="#1a1030" stroke="#a78bfa" stroke-width="2" stroke-linejoin="miter" fill-opacity=".5"/>
+  <path d="M52 44 76 44 76 52 52 52Z" fill="#4a3080" fill-opacity=".62"/>
+  <rect x="22" y="68" width="36" height="10" fill="#1a1030" stroke="#a78bfa" stroke-width="2" fill-opacity=".5"/>
 </svg>

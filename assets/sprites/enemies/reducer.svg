@@ -17,17 +17,17 @@
   </defs>
 
   <!-- 接收叉 -->
-  <path d="M48 10 58 28 48 36 38 28Z" fill="#0f1a2a" stroke="#5cffb1" stroke-width="1.6" stroke-linejoin="miter"/>
-  <path d="M48 10 58 28 48 28Z" fill="#2f7f63"/>
-  <rect x="40" y="40" width="16" height="8" fill="#0f1a2a" stroke="#5cffb1" stroke-width="1.4"/>
+  <path d="M48 10 58 28 48 36 38 28Z" fill="#0f1a2a" stroke="#5cffb1" stroke-width="1.6" stroke-linejoin="miter" fill-opacity=".5"/>
+  <path d="M48 10 58 28 48 28Z" fill="#2f7f63" fill-opacity=".62"/>
+  <rect x="40" y="40" width="16" height="8" fill="#0f1a2a" stroke="#5cffb1" stroke-width="1.4" fill-opacity=".5"/>
 
   <!-- 倒梯形主体 -->
-  <path d="M24 46 72 46 84 84 12 84Z" fill="#0d1c1a" stroke="#5cffb1" stroke-width="1.8" stroke-linejoin="miter"/>
-  <path d="M24 46 48 46 12 84Z" fill="#1d5a45"/>
+  <path d="M24 46 72 46 84 84 12 84Z" fill="#0d1c1a" stroke="#5cffb1" stroke-width="1.8" stroke-linejoin="miter" fill-opacity=".5"/>
+  <path d="M24 46 48 46 12 84Z" fill="#1d5a45" fill-opacity=".62"/>
   <g clip-path="url(#fun)" stroke="#144036" stroke-width="1"><path d="M16 62H84M16 68H84M16 74H84M16 80H84"/></g>
   <g clip-path="url(#upper)" stroke="#2b7a60" stroke-width="1" stroke-opacity=".6"><path d="M16 52H84"/></g>
 
   <!-- 核心：正圆亮芯 -->
-  <circle cx="48" cy="66" r="8" fill="#071410" stroke="#d8fff0" stroke-width="1.4"/>
+  <circle cx="48" cy="66" r="8" fill="#071410" stroke="#d8fff0" stroke-width="1.4" fill-opacity=".5"/>
   <path d="M48 58A8 8 0 0 0 40 66 8 8 0 0 0 48 66Z" fill="#5cffb1"/>
 </svg>

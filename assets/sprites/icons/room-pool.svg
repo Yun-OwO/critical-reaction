@@ -5,8 +5,8 @@
       · 禁止渐变、厚描边、拟物高光
   -->
   <!-- 水池房：液面横带 + 三个正圆浮泡 -->
-  <path d="M8 40 24 28 72 28 72 66 24 66Z" fill="#081c18" stroke="#34d399" stroke-width="2.2" stroke-linejoin="miter"/>
-  <path d="M8 40 24 28 72 28 72 44 24 44Z" fill="#155e4c"/>
+  <path d="M8 40 24 28 72 28 72 66 24 66Z" fill="#081c18" stroke="#34d399" stroke-width="2.2" stroke-linejoin="miter" fill-opacity=".5"/>
+  <path d="M8 40 24 28 72 28 72 44 24 44Z" fill="#155e4c" fill-opacity=".62"/>
   <g stroke="#0d3d33" stroke-width="1.2"><path d="M12 52H72M12 60H72"/></g>
   <rect x="8" y="42" width="64" height="3" fill="#a7f3d0"/>
   <g fill="#04120f" stroke="#6ee7b7" stroke-width="1.4">

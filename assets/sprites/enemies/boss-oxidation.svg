@@ -17,15 +17,15 @@
   </defs>
 
   <!-- 炉体 -->
-  <path d="M96 14 166 56 166 136 96 178 26 136 26 56Z" fill="#1c0a06" stroke="#ff6b35" stroke-width="2.6" stroke-linejoin="miter"/>
-  <path d="M26 96 96 14 166 56 166 96Z" fill="#5c1f0c"/>
+  <path d="M96 14 166 56 166 136 96 178 26 136 26 56Z" fill="#1c0a06" stroke="#ff6b35" stroke-width="2.6" stroke-linejoin="miter" fill-opacity=".5"/>
+  <path d="M26 96 96 14 166 56 166 96Z" fill="#5c1f0c" fill-opacity=".5"/>
   <g clip-path="url(#lowhalf)" stroke="#2e0f06" stroke-width="1.4">
     <path d="M26 112H166M26 124H166M26 136H166M26 148H166M26 160H166"/>
   </g>
 
   <!-- 炉衬 -->
-  <path d="M96 44 138 68 138 124 96 148 54 124 54 68Z" fill="#120603" stroke="#ffb27a" stroke-width="1.6" stroke-linejoin="miter"/>
-  <path d="M54 96 96 44 138 68 138 96Z" fill="#7a2a0e"/>
+  <path d="M96 44 138 68 138 124 96 148 54 124 54 68Z" fill="#120603" stroke="#ffb27a" stroke-width="1.6" stroke-linejoin="miter" fill-opacity=".5"/>
+  <path d="M54 96 96 44 138 68 138 96Z" fill="#7a2a0e" fill-opacity=".62"/>
 
   <!-- 散热裂隙：几何短横线 -->
   <g stroke="#ff8a4c" stroke-width="1.6" stroke-opacity=".9">

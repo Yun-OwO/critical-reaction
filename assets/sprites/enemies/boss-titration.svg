@@ -17,14 +17,14 @@
   </defs>
 
   <!-- 管体 -->
-  <path d="M78 22 114 22 128 170 64 170Z" fill="#0b1020" stroke="#67e8f9" stroke-width="2.2" stroke-linejoin="miter"/>
-  <path d="M78 22 96 22 96 170 64 170Z" fill="#1b4a5e"/>
+  <path d="M78 22 114 22 128 170 64 170Z" fill="#0b1020" stroke="#67e8f9" stroke-width="2.2" stroke-linejoin="miter" fill-opacity=".5"/>
+  <path d="M78 22 96 22 96 170 64 170Z" fill="#1b4a5e" fill-opacity=".62"/>
   <g clip-path="url(#tuberight)" stroke="#0f3346" stroke-width="1.2">
     <path d="M96 36H134M96 48H134M96 60H134M96 72H134M96 84H134M96 96H134M96 108H134M96 120H134M96 132H134M96 144H134M96 156H134"/>
   </g>
 
   <!-- 管内液面：硬边色块（非渐变） -->
-  <path d="M66 104 126 104 128 170 64 170Z" fill="#0d3b4d" clip-path="url(#tube)"/>
+  <path d="M66 104 126 104 128 170 64 170Z" fill="#0d3b4d" clip-path="url(#tube)" fill-opacity=".5"/>
   <rect x="64" y="104" width="64" height="3" fill="#8ef0ff"/>
 
   <!-- 刻度（勾线语汇） -->
@@ -33,11 +33,11 @@
   </g>
 
   <!-- 滴头 + 核心 -->
-  <path d="M88 10 104 10 100 22 92 22Z" fill="#0b1020" stroke="#67e8f9" stroke-width="1.6" stroke-linejoin="miter"/>
-  <circle cx="96" cy="134" r="14" fill="#06131e" stroke="#eafbff" stroke-width="1.8"/>
+  <path d="M88 10 104 10 100 22 92 22Z" fill="#0b1020" stroke="#67e8f9" stroke-width="1.6" stroke-linejoin="miter" fill-opacity=".5"/>
+  <circle cx="96" cy="134" r="14" fill="#06131e" stroke="#eafbff" stroke-width="1.8" fill-opacity=".5"/>
   <path d="M96 120A14 14 0 0 0 82 134 14 14 0 0 0 96 134Z" fill="#67e8f9"/>
   <circle cx="96" cy="134" r="4" fill="#eafbff"/>
 
   <!-- 底座 -->
-  <rect x="52" y="170" width="88" height="12" fill="#0b1020" stroke="#67e8f9" stroke-width="2"/>
+  <rect x="52" y="170" width="88" height="12" fill="#0b1020" stroke="#67e8f9" stroke-width="2" fill-opacity=".5"/>
 </svg>

@@ -17,15 +17,15 @@
   </defs>
 
   <!-- 吸附反应物：两枚小方块 -->
-  <rect x="34" y="20" width="14" height="14" fill="#0a1c14" stroke="#34d399" stroke-width="1.5"/>
-  <path d="M34 27 41 20 41 27Z" fill="#2f8f68"/>
-  <rect x="54" y="30" width="10" height="10" fill="#0a1c14" stroke="#34d399" stroke-width="1.3"/>
-  <path d="M54 35 59 30 59 35Z" fill="#2f8f68"/>
+  <rect x="34" y="20" width="14" height="14" fill="#0a1c14" stroke="#34d399" stroke-width="1.5" fill-opacity=".5"/>
+  <path d="M34 27 41 20 41 27Z" fill="#2f8f68" fill-opacity=".62"/>
+  <rect x="54" y="30" width="10" height="10" fill="#0a1c14" stroke="#34d399" stroke-width="1.3" fill-opacity=".5"/>
+  <path d="M54 35 59 30 59 35Z" fill="#2f8f68" fill-opacity=".62"/>
   <path d="M48 34 34 27M48 34 64 40" stroke="#34d399" stroke-width="1.2" stroke-opacity=".7"/>
 
   <!-- 催化床本体 -->
-  <path d="M10 52 86 52 78 84 18 84Z" fill="#0a1a18" stroke="#34d399" stroke-width="1.8" stroke-linejoin="miter"/>
-  <path d="M10 52 48 52 18 84Z" fill="#1c6b52"/>
+  <path d="M10 52 86 52 78 84 18 84Z" fill="#0a1a18" stroke="#34d399" stroke-width="1.8" stroke-linejoin="miter" fill-opacity=".5"/>
+  <path d="M10 52 48 52 18 84Z" fill="#1c6b52" fill-opacity=".62"/>
   <g clip-path="url(#bed)" stroke="#0f3d33" stroke-width="1">
     <path d="M8 66H88M8 72H88M8 78H88"/>
   </g>

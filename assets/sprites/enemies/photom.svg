@@ -10,15 +10,15 @@
     <clipPath id="lower"><path d="M12 48 48 48 84 48 48 86Z"/></clipPath>
   </defs>
 
-  <path d="M48 10 84 48 48 86 12 48Z" fill="#1a1408" stroke="#fde047" stroke-width="1.8" stroke-linejoin="miter"/>
-  <path d="M48 10 84 48 48 48 12 48Z" fill="#4d3d10"/>
+  <path d="M48 10 84 48 48 86 12 48Z" fill="#1a1408" stroke="#fde047" stroke-width="1.8" stroke-linejoin="miter" fill-opacity=".5"/>
+  <path d="M48 10 84 48 48 48 12 48Z" fill="#4d3d10" fill-opacity=".62"/>
 
   <g clip-path="url(#lower)" stroke="#3a2f0c" stroke-width="1">
     <path d="M20 58H76M20 64H76M20 70H76M20 76H76"/>
   </g>
 
   <!-- 中心光核：正圆 + 内芯 -->
-  <circle cx="48" cy="48" r="13" fill="#0f1420" stroke="#fff3a8" stroke-width="1.5"/>
+  <circle cx="48" cy="48" r="13" fill="#0f1420" stroke="#fff3a8" stroke-width="1.5" fill-opacity=".5"/>
   <path d="M48 38A10 10 0 0 0 38 48 10 10 0 0 0 58 48Z" fill="#fde047"/>
   <circle cx="48" cy="48" r="3" fill="#fffbe8"/>
 

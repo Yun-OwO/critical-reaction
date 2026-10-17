@@ -22,16 +22,16 @@
   <path d="M28 58 44 34" fill="none" stroke="#ffd2b8" stroke-width="1.2" stroke-opacity=".8"/>
 
   <!-- 原子 1（暗） -->
-  <circle cx="24" cy="64" r="12" fill="#2a1206" stroke="#ff8a4c" stroke-width="1.8"/>
-  <path d="M12 64A12 12 0 0 0 24 52 12 12 0 0 0 24 64Z" fill="#8a3c12"/>
+  <circle cx="24" cy="64" r="12" fill="#2a1206" stroke="#ff8a4c" stroke-width="1.8" fill-opacity=".5"/>
+  <path d="M12 64A12 12 0 0 0 24 52 12 12 0 0 0 24 64Z" fill="#8a3c12" fill-opacity=".62"/>
   <g clip-path="url(#n1)" stroke="#4a1f0c" stroke-width="1"><path d="M10 68H38M10 72H38M10 76H38"/></g>
   <!-- 原子 2（亮） -->
-  <circle cx="48" cy="30" r="16" fill="#2a1206" stroke="#ffb27a" stroke-width="2"/>
-  <path d="M32 30A16 16 0 0 0 48 14 16 16 0 0 0 48 30Z" fill="#a4490f"/>
+  <circle cx="48" cy="30" r="16" fill="#2a1206" stroke="#ffb27a" stroke-width="2" fill-opacity=".5"/>
+  <path d="M32 30A16 16 0 0 0 48 14 16 16 0 0 0 48 30Z" fill="#a4490f" fill-opacity=".62"/>
   <g clip-path="url(#n2)" stroke="#4a1f0c" stroke-width="1"><path d="M30 36H66M30 41H66"/></g>
   <!-- 原子 3（暗） -->
-  <circle cx="76" cy="56" r="10" fill="#2a1206" stroke="#ff8a4c" stroke-width="1.6"/>
-  <path d="M66 56A10 10 0 0 0 76 46 10 10 0 0 0 76 56Z" fill="#8a3c12"/>
+  <circle cx="76" cy="56" r="10" fill="#2a1206" stroke="#ff8a4c" stroke-width="1.6" fill-opacity=".5"/>
+  <path d="M66 56A10 10 0 0 0 76 46 10 10 0 0 0 76 56Z" fill="#8a3c12" fill-opacity=".62"/>
   <g clip-path="url(#n3)" stroke="#4a1f0c" stroke-width="1"><path d="M64 60H88M64 64H88"/></g>
 
   <!-- 正电中心标记 -->

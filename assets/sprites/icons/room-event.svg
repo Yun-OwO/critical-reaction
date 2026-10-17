@@ -6,8 +6,8 @@
   -->
   <!-- 事件房：问号由几何折线拼出 + 底座 -->
   <path d="M28 26 34 16 52 16 58 26 48 38 40 44 40 54 32 54 32 42 44 32 48 26 40 24 34 24Z"
-        fill="#180a26" stroke="#e879f9" stroke-width="2.2" stroke-linejoin="miter"/>
-  <path d="M28 26 34 16 52 16 58 26 40 24 34 24Z" fill="#5c2070"/>
-  <rect x="28" y="58" width="24" height="8" fill="#180a26" stroke="#e879f9" stroke-width="2"/>
+        fill="#180a26" stroke="#e879f9" stroke-width="2.2" stroke-linejoin="miter" fill-opacity=".5"/>
+  <path d="M28 26 34 16 52 16 58 26 40 24 34 24Z" fill="#5c2070" fill-opacity=".5"/>
+  <rect x="28" y="58" width="24" height="8" fill="#180a26" stroke="#e879f9" stroke-width="2" fill-opacity=".5"/>
   <path d="M14 72 66 72" stroke="#e879f9" stroke-width="2" stroke-opacity=".8"/>
 </svg>

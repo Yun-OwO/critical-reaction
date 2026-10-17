@@ -5,9 +5,9 @@
       · 禁止渐变、厚描边、拟物高光
   -->
   <!-- Boss 房：双层六边 + 内部尖刺 -->
-  <path d="M40 8 74 28 74 64 40 84 6 64 6 28Z" fill="#1a0710" stroke="#ff4d6d" stroke-width="2.6" stroke-linejoin="miter"/>
-  <path d="M6 44 40 8 74 28 74 44Z" fill="#59162e"/>
-  <path d="M40 22 58 40 40 70 22 40Z" fill="#12040a" stroke="#ff4d6d" stroke-width="1.8" stroke-linejoin="miter"/>
-  <path d="M40 22 58 40 40 40Z" fill="#8f2545"/>
+  <path d="M40 8 74 28 74 64 40 84 6 64 6 28Z" fill="#1a0710" stroke="#ff4d6d" stroke-width="2.6" stroke-linejoin="miter" fill-opacity=".5"/>
+  <path d="M6 44 40 8 74 28 74 44Z" fill="#59162e" fill-opacity=".5"/>
+  <path d="M40 22 58 40 40 70 22 40Z" fill="#12040a" stroke="#ff4d6d" stroke-width="1.8" stroke-linejoin="miter" fill-opacity=".5"/>
+  <path d="M40 22 58 40 40 40Z" fill="#8f2545" fill-opacity=".62"/>
   <path d="M14 66 26 76M66 66 54 76" stroke="#ff4d6d" stroke-width="1.8" stroke-opacity=".85"/>
 </svg>

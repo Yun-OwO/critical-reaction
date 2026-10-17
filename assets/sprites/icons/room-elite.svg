@@ -6,8 +6,8 @@
   -->
   <!-- 精英房：尖角星徽 + 中心方块 -->
   <path d="M40 6 48 30 74 22 58 44 74 66 48 58 40 82 32 58 6 66 22 44 6 22 32 30Z"
-        fill="#1c1406" stroke="#ffb020" stroke-width="2.2" stroke-linejoin="miter"/>
-  <path d="M40 6 48 30 40 44 32 30Z" fill="#8a6414"/>
-  <path d="M6 22 32 30 40 44 22 44Z" fill="#5c440e"/>
-  <rect x="32" y="36" width="16" height="16" fill="#0b1018" stroke="#ffe9b0" stroke-width="1.6"/>
+        fill="#1c1406" stroke="#ffb020" stroke-width="2.2" stroke-linejoin="miter" fill-opacity=".5"/>
+  <path d="M40 6 48 30 40 44 32 30Z" fill="#8a6414" fill-opacity=".62"/>
+  <path d="M6 22 32 30 40 44 22 44Z" fill="#5c440e" fill-opacity=".62"/>
+  <rect x="32" y="36" width="16" height="16" fill="#0b1018" stroke="#ffe9b0" stroke-width="1.6" fill-opacity=".5"/>
 </svg>

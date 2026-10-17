@@ -6,9 +6,9 @@
   -->
   <!-- 撤离房：向外开口的门框 + 上升箭头 -->
   <path d="M18 70 18 26 62 26 62 70" fill="none" stroke="#06b6d4" stroke-width="2.6" stroke-linejoin="miter"/>
-  <path d="M18 70 18 48 40 48 40 70Z" fill="#0a2836"/>
-  <path d="M62 70 62 48 40 48 40 70Z" fill="#0e3d52"/>
-  <path d="M40 10 54 28 46 28 46 44 34 44 34 28 26 28Z" fill="#0a2836" stroke="#06b6d4" stroke-width="2" stroke-linejoin="miter"/>
-  <path d="M40 10 54 28 40 28Z" fill="#22d3ee"/>
+  <path d="M18 70 18 48 40 48 40 70Z" fill="#0a2836" fill-opacity=".5"/>
+  <path d="M62 70 62 48 40 48 40 70Z" fill="#0e3d52" fill-opacity=".5"/>
+  <path d="M40 10 54 28 46 28 46 44 34 44 34 28 26 28Z" fill="#0a2836" stroke="#06b6d4" stroke-width="2" stroke-linejoin="miter" fill-opacity=".5"/>
+  <path d="M40 10 54 28 40 28Z" fill="#22d3ee" fill-opacity=".72"/>
   <path d="M10 70 70 70" fill="none" stroke="#06b6d4" stroke-width="2.6"/>
 </svg>

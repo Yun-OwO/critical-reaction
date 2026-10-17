@@ -19,19 +19,19 @@
 
   <path d="M29 73 58 52 86 30" fill="none" stroke="#a78bfa" stroke-width="3" stroke-linejoin="miter"/>
 
-  <rect x="18" y="62" width="22" height="22" fill="#1b1230" stroke="#a78bfa" stroke-width="1.6"/>
-  <path d="M18 73 29 62 29 73Z" fill="#4c3a7a"/>
+  <rect x="18" y="62" width="22" height="22" fill="#1b1230" stroke="#a78bfa" stroke-width="1.6" fill-opacity=".5"/>
+  <path d="M18 73 29 62 29 73Z" fill="#4c3a7a" fill-opacity=".62"/>
   <g clip-path="url(#s1)" stroke="#2e1f52" stroke-width="1"><path d="M16 78H42M16 82H42"/></g>
 
-  <rect x="46" y="40" width="24" height="24" fill="#1b1230" stroke="#c4b5fd" stroke-width="1.8"/>
-  <path d="M46 52 58 40 58 52Z" fill="#6d5bb5"/>
+  <rect x="46" y="40" width="24" height="24" fill="#1b1230" stroke="#c4b5fd" stroke-width="1.8" fill-opacity=".5"/>
+  <path d="M46 52 58 40 58 52Z" fill="#6d5bb5" fill-opacity=".62"/>
   <g clip-path="url(#s2)" stroke="#2e1f52" stroke-width="1"><path d="M44 58H72M44 62H72"/></g>
 
-  <rect x="76" y="20" width="20" height="20" fill="#1b1230" stroke="#a78bfa" stroke-width="1.6"/>
-  <path d="M76 30 86 20 86 30Z" fill="#4c3a7a"/>
+  <rect x="76" y="20" width="20" height="20" fill="#1b1230" stroke="#a78bfa" stroke-width="1.6" fill-opacity=".5"/>
+  <path d="M76 30 86 20 86 30Z" fill="#4c3a7a" fill-opacity=".62"/>
   <g clip-path="url(#s3)" stroke="#2e1f52" stroke-width="1"><path d="M74 34H98"/></g>
 
   <!-- 交联点 -->
-  <rect x="24" y="22" width="14" height="14" fill="#0f1226" stroke="#eafbff" stroke-width="1.4"/>
+  <rect x="24" y="22" width="14" height="14" fill="#0f1226" stroke="#eafbff" stroke-width="1.4" fill-opacity=".5"/>
   <path d="M24 29 31 22 31 29Z" fill="#9fb4c9"/>
 </svg>

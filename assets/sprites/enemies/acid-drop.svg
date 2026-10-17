@@ -16,8 +16,8 @@
     <clipPath id="right"><path d="M48 8 82 52 76 84 48 84Z"/></clipPath>
   </defs>
 
-  <path d="M48 8 82 52 76 84 20 84 14 52Z" fill="#1c0a24" stroke="#c084fc" stroke-width="1.8" stroke-linejoin="miter"/>
-  <path d="M48 8 14 52 48 52Z" fill="#4b2170"/>
+  <path d="M48 8 82 52 76 84 20 84 14 52Z" fill="#1c0a24" stroke="#c084fc" stroke-width="1.8" stroke-linejoin="miter" fill-opacity=".5"/>
+  <path d="M48 8 14 52 48 52Z" fill="#4b2170" fill-opacity=".5"/>
   <g clip-path="url(#right)" stroke="#3a1550" stroke-width="1">
     <path d="M50 24H92M50 31H92M50 38H92M50 45H92M50 52H92M50 59H92M50 66H92M50 73H92M50 80H92"/>
   </g>
@@ -26,6 +26,6 @@
   <rect x="14" y="52" width="68" height="3" fill="#e9d5ff" opacity=".75"/>
 
   <!-- 酸核：正圆 -->
-  <circle cx="48" cy="66" r="9" fill="#150620" stroke="#f3e8ff" stroke-width="1.4"/>
-  <path d="M48 57A9 9 0 0 0 39 66 9 9 0 0 0 48 66Z" fill="#c084fc"/>
+  <circle cx="48" cy="66" r="9" fill="#150620" stroke="#f3e8ff" stroke-width="1.4" fill-opacity=".5"/>
+  <path d="M48 57A9 9 0 0 0 39 66 9 9 0 0 0 48 66Z" fill="#c084fc" fill-opacity=".72"/>
 </svg>

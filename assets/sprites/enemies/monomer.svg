@@ -16,8 +16,8 @@
     <clipPath id="lowhalf"><path d="M18 48 78 48 78 66 48 84 18 66Z"/></clipPath>
   </defs>
 
-  <path d="M48 12 78 30 78 66 48 84 18 66 18 30Z" fill="#0f1526" stroke="#67e8f9" stroke-width="1.8" stroke-linejoin="miter"/>
-  <path d="M18 48 48 12 78 30 78 48Z" fill="#1c4a5c"/>
+  <path d="M48 12 78 30 78 66 48 84 18 66 18 30Z" fill="#0f1526" stroke="#67e8f9" stroke-width="1.8" stroke-linejoin="miter" fill-opacity=".5"/>
+  <path d="M18 48 48 12 78 30 78 48Z" fill="#1c4a5c" fill-opacity=".62"/>
   <g clip-path="url(#lowhalf)" stroke="#123243" stroke-width="1">
     <path d="M14 58H82M14 64H82M14 70H82M14 76H82"/>
   </g>
@@ -31,6 +31,6 @@
   </g>
 
   <!-- 中心反应位 -->
-  <circle cx="48" cy="48" r="10" fill="#07161e" stroke="#eafbff" stroke-width="1.5"/>
+  <circle cx="48" cy="48" r="10" fill="#07161e" stroke="#eafbff" stroke-width="1.5" fill-opacity=".5"/>
   <path d="M48 38A10 10 0 0 0 38 48 10 10 0 0 0 48 48Z" fill="#67e8f9"/>
 </svg>
