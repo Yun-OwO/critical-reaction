@@ -113,7 +113,7 @@ export function bakeAoGrid(
   originZ: number,
   blockers: ReadonlyArray<{ x: number; z: number; half: number }>,
   profile: AoProfile = AO_PRESETS.balanced
-): Float32Array {
+): Float32Array<ArrayBuffer> {
   const out = new Float32Array(gw * gh);
   for (let j = 0; j < gh; j += 1) {
     for (let i = 0; i < gw; i += 1) {
@@ -127,7 +127,7 @@ export function bakeAoGrid(
 
 /** 双线性采样 AO 网格（越界返回 0，表示该处无遮蔽）。 */
 export function sampleAo(
-  grid: Float32Array,
+  grid: Float32Array<ArrayBuffer>,
   gw: number,
   gh: number,
   cellSize: number,

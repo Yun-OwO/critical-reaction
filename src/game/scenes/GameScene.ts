@@ -19,6 +19,7 @@ import { contactShadow } from '../visual/AoBaker';
 import { HexHalo, DEFAULT_HEX_HALO, DEFAULT_PLAYER_HEX_HALO } from '../visual/HexHalo';
 import { LightPool, PLAYER_LIGHT_POOL, createLightPoolTexture } from '../visual/LightPool';
 import { createBoonBeamTexture } from '../visual/lightBeam';
+import { OcclusionComposer, type Occluder } from '../visual/OcclusionComposer';
 import { WorldPostFx } from '../visual/WorldPostFx';
 import { iconSvg, resolveIconName } from '../visual/iconPaths';
 import { canSpend, couponsForChest, couponsForRoom, nextSpectrumGoal, rollShop, settleCoupons, spendCoupons, unlockedSpectrum, type ShopSlot } from '../data/shop';
@@ -787,6 +788,13 @@ export class GameScene extends Phaser.Scene {
     );
     const fxProfile = getVisualProfile();
     this.fx.setBudget(fxProfile.maxParticles, fxProfile.particleScale);
+    // 共享 AO 合成层（T07）。地面材质默认走 §C3 的「地面金属」参数。
+    this.occlusion = new OcclusionComposer(this, { cellSize: 22 });
+    this.occlusion.setMaterial('floorMetal');
+    // 地面高光带暂不启用：AO 层本身已经有可测的压暗，而整屏叠一条宽高光带
+    // 会在暗底场景里把地砖对比压平（实测两者叠起来整屏亮度差 28.9/765）。
+    // 材质参数仍然完整生效（setMaterial 换纹理），A/B 见 tools/occlusion-check.mjs。
+    this.occlusion.setSheenVisible(false);
     resetRun();
     // 本局禁用祝福（卫戍协议「每局禁用盟约」简化版）：强制换 build 防背版
     gameState.disabledBoons = sampleDisabledBoons(BOON_POOL, BALANCE.upgrades.runDisabledCount);
@@ -1082,6 +1090,9 @@ export class GameScene extends Phaser.Scene {
     // 密度场 → 低分辨率云层（ADD）。这是「软云雾」真正被看见的那一步：
     // 在此之前密度只停在浮点缓冲里，屏幕上只有离散微粒。
     this.vaporRenderer.composite();
+    // T07 共享 AO 合成：一帧一次纹理上传 + 一个 draw call，与场上物体数无关。
+    // 深度固定在地面(0)之上、地面光池(1)之下 —— 灯芯在绘制顺序上免疫。
+    this.renderOcclusion();
     if (this.playerDying) {
       this.playerBody.setAcceleration(0, 0);
       return;
@@ -1534,6 +1545,44 @@ export class GameScene extends Phaser.Scene {
   }
 
   /**
+   * 收集本帧的动态接触遮蔽体并合成 AO 层（T07）。
+   *
+   * 收集对象刻意只包含「贴着地面的实体」：玩家、敌人、Boss、弹体。
+   * 发光主体（光池、光晕、六边形光晕）标 `emissive: true`，
+   * 由 `shouldOccludeEmissive()` 在合成层统一剔除——
+   * 规则只有一处，而不是每个生成点各自判断。
+   */
+  private renderOcclusion(): void {
+    const cam = this.cameras.main;
+    const zoom = cam.zoom || 1;
+    const spanX = this.scale.width / (2 * zoom) + 140;
+    const spanY = this.scale.height / (2 * zoom) + 140;
+    const occluders: Occluder[] = [];
+    const profile = getVisualProfile();
+    const add = (x: number, y: number, radius: number, strength: number, emissive = false): void => {
+      if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+      occluders.push({ x, y, radius, strength, emissive });
+    };
+    if (this.player) {
+      const cs = contactShadow(0, 92, { radius: 16, strength: 0.28, contactAlpha: profile.shadowAlpha });
+      add(this.player.x, this.player.y + cs.outer.offsetY, cs.outer.displayWidth / 2, cs.outer.alpha);
+    }
+    for (const e of this.enemies) {
+      if (!e.view.visible) continue;
+      add(e.view.x, e.view.y + e.view.displayHeight * 0.34, e.view.displayWidth * 0.34, profile.shadowAlpha * 0.8);
+    }
+    const boss = this.boss;
+    if (boss?.view.visible) {
+      add(boss.view.x, boss.view.y + boss.view.displayHeight * 0.34, boss.view.displayWidth * 0.32, profile.shadowAlpha * 0.9);
+    }
+    for (const pr of this.projectiles) {
+      if (!pr.view?.visible) continue;
+      add(pr.view.x, pr.view.y + 8, 14, profile.shadowAlpha * 0.45);
+    }
+    this.occlusion.render(cam.scrollX + cam.width / 2, cam.scrollY + cam.height / 2, spanX, spanY, occluders);
+  }
+
+  /**
    * 屏震请求。强度与时长分级来自 feedback.ts，并交由 ShakeGovernor 治理：
    * 更强的冲击覆盖，更弱的冲击不打断正在进行的强震（否则连击会把爆炸震感洗掉）。
    */
@@ -1623,6 +1672,8 @@ export class GameScene extends Phaser.Scene {
    */
   private readonly vapor = new VaporField(undefined, 0x5eed1e);
   private vaporRenderer!: VaporRenderer;
+  /** 共享 AO 合成层（T07）：一张 MULTIPLY 精灵，不逐物体加 filter。 */
+  private occlusion!: OcclusionComposer;
   /** 反应层数全局伤害倍率 */
   private reactionDamageMult(): number {
     return reactionDamageMult(gameState.reactionLayers, BALANCE.reaction.damagePerLayer, this.reactionMilestoneBonus);
@@ -7969,6 +8020,13 @@ export class GameScene extends Phaser.Scene {
     const terrain = generateTerrain(
       this.runSeed, this.worldWidth, this.worldHeight,
       this.diamondA, this.diamondB, this.diamondCx, this.diamondCy
+    );
+    // T07：把地形块烘成房间级静态 AO（墙脚 / 凹角）。
+    // 障碍块在屏幕平面上是「宽 w、高 h 的矩形」，取其半宽作为足迹半径。
+    // 只在这里烘一次，运行期只做子窗口拷贝 + 动态接触 splat。
+    this.occlusion.bakeRoom(
+      0, 0, this.worldWidth, this.worldHeight,
+      terrain.blocks.filter(b => b.collidable).map(b => ({ x: b.x, z: b.y, half: Math.max(b.w, b.h) / 2 }))
     );
     const terrainGfx = this.add.graphics().setDepth(-1.5); // 网格之下、环境光之上：透过半透明网格读出地形
     for (const t of terrain.tints) {
