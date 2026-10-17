@@ -56,20 +56,20 @@ export const BLOOM_TIERS: Record<'low' | 'medium' | 'high', BloomTierSpec> = {
   low: {
     enabled: true,
     scales: 1,
-    near: { threshold: 0.34, blurRadius: 4, blurSteps: 2, blurQuality: 0, blendAmount: 0.3 },
-    far: { threshold: 0.44, blurRadius: 8, blurSteps: 2, blurQuality: 0, blendAmount: 0.16 }
+    near: { threshold: 0.28, blurRadius: 4, blurSteps: 2, blurQuality: 0, blendAmount: 0.42 },
+    far: { threshold: 0.38, blurRadius: 8, blurSteps: 2, blurQuality: 0, blendAmount: 0.24 }
   },
   medium: {
     enabled: true,
     scales: 2,
-    near: { threshold: 0.32, blurRadius: 6, blurSteps: 3, blurQuality: 1, blendAmount: 0.36 },
-    far: { threshold: 0.42, blurRadius: 14, blurSteps: 3, blurQuality: 1, blendAmount: 0.22 }
+    near: { threshold: 0.26, blurRadius: 6, blurSteps: 3, blurQuality: 1, blendAmount: 0.5 },
+    far: { threshold: 0.36, blurRadius: 14, blurSteps: 3, blurQuality: 1, blendAmount: 0.32 }
   },
   high: {
     enabled: true,
     scales: 2,
-    near: { threshold: 0.3, blurRadius: 8, blurSteps: 4, blurQuality: 2, blendAmount: 0.4 },
-    far: { threshold: 0.4, blurRadius: 20, blurSteps: 4, blurQuality: 2, blendAmount: 0.28 }
+    near: { threshold: 0.24, blurRadius: 8, blurSteps: 4, blurQuality: 2, blendAmount: 0.56 },
+    far: { threshold: 0.34, blurRadius: 20, blurSteps: 4, blurQuality: 2, blendAmount: 0.4 }
   }
 };
 

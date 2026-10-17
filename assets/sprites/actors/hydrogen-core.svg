@@ -1,44 +1,53 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
   <!--
-    玩家 · 氢核（简洁几何纵切）
+    玩家 · 氢核（2026-10-17 重绘：提亮整体，保住几何语言）
+
     视觉语言（规格 R02/R03/R12）：
-      · 简洁几何：只用正圆 + 菱形，不用有机曲线
-      · 霓虹勾线：1.6–2px 细描边，颜色即身份（玩家=青）
+      · 简洁几何：正圆 + 菱形 + 直勾线，不用有机曲线
+      · 霓虹勾线：2–2.6px 描边，颜色即身份（玩家 = 青 #45e8ff）
       · 明显明暗面：受光面与暗面**硬边分割**，不用渐变
-      · 暗面均匀排线：等距直线排线，不切割外轮廓
-    刻意不用：径向辉光、线性渐变、厚外壳、拟物高光。
+      · 暗面均匀排线：等距直线，不切割外轮廓
+
+    为什么这一版整体提亮：
+      上一版的底色 #0b1424 / 亮面 #12405a 在暗背景里几乎没有明度差，
+      用户反馈「画面整体很暗、发光不明显」。
+      这一版把暗面提到 #12354f（仍然明显是暗面，但不再和背景糊在一起），
+      亮面提到 #3d9fc4，并把青色描边加粗到 2.6px。
+      关键：明度层次拉开了，纯靠亮度差就能读出体积，不必靠发光补。
   -->
   <defs>
     <clipPath id="disc"><circle cx="64" cy="64" r="36"/></clipPath>
-    <clipPath id="half"><path d="M64 28 100 64 64 100 28 64Z"/></clipPath>
+    <clipPath id="darkHalf"><path d="M64 28 100 64 64 100Z"/></clipPath>
+    <clipPath id="litHalf"><path d="M64 28 28 64 64 100Z"/></clipPath>
   </defs>
 
-  <!-- 暗面本体（深色底 + 霓虹勾线） -->
-  <circle cx="64" cy="64" r="36" fill="#0b1424" stroke="#45e8ff" stroke-width="2"/>
+  <!-- 本体：暗面本体 + 更粗的霓虹勾线 -->
+  <circle cx="64" cy="64" r="36" fill="#12354f" stroke="#45e8ff" stroke-width="2.6"/>
 
-  <!-- 受光面：左上硬边亮面（正圆被一条直弦切开，不用渐变） -->
-  <path d="M64 28A36 36 0 0 0 28 64 36 36 0 0 0 64 100Z" fill="#12405a"/>
-  <path d="M64 28A36 36 0 0 0 28 64" fill="none" stroke="#8ef0ff" stroke-width="1.6" stroke-opacity=".85"/>
+  <!-- 亮面：左上半，硬边切出（不是渐变） -->
+  <path d="M64 28A36 36 0 0 0 28 64 36 36 0 0 0 64 100Z" fill="#3d9fc4"/>
+  <!-- 亮暗交界：一条更亮的勾线，把「两个面」的交界读出来 -->
+  <path d="M64 28A36 36 0 0 0 28 64 36 36 0 0 0 64 100" fill="none" stroke="#a5f3ff" stroke-width="1.8" stroke-opacity=".95"/>
 
-  <!-- 暗面均匀排线：等距 6px、45°，只出现在暗面 -->
-  <g clip-path="url(#disc)" stroke="#1b2a44" stroke-width="1">
-    <path d="M20 74H108M20 80H108M20 86H108M20 92H108M20 98H108M20 104H108"/>
+  <!-- 暗面均匀排线（等距 6px，只落在暗面） -->
+  <g clip-path="url(#darkHalf)" stroke="#1f4a6b" stroke-width="1.2">
+    <path d="M62 66H108M62 72H108M62 78H108M62 84H108M62 90H108M62 96H108"/>
   </g>
-  <!-- 亮面同规格排线（更亮一档，暗示同一材质的两面） -->
-  <g clip-path="url(#half)" stroke="#2a6a8c" stroke-width="1" stroke-opacity=".7">
-    <path d="M20 40H108M20 46H108M20 52H108M20 58H108"/>
+  <!-- 亮面对应排线（同一材质的两面，用同一间距但更亮） -->
+  <g clip-path="url(#litHalf)" stroke="#6fc9e8" stroke-width="1.2" stroke-opacity=".75">
+    <path d="M20 38H66M20 44H66M20 50H66M20 56H66"/>
   </g>
 
-  <!-- 活性菱形面：硬边两分面 -->
-  <path d="M64 44 82 64 64 84 46 64Z" fill="#0d2c3d" stroke="#a5f3ff" stroke-width="1.4" stroke-linejoin="miter"/>
-  <path d="M64 44 82 64 64 64Z" fill="#7fe6ff"/>
+  <!-- 活性菱形面：硬边两分 -->
+  <path d="M64 42 84 64 64 86 44 64Z" fill="#0e2c42" stroke="#bff4ff" stroke-width="1.8" stroke-linejoin="miter"/>
+  <path d="M64 42 84 64 64 64Z" fill="#8ef0ff"/>
 
-  <!-- 氢核：正圆亮芯 + 勾线 -->
-  <circle cx="64" cy="64" r="10" fill="#0a1626" stroke="#eafbff" stroke-width="1.6"/>
-  <circle cx="64" cy="64" r="4" fill="#eafbff"/>
+  <!-- 氢核：亮芯 + 勾线，是整个角色最亮的一点 -->
+  <circle cx="64" cy="64" r="12" fill="#0a2b3f" stroke="#ffffff" stroke-width="2"/>
+  <circle cx="64" cy="64" r="5" fill="#ffffff"/>
 
-  <!-- 外圈定位刻度：三段短线，勾线语言 -->
-  <g stroke="#45e8ff" stroke-width="1.4" stroke-opacity=".8">
-    <path d="M64 20v6M64 102v6M20 64h6M102 64h6"/>
+  <!-- 外圈定位刻度：四段短线，勾线语言 -->
+  <g stroke="#67e8f9" stroke-width="2" stroke-opacity=".9" stroke-linecap="round">
+    <path d="M64 18v7M64 103v7M18 64h7M103 64h7"/>
   </g>
 </svg>

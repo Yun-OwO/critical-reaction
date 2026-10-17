@@ -190,7 +190,7 @@ export const BALANCE = {
     runDisabledCount: 2
   },
   /**
-   * 局内经济：催化券（局内货币）与诡商货架。
+   * 局内经济：样本（局内货币）与诡商货架。
    *
    * 定价全部取 5 的倍数是**硬约束**（`priceAnchor`），抄 Hades 的可预期性：
    * Charon 的 150 Obols 之所以让人敢花钱，就是因为玩家能心算「还差多少」。
@@ -207,7 +207,7 @@ export const BALANCE = {
     gearFromLayer: 1,
     dyeFromLayer: 2,
     evolutionFromLayer: 3,
-    /** 战斗房清空的基础券奖励 */
+    /** 战斗房清空的基础样本奖励 */
     couponsPerRoom: 8,
     /** 按房间深度的递增（每深入一间） */
     couponsPerDepth: 2,
@@ -215,11 +215,11 @@ export const BALANCE = {
     eliteMultiplier: 2,
     /** 宝箱奖励 */
     couponsPerChest: 20,
-    /** 结算折算：撤离成功时 1 券 = N 样本 */
+    /** 结算折算：撤离成功时 1 局内样本 = N 局外样本（0.5 = 撤离折扣） */
     couponToSample: 0.5,
     /**
      * 定向投资（对标集成战略「前瞻性投资」）：
-     * 每次 1 券 → 投资储备余额 +1，余额**跨局继承**，用于解锁色谱图鉴。
+     * 每次 1 样本 → 投资储备余额 +1，余额**跨局继承**，用于解锁色谱图鉴。
      */
     investUnit: 1,
     investReserveCap: 120,
@@ -271,7 +271,7 @@ export function validateBalance(): string[] {
   if (e2.shopSlots < e2.guaranteedRarePerLayer) {
     issues.push('货架格数必须 ≥ 保底稀有数，否则「每层必有提纯台」无法兑现');
   }
-  if (e2.couponToSample <= 0) issues.push('催化券折算率必须为正');
+  if (e2.couponToSample <= 0) issues.push('局内样本折算率必须为正');
   if (e2.investReserveCap <= 0) issues.push('投资储备上限必须为正');
   return issues;
 }

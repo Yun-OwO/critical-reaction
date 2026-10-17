@@ -28,9 +28,9 @@ import { computeEvolutionStats, describeEvolution, NEUTRAL_EVOLUTION_STATS, type
 /**
  * 诡商摊位（局内商店）。
  *
- * 从「一个样本价的单件商品」升级为「4 格货架、用催化券定价」：
- * - 用券而不是用样本，是因为样本是**要带出去**的资源（撤离倍率/损坏率都作用在它上面），
- *   在局内花掉它等于主动放弃撤离收益；而券除了兑现和投资之外没有别的出口。
+ * 从「一个样本价的单件商品」升级为「4 格货架」。
+ * 2026-10-17：取消独立的「催化券」，直接花样本（用户要求）。
+ * 花掉的样本就是放弃的撤离收益（撤离按 0.5 折算），取舍因此更直观。
  *   两者构成一个清晰的抉择：**带出去，还是现在换成战力**。
  * - 货架按层数推进内容，且每层保底稀有，详见 data/shop.ts 的注释。
  */
@@ -688,7 +688,7 @@ export class GameScene extends Phaser.Scene {
           ${row('伤害倍率', `×${(st.damageMult * this.evolutionStats.damageMult * this.gearDamageMult * this.weaponMods.damageMult).toFixed(2)}`)}
           ${row('电子压制', `×${pressure.toFixed(2)}（伤害%已转译）`)}
           ${row('催化层数', gameState.reactionLayers + ' / ' + BALANCE.reaction.layerCap + '（伤害 +' + (BALANCE.reaction.damagePerLayer * gameState.reactionLayers * 100).toFixed(1) + '%）')}
-          ${row('催化券', `${gameState.coupons} 券`)}
+          ${row('持有样本', `${gameState.coupons} 样本（局内可花）`)}
           ${this.evolutionStats.filledSlots > 0
             ? row('染色进化', describeEvolution(this.evolutionStats) + `（${this.evolutionStats.filledSlots} 槽）`)
             : row('染色进化', '未进化 · 注入染料后按混合色推导')}
@@ -1073,10 +1073,13 @@ export class GameScene extends Phaser.Scene {
     this.vaporRenderer.resize({
       // cellSize 必须与微粒核半径同量级：格比粒子大时密度只会落在少数格上，
       // 上采样后云层呈块状（实测 24px 格时 72 粒只点亮 5 格）。
-      cellSize: 14,
-      // 半覆盖半径 → 总边长 2·span 世界单位。云雾要罩住整个可视区
-      // （相机构图下约 1600–1900 世界单位宽），720 只够中心一小块。
-      span: 1100,
+      // cellSize 与 span 直接决定网格**面积**，而累积/模糊/写像素三处的成本
+      // 都与格数成正比：158² 网格实测 composite 2.85ms/帧，压到 118² 后约 1.1ms。
+      // cellSize 取 18：再往上 Cloud LIN 上采样后就开始露方格台阶。
+      cellSize: 18,
+      // 半覆盖半径 → 总边长 2·span。屏幕在高画质下约 1180 世界单位宽，
+      // 取 560（总边长 1120）刚好覆盖视口 + 余量，不必用 1100。
+      span: 560,
       centerX: this.player ? this.player.x : this.diamondCx,
       centerY: this.player ? this.player.y : this.diamondCy,
       alpha: getVisualProfile().vaporCloudAlpha,
@@ -1848,22 +1851,23 @@ export class GameScene extends Phaser.Scene {
         ctx.closePath();
       };
       // 格内极淡填充：地面读作"铺了半透明格栅板"而非纯线条，同时保持通透
-      ctx.fillStyle = 'rgba(24, 44, 60, 0.16)';
+      ctx.fillStyle = 'rgba(34, 62, 86, 0.34)';
       for (const p of centers) { diamondPath(p[0], p[1]); ctx.fill(); }
       // 双层描边：暗宽线打底 + 亮细线提亮，读作蚀刻在金属板上的晶格
       ctx.lineWidth = 2;
-      ctx.strokeStyle = 'rgba(28, 62, 84, 0.8)';
+      ctx.strokeStyle = 'rgba(44, 96, 128, 0.95)';
       for (const p of centers) { diamondPath(p[0], p[1]); ctx.stroke(); }
       ctx.lineWidth = 1;
-      ctx.strokeStyle = 'rgba(74, 132, 164, 0.7)';
+      ctx.strokeStyle = 'rgba(104, 176, 214, 0.9)';
       for (const p of centers) { diamondPath(p[0], p[1]); ctx.stroke(); }
       canvasTex!.refresh();
     }
+    // alpha 0.55 → 0.72：网格同时承担「地面可见度」，压得太低时整屏只剩背景色
     const gridTile = this.add.tileSprite(this.diamondCx, this.diamondCy, this.worldWidth, this.worldHeight, texKey)
-      .setAlpha(0.55);
+      .setAlpha(0.72);
     // 网格呼吸：6.5s 极缓明暗振荡，实验室「通电」感（不新增绘制调用）
     this.tweens.add({
-      targets: gridTile, alpha: { from: 0.45, to: 0.62 },
+      targets: gridTile, alpha: { from: 0.64, to: 0.8 },
       duration: 6500, yoyo: true, repeat: -1, ease: 'Sine.inOut'
     });
     // Grid glow highlights at intersections
@@ -2432,14 +2436,14 @@ export class GameScene extends Phaser.Scene {
   }
 
   /**
-   * 发催化券：局内货币的统一入口。
-   * 单独抽出来是因为局内券是投资系统的燃料——每一笔来源都必须能对账，
+   * 发样本：局内货币的统一入口（2026-10-17 起不再有独立的「券」）。
+   * 单独抽出来是因为局内样本是投资系统的燃料——每一笔来源都必须能对账，
    * 不然玩家算不清「我这一局到底赚了多少、够不够买那个」。
    */
   private grantCoupons(amount: number, source: string): void {
     if (amount <= 0) return;
     gameState.coupons += amount;
-    this.showFloatingText(this.player.x, this.player.y - 128, `${source} +${amount} 券`, '#67E8F9');
+    this.showFloatingText(this.player.x, this.player.y - 128, `${source} +${amount} 样本`, '#67E8F9');
     this.playSfx('coupon', 0.55);
   }
 
@@ -2482,8 +2486,8 @@ export class GameScene extends Phaser.Scene {
       this.applyReward(this.roomDef.reward, '精英房');
       if (this.roomDef.gearDrop) this.spawnGearDrop(this.roomDef.gearDrop, this.player.x + this.rng.between(-160, 160), this.player.y + this.rng.between(-110, 110));
     }
-    // 战斗房出催化券：同层内越深入给得越多，精英翻倍。
-    // 这是局内唯一的稳定券来源，所以它同时也是「要不要继续往深处推」的经济学依据。
+    // 战斗房出样本：同层内越深入给得越多，精英翻倍。
+    // 这是局内唯一的稳定样本来源，所以它同时也是「要不要继续往深处推」的经济学依据。
     if (this.roomDef.type === 'combat' || this.roomDef.type === 'elite' || this.roomDef.type === 'boss') {
       this.grantCoupons(
         couponsForRoom(gameState.roomIndex, this.roomDef.type === 'elite'),
@@ -3373,7 +3377,7 @@ export class GameScene extends Phaser.Scene {
     }
     if (this.merchant) {
       // 货架：4 个独立可交互展台，走到跟前才亮起来，按 E 买这一格
-      this.merchant.title.setText(`⚗ 诡商 · 持有 ${gameState.coupons} 券`);
+      this.merchant.title.setText(`⚗ 诡商 · 持有 ${gameState.coupons} 样本`);
       for (const stand of this.merchant.stands) {
         if (stand.bought) continue;
         const near = Phaser.Math.Distance.Between(this.player.x, this.player.y, stand.view.x, stand.view.y) < 130;
@@ -3384,7 +3388,7 @@ export class GameScene extends Phaser.Scene {
           return;
         }
       }
-      // 投资台：与货架同用 E，但作用完全相反（花券换跨局进度而非战力）
+      // 投资台：与货架同用 E，但作用完全相反（花样本换跨局进度而非战力）
       const inv = this.merchant.investStand;
       if (inv) {
         const nearInv = Phaser.Math.Distance.Between(this.player.x, this.player.y, inv.view.x, inv.view.y) < 130;
@@ -3633,7 +3637,7 @@ export class GameScene extends Phaser.Scene {
     const p = this.player;
     if (o.coupons) {
       gameState.coupons = Math.max(0, gameState.coupons + o.coupons);
-      if (o.coupons > 0) this.showFloatingText(p.x, p.y - 128, `+${o.coupons} 券`, '#67E8F9');
+      if (o.coupons > 0) this.showFloatingText(p.x, p.y - 128, `+${o.coupons} 样本`, '#67E8F9');
     }
     if (o.ehp) {
       gameState.ehp = Math.max(0, gameState.ehp + o.ehp);
@@ -3832,7 +3836,8 @@ export class GameScene extends Phaser.Scene {
       .setOrigin(0.5, 1)
       .setBlendMode(Phaser.BlendModes.ADD)
       .setTint(school.primary)
-      .setAlpha(0.5)
+      .setAlpha(0.72)
+      .setScale(0.62)          // 纹理是 260×340，按画面比例收到实际观感
       .setDepth(8);
     this.tweens.add({
       targets: beam,
@@ -3951,7 +3956,7 @@ export class GameScene extends Phaser.Scene {
     this.cameraShake(60, 0.002);
     this.playSfx('click', 0.8);
     this.applyReward(reward, '宝箱');
-    // 宝箱是局内最大的稳定券来源，值得专门绕路去开
+    // 宝箱是局内最大的稳定样本来源，值得专门绕路去开
     this.grantCoupons(couponsForChest(), '宝箱');
     if (this.chest.gearDrop) this.spawnGearDrop(this.chest.gearDrop, x, y + 70);
     emit('treasure', { kind: reward.kind, amount: reward.amount });
@@ -4059,7 +4064,7 @@ export class GameScene extends Phaser.Scene {
     }).setOrigin(0.5).setDepth(7);
     this.roomProps.push(icon);
     this.tweens.add({ targets: icon, y: icon.y - 8, duration: 1200, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
-    const title = this.add.text(pos.x, pos.y - 68, `⚗ 诡商 · 持有 ${gameState.coupons} 券`, {
+    const title = this.add.text(pos.x, pos.y - 68, `⚗ 诡商 · 持有 ${gameState.coupons} 样本`, {
       color: '#D8B4FE', fontFamily: FONT_STACK, fontSize: '16px', align: 'center'
     }).setOrigin(0.5).setDepth(7);
     this.roomProps.push(title);
@@ -4086,7 +4091,7 @@ export class GameScene extends Phaser.Scene {
     const ip = this.clampToPlayArea(pos.x, pos.y + 290);
     const investView = this.add.rectangle(ip.x, ip.y, 116, 58, 0x1a1030, 0.55)
       .setStrokeStyle(2, 0xb07cff, 0.9).setDepth(6);
-    const investLabel = this.add.text(ip.x, ip.y, '◈ 定向投资\n[E] 投入 1 券', {
+    const investLabel = this.add.text(ip.x, ip.y, '◈ 定向投资\n[E] 投入 1 样本', {
       color: '#B07CFF', fontFamily: FONT_STACK, fontSize: '13px', align: 'center'
     }).setOrigin(0.5).setDepth(7);
     this.roomProps.push(investView, investLabel);
@@ -4095,15 +4100,15 @@ export class GameScene extends Phaser.Scene {
 
   /** 货架文案：价格必须一眼可见且能心算（定价全是 5 的倍数，见 data/shop.ts）。 */
   private shopSlotText(slot: ShopSlot): string {
-    return `${slot.name}\n${slot.price} 券\n[E] 购买`;
+    return `${slot.name}\n${slot.price} 样本\n[E] 购买`;
   }
 
-  /** 买下货架上的一件商品：扣券 → 应用效果 → 标记已购。 */
+  /** 买下货架上的一件商品：扣样本 → 应用效果 → 标记已购。 */
   private buyShopSlot(stand: MerchantStand): void {
     if (stand.bought) return;
     const { slot } = stand;
     if (!canSpend(gameState.coupons, slot.price)) {
-      this.showFloatingText(stand.view.x, stand.view.y - 60, `券不足（差 ${slot.price - gameState.coupons}）`, '#FF5C7A');
+      this.showFloatingText(stand.view.x, stand.view.y - 60, `样本不足（差 ${slot.price - gameState.coupons}）`, '#FF5C7A');
       this.playTone(160, 0.1, 'square', 0.08);
       return;
     }
@@ -4119,16 +4124,16 @@ export class GameScene extends Phaser.Scene {
   /**
    * 定向投资（对标集成战略「前瞻性投资」，规格 H1.3）。
    *
-   * 核心取舍：**1 券 → 1 投资储备**，券从局内消失，不折成样本。
+   * 核心取舍：**1 样本 → 1 投资储备**，样本从局内消失，不参与撤离折算。
    * 这是一次故意的自我削弱——用本局战力换跨局解锁进度，所以它必须
    * 「贵」到让玩家犹豫，而不是一个无脑刷的出口。
    *
    * 投入在撤离成功时才累加进 profileState.totalInvested；死亡则随局重置作废，
-   * 与「券只在活着撤离时兑现」保持同一套生死代价。
+   * 与「样本只在活着撤离时兑现」保持同一套生死代价。
    */
   private investCoupons(x: number, y: number, all: boolean): void {
     if (gameState.coupons <= 0) {
-      this.showFloatingText(x, y - 60, '没有可投入的券', '#94A3B8');
+      this.showFloatingText(x, y - 60, '没有可投入的样本', '#94A3B8');
       return;
     }
     // 算式与边界见 planInvestment。关键约束：跨局账在这里**一个字都不能动**——
@@ -4140,7 +4145,7 @@ export class GameScene extends Phaser.Scene {
       all
     );
     if (plan.spend <= 0) {
-      this.showFloatingText(x, y - 60, '没有可投入的券', '#94A3B8');
+      this.showFloatingText(x, y - 60, '没有可投入的样本', '#94A3B8');
       return;
     }
     gameState.coupons = plan.next.coupons;
@@ -4150,7 +4155,7 @@ export class GameScene extends Phaser.Scene {
     const tip = next
       ? `（待兑现 ${gameState.investedThisRun} · 距「${next.name}」还差 ${next.cost - projected}）`
       : '（图鉴已全解锁）';
-    this.showFloatingText(x, y - 70, `投入 ${plan.spend} 券 · 撤离后累计 ${projected}${tip}`, '#B07CFF');
+    this.showFloatingText(x, y - 70, `投入 ${plan.spend} 样本 · 撤离后累计 ${projected}${tip}`, '#B07CFF');
     this.playSfx('upgrade', 0.7);
     this.emitVapor('G1', x, y, -Math.PI / 2, 0xB07CFF, 0.5);
   }
@@ -4203,7 +4208,7 @@ export class GameScene extends Phaser.Scene {
         break;
       }
     }
-    if (this.merchant) this.merchant.title.setText(`⚗ 诡商 · 持有 ${gameState.coupons} 券`);
+    if (this.merchant) this.merchant.title.setText(`⚗ 诡商 · 持有 ${gameState.coupons} 样本`);
   }
 
   private showFloatingText(x: number, y: number, text: string, color: string): void {
@@ -4912,25 +4917,20 @@ export class GameScene extends Phaser.Scene {
     });
     this.time.delayedCall(300, () => trailTimer.remove());
 
-    // 剑锋火花沿横扫轨迹飞溅
-    for (let i = 0; i < 8; i += 1) {
-      const t = i / 8;
+    // 剑锋火花沿横扫轨迹飞溅 → 逸散光雾（用户点名：命中的旧特效要清干净）。
+    // 原先这里每次都新建 8 个 Circle + 8 个 tween；现在沿刀锋弧线发 3 团 G0 雾，
+    // 方向取外法线，于是「沿线被带起来」的走向仍然读得出来，但没有任何逐帧对象。
+    for (let i = 0; i < 3; i += 1) {
+      const t = (i + 0.5) / 3;
       const sweepAngle = angle - sweepHalf + sweepHalf * 2 * t;
-      const sx = px + Math.cos(sweepAngle) * bladeLen;
-      const sy = py + Math.sin(sweepAngle) * bladeLen;
-      const spark = this.add.circle(sx, sy, Phaser.Math.FloatBetween(1.5, 3.5), i % 2 === 0 ? 0xffffff : color, 0.9)
-        .setBlendMode(Phaser.BlendModes.ADD).setDepth(101);
-      const scatter = sweepAngle + Phaser.Math.FloatBetween(-0.7, 0.7);
-      this.tweens.add({
-        targets: spark,
-        x: sx + Math.cos(scatter) * Phaser.Math.FloatBetween(16, 42),
-        y: sy + Math.sin(scatter) * Phaser.Math.FloatBetween(16, 42),
-        alpha: 0, scale: 0.15,
-        // 表现随机：火花寿命不影响战斗结果，必须走独立 FxRng（规格 §D）
-        duration: this.fxRng.between(90, 180),
-        delay: t * 110,
-        onComplete: () => spark.destroy()
-      });
+      this.emitVapor(
+        'G0',
+        px + Math.cos(sweepAngle) * bladeLen,
+        py + Math.sin(sweepAngle) * bladeLen,
+        sweepAngle + (this.fxRng.float() - 0.5) * 0.5,
+        i === 1 ? 0xffffff : color,
+        0.7
+      );
     }
 
     hapticFire();
@@ -5332,25 +5332,18 @@ export class GameScene extends Phaser.Scene {
         this.tweens.add({ targets: container, alpha: 0, duration: 200, delay: perSlashMs - 160 });
         this.time.delayedCall(perSlashMs + 80, () => container.destroy());
 
-        // ---- 火花特效：沿横扫轨迹飞溅 ----
-        for (let i = 0; i < 12; i += 1) {
-          const t = i / 12;
+        // ---- 横扫轨迹上的雾：沿弧线 4 团，取代原先 12 个 Circle + 12 个 tween ----
+        for (let i = 0; i < 4; i += 1) {
+          const t = (i + 0.5) / 4;
           const sweepAngle = aimAngle - sweepHalf + sweepHalf * 2 * t;
-          const sx = px + Math.cos(sweepAngle) * bladeLen;
-          const sy = py + Math.sin(sweepAngle) * bladeLen;
-          const spark = this.add.circle(sx, sy, Phaser.Math.FloatBetween(1.5, 3.5), i % 2 === 0 ? 0xffffff : color, 0.9)
-            .setBlendMode(Phaser.BlendModes.ADD).setDepth(101);
-          const scatter = sweepAngle + Phaser.Math.FloatBetween(-0.7, 0.7);
-          this.tweens.add({
-            targets: spark,
-            x: sx + Math.cos(scatter) * Phaser.Math.FloatBetween(16, 42),
-            y: sy + Math.sin(scatter) * Phaser.Math.FloatBetween(16, 42),
-            alpha: 0,
-            scale: 0.15,
-            duration: this.fxRng.between(90, 180),
-            delay: t * 110,
-            onComplete: () => spark.destroy()
-          });
+          this.emitVapor(
+            'G1',
+            px + Math.cos(sweepAngle) * bladeLen,
+            py + Math.sin(sweepAngle) * bladeLen,
+            sweepAngle + (this.fxRng.float() - 0.5) * 0.5,
+            i % 2 === 0 ? 0xffffff : color,
+            0.5
+          );
         }
 
         // ---- 旋风斩刀光残影：每帧绘制上一段到当前段的扇形，连成一片扫掠光带 ----
@@ -7863,8 +7856,8 @@ export class GameScene extends Phaser.Scene {
         const settled = Math.round((BALANCE.samples.extractionBase + heatBonus) * this.gearSampleMult);
         // 通关撤离：一次性通关奖励（不打折、不吃倍率，账目单列）
         const clearBonus = gameState.runComplete ? BALANCE.samples.finalClearBonus : 0;
-        // 催化券只在「活着撤离」这一步兑现：它是投资系统的燃料，必须死在局内，
-        // 否则就变成第二套局外货币，「牺牲本局战力换跨局进度」这个抉择就不存在了。
+        // 局内样本只在「活着撤离」这一步按 0.5 折算进局外样本。
+        // 折算率就是「局内花掉的样本 = 放弃的撤离收益」，商店因此仍有取舍。
         const couponGain = settleCoupons(gameState.coupons, true);
         const carriedCoupons = gameState.coupons;
         gameState.coupons = 0;
@@ -7875,7 +7868,7 @@ export class GameScene extends Phaser.Scene {
         }
         gameState.samples = gained;
         profileState.samples += gained;
-        // 定向投资兑现：投入的券**不吃结算折扣**，也不折成样本——
+        // 定向投资兑现：投入的样本**不吃结算折扣**，也不重复折成样本——
         // 它换的是跨局解锁进度。死亡则一并作废（investedThisRun 随局重置）。
         const totalAfter = settleInvestment(profileState.totalInvested, gameState.investedThisRun);
         const gained2 = unlockedDelta(profileState.totalInvested, totalAfter, unlockedSpectrum);
@@ -7899,7 +7892,7 @@ export class GameScene extends Phaser.Scene {
             { label: '携带样本', value: `+${carried}` },
             { label: '完成奖励', value: `+${settled}` },
             ...(gameState.runComplete ? [{ label: '通关奖励', value: `+${BALANCE.samples.finalClearBonus}` }] : []),
-            { label: '催化券', value: `${carriedCoupons} 券 → +${couponGain}（撤离才兑现）` },
+            { label: '局内样本', value: `${carriedCoupons} → +${couponGain}（0.5 折算）` },
             { label: '撤离点', value: `×${this.extractionDef.rewardMult}${this.extractionDef.lossRate > 0 ? ` · 损坏 ${Math.round(this.extractionDef.lossRate * 100)}%` : ''}` },
             { label: '入库装备', value: bankedGear > 0 ? `${bankedGear} 件` : '—' },
             { label: '总入账样本', value: `+${gained}`, total: true }

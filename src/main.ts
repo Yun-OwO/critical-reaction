@@ -16,7 +16,7 @@ const gameConfig: Phaser.Types.Core.GameConfig = {
   parent: 'game-root',
   width: resolution.width,
   height: resolution.height,
-  backgroundColor: '#0A0E1A',
+  backgroundColor: '#0E1524',
   input: {
     activePointers: 4
   },

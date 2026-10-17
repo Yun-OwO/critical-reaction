@@ -106,27 +106,27 @@ export interface Biome {
  */
 export const BIOMES: readonly Biome[] = [
   {
-    id: 'crystalline', name: '结晶带', tint: 0x1b3a5c, tintAlpha: 0.16, accent: 0x67e8f9, puddleColor: null,
+    id: 'crystalline', name: '结晶带', tint: 0x1b3a5c, tintAlpha: 0.30, accent: 0x67e8f9, puddleColor: null,
     decorKeys: ['chem-lattice', 'chem-molecule'], density: 0.5,
     terrainTiles: ['biome-tloor', 'biome-tbc'], propTiles: ['tex-flask', 'chem-lattice'], terrainCoverage: 0.55
   },
   {
-    id: 'corrosive', name: '腐蚀沼', tint: 0x14361f, tintAlpha: 0.18, accent: 0x5cffb1, puddleColor: 0x5cffb1,
+    id: 'corrosive', name: '腐蚀沼', tint: 0x14361f, tintAlpha: 0.32, accent: 0x5cffb1, puddleColor: 0x5cffb1,
     decorKeys: ['chem-molecule', 'chem-benzene'], density: 0.6,
     terrainTiles: ['biome-tloor'], propTiles: ['tex-beaker', 'chem-molecule'], terrainCoverage: 0.45
   },
   {
-    id: 'catalytic', name: '催化热土', tint: 0x3a1e10, tintAlpha: 0.2, accent: 0xff8a4c, puddleColor: 0xff8a4c,
+    id: 'catalytic', name: '催化热土', tint: 0x3a1e10, tintAlpha: 0.34, accent: 0xff8a4c, puddleColor: 0xff8a4c,
     decorKeys: ['chem-benzene', 'chem-lattice'], density: 0.45,
     terrainTiles: ['biome-tbc', 'biome-tloor'], propTiles: ['tex-beaker', 'chem-polymer'], terrainCoverage: 0.6
   },
   {
-    id: 'inert', name: '惰性灰域', tint: 0x1c2126, tintAlpha: 0.14, accent: 0x64748b, puddleColor: null,
+    id: 'inert', name: '惰性灰域', tint: 0x1c2126, tintAlpha: 0.28, accent: 0x64748b, puddleColor: null,
     decorKeys: ['chem-lattice', 'chem-polymer'], density: 0.3,
     terrainTiles: ['biome-tloor'], propTiles: ['chem-lattice'], terrainCoverage: 0.35
   },
   {
-    id: 'solvent', name: '溶剂海', tint: 0x122a4a, tintAlpha: 0.16, accent: 0x38bdf8, puddleColor: 0x38bdf8,
+    id: 'solvent', name: '溶剂海', tint: 0x122a4a, tintAlpha: 0.30, accent: 0x38bdf8, puddleColor: 0x38bdf8,
     decorKeys: ['chem-burette', 'chem-benzene'], density: 0.55,
     terrainTiles: ['biome-tbc'], propTiles: ['tex-flask', 'chem-burette'], terrainCoverage: 0.5
   }
@@ -277,7 +277,7 @@ export function generateTerrain(
       // 地形：中频噪声 → 高地亮块 / 洼地暗块
       const tn = terrainNoise.noise(col * opt.terrainScale, row * opt.terrainScale);
       if (tn > 0.42) {
-        tints.push({ x: cx, y: cy, w: opt.cellW, h: opt.cellH, color: biome.accent, alpha: 0.1 });
+        tints.push({ x: cx, y: cy, w: opt.cellW, h: opt.cellH, color: biome.accent, alpha: 0.2 });
       } else if (tn < -0.48) {
         tints.push({ x: cx, y: cy, w: opt.cellW, h: opt.cellH, color: 0x000000, alpha: 0.16 });
       }

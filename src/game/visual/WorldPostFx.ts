@@ -50,7 +50,11 @@ export class WorldPostFx {
     }
     if (webgl && !this.vignette) {
       // 中心保持清楚；UI / 触控在 UIScene 和 DOM，均不经过世界滤镜。
-      this.vignette = camera.filters.external.addVignette(0.5, 0.5, 0.72, 0.08, 0x000000);
+      // 参数：(x, y, radius, strength, color)。
+      // radius 0.72 的暗角内圈太小，画面里一大半面积都被压暗 ——
+      // 用户反馈「整体很暗」有它的一份。0.92 只压最外缘，
+      // strength 0.08 → 0.10 保住「镜头边缘」的暗示但不吃掉亮度。
+      this.vignette = camera.filters.external.addVignette(0.5, 0.5, 0.92, 0.10, 0x000000);
     }
     if (this.vignette) this.vignette.active = this.diagnosticEnabled && settings.ambientEnabled;
     this.onChange();

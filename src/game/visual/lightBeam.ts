@@ -22,8 +22,11 @@ import Phaser from 'phaser';
  */
 export function createBoonBeamTexture(scene: Phaser.Scene, key = 'fx-boon-beam'): string {
   if (scene.textures.exists(key)) return key;
-  const w = 64;
-  const h = 224;
+  // 尺寸由「贴地宽度 / 远端宽度 / 长度」三者决定，而不是一个笼统的 scale。
+  // 上一版 w=64 让贴地端只有 14px 宽 —— 在 1280 宽的画面里几乎看不见。
+  // 现在贴地端 46px、远端 130px、长 340，是一道真正能被读出的光柱。
+  const w = 260;
+  const h = 340;
   const canvas = scene.textures.createCanvas(key, w, h);
   if (!canvas) return '__MISSING';
   const ctx = canvas.getContext();
@@ -31,13 +34,13 @@ export function createBoonBeamTexture(scene: Phaser.Scene, key = 'fx-boon-beam')
 
   const img = ctx.createImageData(w, h);
   const px = img.data;
-  const topHalf = w / 2;      // 顶端半宽（最宽）
-  const botHalf = 7;          // 底端半宽（最窄）
+  const topHalf = w / 2;      // 远端半宽（最宽）
+  const botHalf = 23;         // 贴地端半宽（最窄）
   for (let y = 0; y < h; y += 1) {
     // t: 0 = 图顶（远端）, 1 = 图底（贴地端）。
     // 精灵用 origin(0.5, 1)，所以「图底」才是光束的起点。
     const t = y / (h - 1);
-    // 锥形：贴地端最窄（14px），远端张开（64px）——向上扩散。
+    // 锥形：贴地端最窄（46px），远端张开（260px）——向上扩散。
     const halfW = botHalf + (topHalf - botHalf) * (1 - t);
     // 垂直衰减：贴地端最实，往远端按幂次淡出。
     // （幂次 >1：线性淡出会在半途显得「被切断」，读成两段而不是一道光）

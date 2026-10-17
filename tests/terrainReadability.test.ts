@@ -106,7 +106,9 @@ describe('地面网格：2:1 等距菱形晶格（不是正交网格）', () => 
   });
 
   it('格内半透明填充：通透但读作铺了板材', () => {
-    const m = /fillStyle = 'rgba\(24, 44, 60, (0\.\d+)\)'/.exec(src);
+    // 只约束「半透明且不过重」，不锁具体色值：色值会随整体亮度调整而变化，
+    // 而这条断言的意图是「有填充、但挡不住地表」。
+    const m = /fillStyle = 'rgba\(\d+,\s*\d+,\s*\d+,\s*(0\.\d+)\)'/.exec(src);
     expect(m, '格内填充色未找到').not.toBeNull();
     const alpha = Number(m![1]);
     expect(alpha).toBeGreaterThan(0);

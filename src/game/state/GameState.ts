@@ -94,12 +94,14 @@ export interface GameState {
    */
   carriedGear: string[];
   /**
-   * 局内货币「催化券」：战斗/宝箱/事件产出，局内商店与事件选项消费，结算时折算成样本。
+   * 局内货币：**就是样本**（2026-10-17 起取消独立的「催化券」）。
+   * 战斗/宝箱/事件产出，局内商店与投资消费，撤离时按 0.5 折算进局外样本。
+   * 字段名沿用 `coupons` 以免波及存档，语义与展示一律是「样本」。
    * 与局外的 `ProfileState.samples` 分开——它必须**死在撤离结算那一步**，
    * 否则就变成了第二套局外货币，投资系统也就没有存在意义了。
    */
   coupons: number;
-  /** 本局已投入的催化券总数（撤离成功时累加进局外累计，用于解锁色谱图鉴） */
+  /** 本局已投入的样本总数（撤离成功时累加进局外累计，用于解锁色谱图鉴） */
   investedThisRun: number;
   /** 本局已触发过的事件 id（供 `once` 事件与事件链判定） */
   seenEvents: string[];
@@ -152,7 +154,7 @@ export const gameState: GameState = {
   ownedSpecialBoons: [],
   /** 进化等级（染料 id → 等级） */
   dyeEvolution: {},
-  /** 局内货币「催化券」（见接口注释） */
+  /** 局内样本（见接口注释；字段名沿用 coupons，避免波及存档） */
   coupons: 0,
   /** 本局已触发过的事件 id */
   seenEvents: []
