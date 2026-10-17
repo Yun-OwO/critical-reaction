@@ -34,15 +34,44 @@ export interface VisualProfile {
   vaporGrainAlpha: number;
   /** 常态环境雾：每次播撒的微粒数倍率（0 = 关掉环境雾）。 */
   vaporAmbientRate: number;
+  /**
+   * 共享 AO 层（地面接触遮蔽）的遮蔽强度倍率。
+   *
+   * ## 为什么要和 `shadowAlpha` 分开
+   *
+   * 之前 AO 的遮蔽强度直接取 `shadowAlpha`（0.18/0.32/0.42），于是
+   * 「地面接触阴影」被「精灵脚下那圈小阴影」的强度绑住了：
+   * 精灵阴影要压得轻，免得在角色底下糊成一团黑饼；
+   * 但同一组数字用在 AO 层上就太轻——实测 AO 层只有 4.1% 的格子
+   * 被压暗、最暗处 lum 168/255、平均 252，几乎读不出来，
+   * 也就是用户说的「开销高但效果不明显」。
+   *
+   * 两者的诉求相反，必须解耦：精灵阴影维持原值，AO 层单独给强度。
+   * 遮蔽体数量、每帧遍历的格数都没变，**成本零增长**。
+   *
+   * 取值来自直接读 AO 画布的实测（`tools/occlusion-check.mjs` 同一套方法，
+   * 截图 A/B 在 SwiftShader 上噪声压过信号，已踩坑三次）：
+   *   倍率 1.0  → 最暗 lum 168（与纯静态层几乎无差别，读不出来）
+   *   倍率 1.75 → 最暗 lum 159（仍然基本看不出差别，等于白改）
+   *   倍率 2.5  → 最暗 lum 116
+   *   倍率 3.5  → 最暗 lum 102
+   * 压暗格子占比始终只有 5%–6%——开阔房间里没有墙可挡，这是覆盖率的天花板，
+   * 不是参数问题。所以目标不是「压得更广」，而是让**接触阴影本身够深**，
+   * 角色脚下有一块能读出来的实影。3.0 落在 116–130 区间，是本机实测下
+   * 「看得见」与「不至于糊成一团黑」之间的折中。
+   */
+  aoStrength: number;
+  /** 共享 AO 层的作用半径倍率（相对精灵阴影半径）。同样不影响成本，只改每体覆盖格数。 */
+  aoRadiusScale: number;
 }
 
 const STORAGE_KEY = 'critical-reaction-visual-quality';
 
 const PROFILES: Record<Exclude<VisualQuality, 'auto'>, VisualProfile> = {
   // 低档减采样/数量，不删除画风；Bloom 只由用户开关关闭。
-  low: { glowLayers: 1, glowAlpha: 0.4, shadowAlpha: 0.18, particleScale: 0.55, ambientAlpha: 0.10, bloomEnabled: true, shadowsEnabled: true, fogParticlesPerSpot: 12, fogParticlesPerBand: 5, fogParticlesPerMist: 6, orbitSegments: 24, maxParticles: 360, vaporCloudAlpha: 0.46, vaporGrainAlpha: 1.1, vaporAmbientRate: 0.5 },
-  medium: { glowLayers: 3, glowAlpha: 0.7, shadowAlpha: 0.32, particleScale: 0.8, ambientAlpha: 0.14, bloomEnabled: true, shadowsEnabled: true, fogParticlesPerSpot: 24, fogParticlesPerBand: 9, fogParticlesPerMist: 10, orbitSegments: 36, maxParticles: 800, vaporCloudAlpha: 0.58, vaporGrainAlpha: 0.9, vaporAmbientRate: 1 },
-  high: { glowLayers: 4, glowAlpha: 1, shadowAlpha: 0.42, particleScale: 1, ambientAlpha: 0.18, bloomEnabled: true, shadowsEnabled: true, fogParticlesPerSpot: 38, fogParticlesPerBand: 14, fogParticlesPerMist: 16, orbitSegments: 48, maxParticles: 1400, vaporCloudAlpha: 0.7, vaporGrainAlpha: 0.75, vaporAmbientRate: 1.5 }
+  low: { glowLayers: 1, glowAlpha: 0.4, shadowAlpha: 0.18, particleScale: 0.55, ambientAlpha: 0.10, bloomEnabled: true, shadowsEnabled: true, fogParticlesPerSpot: 12, fogParticlesPerBand: 5, fogParticlesPerMist: 6, orbitSegments: 24, maxParticles: 360, vaporCloudAlpha: 0.46, vaporGrainAlpha: 1.1, vaporAmbientRate: 0.5, aoStrength: 2.6, aoRadiusScale: 1.5 },
+  medium: { glowLayers: 3, glowAlpha: 0.7, shadowAlpha: 0.32, particleScale: 0.8, ambientAlpha: 0.14, bloomEnabled: true, shadowsEnabled: true, fogParticlesPerSpot: 24, fogParticlesPerBand: 9, fogParticlesPerMist: 10, orbitSegments: 36, maxParticles: 800, vaporCloudAlpha: 0.58, vaporGrainAlpha: 0.9, vaporAmbientRate: 1, aoStrength: 3.0, aoRadiusScale: 1.6 },
+  high: { glowLayers: 4, glowAlpha: 1, shadowAlpha: 0.42, particleScale: 1, ambientAlpha: 0.18, bloomEnabled: true, shadowsEnabled: true, fogParticlesPerSpot: 38, fogParticlesPerBand: 14, fogParticlesPerMist: 16, orbitSegments: 48, maxParticles: 1400, vaporCloudAlpha: 0.7, vaporGrainAlpha: 0.75, vaporAmbientRate: 1.5, aoStrength: 3.4, aoRadiusScale: 1.7 }
 };
 
 let selectedQuality: VisualQuality = 'auto';

@@ -100,3 +100,31 @@ await p.evaluate(() => window.__game.scene.getScene('GameScene').occlusion.setVi
 await p.screenshot({ path: '/tmp/opencode/ao-final.png' });
 console.log(JSON.stringify({ report, ab, offState, errs }, null, 1));
 await br.close();
+
+/**
+ * 断言：接触阴影必须真的够深。
+ *
+ * 之前这个工具只打印不断言，于是 aoStrength 被调成 1.75（实测最暗 lum 159，
+ * 与纯静态层的 168 几乎无差别）也一直「通过」——正是用户说的
+ * 「开销高但效果不明显」。这里把「读得出来」变成可回归的数字。
+ *
+ * 阈值取 210：对应玩家脚下遮蔽量 >0.17。改动前是 243（遮蔽仅 0.047）。
+ */
+const fails = [];
+if (report.playerCellLum > 210) {
+  fails.push(`玩家脚下遮蔽太浅：playerCellLum=${report.playerCellLum}（预期 ≤210）`);
+}
+if (report.minLum > 175) {
+  fails.push(`AO 层最暗处不够深：minLum=${report.minLum}（预期 ≤175）`);
+}
+if (offState.enabled || offState.visible) {
+  fails.push(`setVisible(false) 没真的关掉：${JSON.stringify(offState)}`);
+}
+if (!ab.sheenChanged) fails.push('切换材质没有改变高光带纹理');
+if (!ab.aoKeyUnchanged) fails.push('setMaterial 不该动 AO 纹理（AO 与高光带必须分开）');
+if (errs.length) fails.push(`页面报错：${errs.join(' | ')}`);
+if (fails.length) {
+  console.error('\nFAIL:\n - ' + fails.join('\n - '));
+  process.exit(1);
+}
+console.log('\nOK：接触阴影达到可读深度（playerCellLum=' + report.playerCellLum + '）');

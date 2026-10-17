@@ -1617,21 +1617,26 @@ export class GameScene extends Phaser.Scene {
       if (!Number.isFinite(x) || !Number.isFinite(y)) return;
       occluders.push({ x, y, radius, strength, emissive });
     };
+    // AO 强度不再借用 shadowAlpha（见 quality.ts 的 aoStrength 说明）：
+    // 精灵脚下那圈阴影要压得轻，地面 AO 要压得够重，两者是相反诉求。
+    // 半径也走 aoRadiusScale，让接触阴影摊开成软过渡而不是一小块硬暗斑。
+    const aoS = profile.aoStrength;
+    const aoR = profile.aoRadiusScale;
     if (this.player) {
       const cs = contactShadow(0, 92, { radius: 16, strength: 0.28, contactAlpha: profile.shadowAlpha });
-      add(this.player.x, this.player.y + cs.outer.offsetY, cs.outer.displayWidth / 2, cs.outer.alpha);
+      add(this.player.x, this.player.y + cs.outer.offsetY, cs.outer.displayWidth / 2 * aoR, cs.outer.alpha * aoS);
     }
     for (const e of this.enemies) {
       if (!e.view.visible) continue;
-      add(e.view.x, e.view.y + e.view.displayHeight * 0.34, e.view.displayWidth * 0.34, profile.shadowAlpha * 0.8);
+      add(e.view.x, e.view.y + e.view.displayHeight * 0.34, e.view.displayWidth * 0.34 * aoR, profile.shadowAlpha * 0.8 * aoS);
     }
     const boss = this.boss;
     if (boss?.view.visible) {
-      add(boss.view.x, boss.view.y + boss.view.displayHeight * 0.34, boss.view.displayWidth * 0.32, profile.shadowAlpha * 0.9);
+      add(boss.view.x, boss.view.y + boss.view.displayHeight * 0.34, boss.view.displayWidth * 0.32 * aoR, profile.shadowAlpha * 0.9 * aoS);
     }
     for (const pr of this.projectiles) {
       if (!pr.view?.visible) continue;
-      add(pr.view.x, pr.view.y + 8, 14, profile.shadowAlpha * 0.45);
+      add(pr.view.x, pr.view.y + 8, 14 * aoR, profile.shadowAlpha * 0.45 * aoS);
     }
     this.occlusion.render(cam.scrollX + cam.width / 2, cam.scrollY + cam.height / 2, spanX, spanY, occluders);
   }
