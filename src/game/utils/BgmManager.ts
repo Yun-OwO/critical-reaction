@@ -14,17 +14,50 @@ let currentSound: Phaser.Sound.BaseSound | null = null;
 let running = false;
 let lastIndex = -1;
 
+/**
+ * 页面不可见时暂停 BGM（用户要求 2026-10-17）。
+ *
+ * 为什么必须是显式 pause 而不是靠浏览器的自动降级：
+ *   - 标签页切到后台时浏览器不会停掉已播放的 WebAudio；
+ *   - 玩家切出去再回来，常常听到「两首叠在一起」或「曲子已经播到一半」，
+ *     因为 `complete` 事件在后台照常触发、随机切了下一首。
+ *
+ * 用 `visibilitychange` 而不是 window blur/focus：
+ *   后者在点开 devtools、点到别的窗口时也会触发，太敏感。
+ *   只有「页面真的被隐藏」才停。
+ */
+let hiddenPaused = false;
+
+function installVisibilityPause(): void {
+  if (typeof document === 'undefined') return;
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      if (running && currentSound && !hiddenPaused) {
+        currentSound.pause();
+        hiddenPaused = true;
+      }
+    } else if (hiddenPaused) {
+      hiddenPaused = false;
+      if (running && currentSound) currentSound.resume();
+    }
+  });
+}
+
 export class BgmManager {
   private scene: Phaser.Scene;
 
   constructor(scene: Phaser.Scene) {
     this.scene = scene;
+    installVisibilityPause();
   }
 
   /** 启动 BGM：若已在播则跳过（跨场景续播）。 */
   public start(): void {
     if (running) return;
     running = true;
+    // 若调用时页面就在后台（例如从后台恢复场景），不要立刻出声，
+    // 等 visibilitychange 把它 resume 起来。
+    if (typeof document !== 'undefined' && document.hidden) return;
     this.playRandom();
   }
 

@@ -260,6 +260,21 @@ export const EMIT_PRESETS = {
   g3: {
     count: 320, spread: 1.4, speedMin: 40, speedMax: 260,
     lifeMin: 1, lifeMax: 2, sizeMin: 4, sizeMax: 9.8
+  },
+  /**
+   * GM 常态环境雾：不是事件反馈，是「场」本身。
+   *
+   * 用户反馈「云雾粒子效果未见」有一半原因是常态帧根本没有雾：
+   * 此前所有发射都挂在命中 / 冲刺 / 受击上，不打斗时画面只剩干净地砖。
+   * 这一档刻意做得很**大、很慢、很长命**：密度核半径 = size × coreScale(6)，
+   * 所以 size 10–22 对应 60–132 世界单位的核，在 18px 的格上覆盖 3–7 格。
+   * 用「大而稀」而不是「小而密」铺雾，是为了让粒子数控制在几百以内——
+   * 实测小粒子方案（size 3.4–7.2）摊到 118² 网格后每格密度不足 0.06，
+   * 合成通道 R 均值只有 0.3–1.8（满值 255），肉眼几乎看不见。
+   */
+  gm: {
+    count: 40, spread: Math.PI * 2, speedMin: 3, speedMax: 18,
+    lifeMin: 4, lifeMax: 6.5, sizeMin: 10, sizeMax: 22
   }
 } as const;
 

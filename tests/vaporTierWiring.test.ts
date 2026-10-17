@@ -48,8 +48,11 @@ describe('T09 四档各有不同预设', () => {
 });
 
 describe('T09 装饰性判定收紧', () => {
-  it('只有 G0 算装饰（G1 起都是玩家会注意的反馈，不该被预算悄悄砍掉）', () => {
-    expect(game).toMatch(/const decorative = tier === 'G0';/);
+  it('G0 与 GM 算装饰，G1 起是玩家会注意的反馈', () => {
+    // GM 是常态环境雾（2026-10-17）：不打斗时也一直在铺，
+    // 玩家不会去「数」它，所以和 G0 一样属于可被预算削减的装饰。
+    // G1–G3 仍然是会主动注意到的反馈，负载收紧时优先保住。
+    expect(game).toMatch(/const decorative = tier === 'G0' \|\| tier === 'GM';/);
     expect(game).not.toMatch(/const decorative = tier === 'G0' \|\| tier === 'G1';/);
   });
 });

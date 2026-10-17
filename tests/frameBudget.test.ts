@@ -73,10 +73,21 @@ describe('AO：整机无用时不上传', () => {
 });
 
 describe('网格面积：云雾/AO 都是 O(格数)，必须压住边长', () => {
-  it('默认 cellSize/span 下云雾网格边长 ≤ 72', () => {
-    // GameScene 里写的是 cellSize 18 / span 560 → ceil(1120/18) = 63
+  it('云雾网格边长随视口收敛到 ≤ 128', () => {
+    // span 不再写死。此前写死 560（总边长 1120，按「960 宽」估的），
+    // 但内部渲染分辨率其实是 1920×900、zoom=1 时 worldView 就是 1920×900
+    // 世界单位 —— 1120 只罩住画面中间约 58%，两侧完全没有雾，
+    // 这正是「云雾效果不明显」的一部分原因。
+    //
+    // 现在 span = max(worldView.w, worldView.h)/2 × 1.1 = 1056，
+    // 网格 = ceil(2×1056/18) = 118。上界取 128 留一点余量；
+    // 更重要的约束是下面那条：**必须由 worldView 推导，不能写死**。
     const game = readFileSync(resolve(ROOT, 'src/game/scenes/GameScene.ts'), 'utf8');
     expect(game).toMatch(/cellSize:\s*18/);
-    expect(game).toMatch(/span:\s*560/);
+    expect(game).toMatch(/span:\s*Math\.max\([\s\S]*?worldView\.width[\s\S]*?worldView\.height[\s\S]*?\)\s*\/\s*2\s*\*\s*1\.1/);
+    // 每帧的 resize 不允许写死 span 数字（构造期那一处不算，
+    // 它在 create() 里立刻被第一次 resize 覆盖）。
+    const perFrame = game.slice(game.indexOf('this.vaporRenderer.resize('));
+    expect(perFrame.slice(0, perFrame.indexOf('}));'))).not.toMatch(/span:\s*\d{3,}/);
   });
 });

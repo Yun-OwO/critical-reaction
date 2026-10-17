@@ -446,7 +446,7 @@ export class GameScene extends Phaser.Scene {
   private eventKeyHandler: ((ev: KeyboardEvent) => void) | null = null;
   /** 祝福面板的数字键快选监听（1/2/3 直选、Esc 跳过）。必须成对挂/摘，否则多次弹出会叠加。 */
   private boonKeyHandler: ((e: KeyboardEvent) => void) | null = null;
-  private boonPickup: { glow: Phaser.GameObjects.Image; ring: Phaser.GameObjects.Ellipse; label: Phaser.GameObjects.Text; choices: BoonDef[] } | null = null;
+  private boonPickup: { glow: Phaser.GameObjects.Image; ring: Phaser.GameObjects.Ellipse; beam: Phaser.GameObjects.Image; label: Phaser.GameObjects.Text; choices: BoonDef[] } | null = null;
   private ambientLight!: Phaser.GameObjects.Rectangle;
   // ---- 祝福状态（电子轨道系统） ----
   /** 氧化模式额外夺取电子数（过载打击、链式反应、玻璃大炮） */
@@ -1068,18 +1068,24 @@ export class GameScene extends Phaser.Scene {
     this.fx.setBudget(profile.maxParticles, profile.particleScale);
     this.fx.setLoadLevel(this.loadMonitor.loadLevel);
     this.fx.update(delta);
-    // 逸散光雾：先推进物理，再把状态画成精灵并累积密度场
+    // 逸散光雾：先播撒常态环境雾，再推进物理，最后把状态画成精灵并累积密度场
+    this.pumpAmbientMist(delta);
     this.vapor.update(Math.min(delta / 1000, 1 / 20));
     this.vaporRenderer.resize({
       // cellSize 必须与微粒核半径同量级：格比粒子大时密度只会落在少数格上，
       // 上采样后云层呈块状（实测 24px 格时 72 粒只点亮 5 格）。
-      // cellSize 与 span 直接决定网格**面积**，而累积/模糊/写像素三处的成本
-      // 都与格数成正比：158² 网格实测 composite 2.85ms/帧，压到 118² 后约 1.1ms。
+      // cellSize 与 span 决定网格**面积**，而累积/模糊/写像素三处的成本都与格数成正比。
       // cellSize 取 18：再往上 Cloud LIN 上采样后就开始露方格台阶。
+      //
+      // span 必须按**相机实际可视尺寸**算，不能写死：内部渲染分辨率是 1920×900，
+      // zoom=1 时 worldView 就是 1920×900 世界单位。此前按「960 宽」估算取了 560，
+      // 结果云雾只罩住画面中间约 58%，两侧完全没有雾——这也是「效果不明显」的
+      // 一部分原因。这里改成按视口半宽/半高 + 10% 余量实时算。
       cellSize: 18,
-      // 半覆盖半径 → 总边长 2·span。屏幕在高画质下约 1180 世界单位宽，
-      // 取 560（总边长 1120）刚好覆盖视口 + 余量，不必用 1100。
-      span: 560,
+      span: Math.max(
+        this.cameras.main.worldView.width,
+        this.cameras.main.worldView.height
+      ) / 2 * 1.1,
       centerX: this.player ? this.player.x : this.diamondCx,
       centerY: this.player ? this.player.y : this.diamondCy,
       alpha: getVisualProfile().vaporCloudAlpha,
@@ -1506,8 +1512,49 @@ export class GameScene extends Phaser.Scene {
    *
    * `tier` 只影响数量与余韵，不减少真实攻击范围与判定。
    */
+  /** 常态环境雾的下一跳倒计时（秒）。0 = 现在就撒。 */
+  private ambientMistTimer = 0;
+
+  /**
+   * 常态环境雾播撒（用户指令 2026-10-17）。
+   *
+   * 此前雾只在命中 / 冲刺 / 受击这些事件里冒出来，平时画面是干净的地砖，
+   * 于是「云雾粒子效果未见」。这里在相机可视范围内随机撒 GM 档微粒：
+   * 速度极低、寿命长、数量少，单次看不出来，摊开后整屏始终有薄雾。
+   *
+   * 用累加器而不是 setInterval：暂停 / 读卡 / 帧率骤降时不会补发，
+   * 恢复后也只会撒一次，不会攒出一串爆发。
+   */
+  private pumpAmbientMist(deltaMs: number): void {
+    const rate = getVisualProfile().vaporAmbientRate;
+    if (rate <= 0) return;
+    const cam = this.cameras.main;
+    const vw = cam.worldView.width;
+    const vh = cam.worldView.height;
+    if (vw <= 0 || vh <= 0) return;
+    const p = EMIT_PRESETS.gm;
+    // 每 1.1s 一次；单次数量 × 画质档倍率。
+    this.ambientMistTimer -= deltaMs / 1000;
+    if (this.ambientMistTimer > 0) return;
+    this.ambientMistTimer += 1.1;
+    const cx = cam.scrollX + cam.width / 2;
+    const cy = cam.scrollY + cam.height / 2;
+    // 两团，错开位置与色调，避免读出「固定路径的规律」。
+    for (let k = 0; k < 3; k += 1) {
+      this.emitVapor(
+        'GM',
+        cx + (this.rng.float() - 0.5) * vw * 1.2,
+        cy + (this.rng.float() - 0.5) * vh * 1.2,
+        this.rng.float() * Math.PI * 2,
+        k === 0 ? 0x67e8f9 : 0x8f9bb3,
+        rate * 0.5
+      );
+    }
+    void p;
+  }
+
   private emitVapor(
-    tier: 'G0' | 'G1' | 'G2' | 'G3',
+    tier: 'G0' | 'G1' | 'G2' | 'G3' | 'GM',
     x: number,
     y: number,
     angle: number,
@@ -1520,12 +1567,13 @@ export class GameScene extends Phaser.Scene {
       tier === 'G0' ? EMIT_PRESETS.g0
         : tier === 'G1' ? EMIT_PRESETS.g1
           : tier === 'G2' ? EMIT_PRESETS.g2
-            : EMIT_PRESETS.g3;
+            : tier === 'GM' ? EMIT_PRESETS.gm
+              : EMIT_PRESETS.g3;
     this.vapor.setBudget(getVisualProfile().maxParticles);
     // 重要反馈不因预算被削减；装饰余韵在收紧时先让位（规格 §F3）
     // 只有 G0 视为装饰：G1 起都是玩家/Boss 会主动注意到的反馈，
     // 不该在负载收紧时被悄悄砍掉（规格 §F3）。
-    const decorative = tier === 'G0';
+    const decorative = tier === 'G0' || tier === 'GM';
     const allowance = decorative || this.loadMonitor.loadLevel < 2 ? 1 : 0.4;
     this.vapor.emit(
       {
@@ -1558,8 +1606,11 @@ export class GameScene extends Phaser.Scene {
   private renderOcclusion(): void {
     const cam = this.cameras.main;
     const zoom = cam.zoom || 1;
-    const spanX = this.scale.width / (2 * zoom) + 140;
-    const spanY = this.scale.height / (2 * zoom) + 140;
+    // 同样按 worldView 算，而不是 scale.width/zoom：
+    // worldView 才是相机真正看到的世界范围（含 zoom 后的换算）。
+    const spanX = cam.worldView.width / 2 + 140;
+    const spanY = cam.worldView.height / 2 + 140;
+    void zoom;
     const occluders: Occluder[] = [];
     const profile = getVisualProfile();
     const add = (x: number, y: number, radius: number, strength: number, emissive = false): void => {
@@ -3853,7 +3904,14 @@ export class GameScene extends Phaser.Scene {
     }).setOrigin(0.5).setDepth(13).setAlpha(0);
     this.roomProps.push(label);
 
-    this.boonPickup = { glow, ring, label, choices };
+    // beam 必须进这个结构：它和 glow/ring 一起被销毁。
+    // 初版只把 beam 推进 roomProps，而拾取时销毁的是 glow/ring/label ——
+    // 于是光团消失了、光束还钉在地上（用户报的 bug）。
+    // beam 必须进这个结构：它和 glow/ring 一起被销毁。
+    // 初版只把 beam 推进 roomProps（roomProps 要等**换房间**才清），
+    // 而拾取时销毁的是 glow/ring/label —— 于是光团没了、光束还钉在地上，
+    // 直到房间切换才消失（用户报的 bug）。
+    this.boonPickup = { glow, ring, beam, label, choices };
   }
 
   /** 拾取祝福光团 → 弹出选择 UI → 选完后生成出口门 */
@@ -3862,11 +3920,24 @@ export class GameScene extends Phaser.Scene {
     this.upgradeChoices = this.boonPickup.choices;
     const school = SCHOOL_COLORS[this.upgradeChoices[0].school];
 
-    // 光团收缩消失
-    const { glow, ring } = this.boonPickup;
-    this.tweens.add({ targets: [glow, ring], scale: 0, alpha: 0, duration: 250, ease: 'Back.easeIn',
-      onComplete: () => { glow.destroy(); ring.destroy(); }
-    });
+    // 光团收缩消失。beam 一起淡出：它是这个拾取点的组成部分，
+    // 不跟着走就会在地上留一根孤零零的光柱。
+    const { glow, ring, beam } = this.boonPickup;
+    // 光束上挂着 yoyo+repeat:-1 的呼吸 tween：若直接 destroy，
+    // Phaser 的 tween 会在下一帧把 alpha 写回振荡值（对象销毁了但 tween 还活着），
+    // 场面表现就是「拾取后光柱又亮起来」。必须先 killTweensOf 再淡出。
+    //
+    // 但**不能只靠 tween 的 onComplete 去 destroy**：300ms 后弹出选择 UI，
+    // 场景进入 upgradeSelectionActive，补间被整体暂停，onComplete 永远不触发 ——
+    // 光柱就会一直留到玩家选完卡。所以这里给一条 delayedCall 兜底销毁。
+    this.tweens.killTweensOf(beam);
+    this.tweens.add({ targets: beam, alpha: 0, scaleY: 0.3, duration: 250, ease: 'Back.easeIn' });
+    this.time.delayedCall(260, () => beam.destroy());
+
+    // glow / ring 同理：kill 掉呼吸 tween，再走收缩消失。
+    this.tweens.killTweensOf([glow, ring]);
+    this.tweens.add({ targets: [glow, ring], scale: 0, alpha: 0, duration: 250, ease: 'Back.easeIn' });
+    this.time.delayedCall(260, () => { glow.destroy(); ring.destroy(); });
     this.boonPickup.label.destroy();
     this.boonPickup = null;
 
@@ -4285,6 +4356,7 @@ export class GameScene extends Phaser.Scene {
     if (this.boonPickup) {
       this.boonPickup.glow.destroy();
       this.boonPickup.ring.destroy();
+      this.boonPickup.beam.destroy();
       this.boonPickup.label.destroy();
       this.boonPickup = null;
     }
