@@ -24,39 +24,146 @@ export interface DensityGridOptions {
   /** 跟随中心 */
   centerX: number;
   centerY: number;
+  /** 云层整体不透明度上限（0–1）。 */
+  alpha?: number;
+  /** Beer–Lambert 浓度系数：越大越容易饱和成实色。 */
+  absorb?: number;
+  /** 密度核半径 / 可见微粒半径。越大云越连贯、范围越广。 */
+  coreScale?: number;
+  /** 可辨颗粒权重倍率。 */
+  grainAlpha?: number;
 }
+
+/** 云层合成参数默认值（规格 §D1：`alphaCloud = 1 - exp(-k·D)`）。 */
+const DEFAULT_ALPHA = 0.5;
+const DEFAULT_ABSORB = 0.9;
+
+/**
+ * 密度核半径倍率（相对于可见微粒半径）。
+ *
+ * 规格 §D1 写的是 3 倍，那是「清晰微粒 + 紧贴它的软核」的配比；
+ * 用户要求「云雾范围增大一些」后按 6 倍取值：云必须能跨过微粒自身的
+ * 可辨轮廓融合成片，否则屏幕上永远只是「一堆亮点」，而不是雾。
+ * 调大核半径同时放大累积覆盖 → 云更连贯，代价是同一处密度更高
+ * （由 Beer–Lambert 自然饱和，不会溢出成白块）。
+ */
+const DEFAULT_CORE_SCALE = 6;
+
+/**
+ * 密度场 → 云层贴图的固定开销。
+ *
+ * 每帧做 3×3 均值模糊是为了压掉格状台阶：粒子核只覆盖 1–2 格，
+ * 直接上采样会看到清晰的方格轮廓（规格禁止「密度截断成白块」/ 硬边）。
+ * 两遍而不是一遍：第二遍的半径翻倍，才能把「一团团」的颗粒感抹成雾。
+ * 代价 O(格数) × 2，相对于一次全屏特效可以忽略。
+ */
+const BLUR_PASSES = 2;
 
 export class VaporRenderer {
   private readonly sprites: Phaser.GameObjects.Image[] = [];
   private readonly layer: Phaser.GameObjects.Layer;
+  /** 标量密度 Σ(软核 × 寿命alpha) */
   private grid: Float32Array = new Float32Array(1);
+  /** 颜色加权的同一份累积（R/G/B 三通道，0–255 尺度） */
+  private gridRGB: Float32Array = new Float32Array(3);
   private gw = 1;
   private gh = 1;
   private cx: number;
   private cy: number;
 
+  /** 低分辨率密度贴图 + 覆盖它的那一张 ADD 云层精灵。 */
+  private cloudTex: Phaser.Textures.CanvasTexture | null = null;
+  private cloudImage!: Phaser.GameObjects.Image;
+  private cloudCtx: CanvasRenderingContext2D | null = null;
+  private cloudData: ImageData | null = null;
+  /** 两遍模糊所需的暂存缓冲（互相倒，不能共用）。 */
+  private scratch: Float32Array = new Float32Array(1);
+  private scratchB: Float32Array = new Float32Array(1);
+  private alphaScale = DEFAULT_ALPHA;
+  private absorb = DEFAULT_ABSORB;
+  private coreScale = DEFAULT_CORE_SCALE;
+  /** 可辨颗粒的相对权重（1 = 原值 0.45）。给画质档/调参用的单一旋钮。 */
+  private grainAlpha = 1;
+
   public constructor(
     private readonly scene: Phaser.Scene,
     private readonly field: VaporField,
-    private readonly opts: DensityGridOptions,
+    private opts: DensityGridOptions,
     depth = 106
   ) {
     this.layer = scene.add.layer().setDepth(depth);
     this.cx = opts.centerX;
     this.cy = opts.centerY;
     this.resize(opts);
+    // resize() 只在已有云层时重建它；首次进入走这里。
+    if (!this.cloudImage) this.createCloudLayer(depth);
   }
+
+  /**
+   * 建立「低分辨率密度贴图 + 单张覆盖精灵」。
+   *
+   * 关键取舍：云层是**一张** ADD 精灵，不是每颗粒子再叠一张大软核。
+   * 一来避免精灵数翻倍（上限 1400 粒时翻倍直接压不住），二来
+   * 「同源」要求由密度场本身保证——它就是那批微粒累积出来的。
+   */
+  private createCloudLayer(depth: number): void {
+    const n = this.gw;
+    // 画布纹理键必须全场景唯一：TextureManager.addGLTexture 在键已存在时
+    // 返回 null（只打 warning），复用会拿到别人的纹理。
+    const key = `vapor-cloud-${(VaporRenderer.cloudSerial++).toString(36)}`;
+    const tex = this.scene.textures.createCanvas(key, n, n);
+    if (!tex) throw new Error(`vapor cloud: 无法创建画布纹理 ${key}`);
+    const ctx = tex.getContext();
+    if (!ctx) throw new Error('vapor cloud: canvas 上下文不可用');
+    this.cloudTex = tex;
+    this.cloudCtx = ctx;
+    this.cloudData = ctx.createImageData(n, n);
+    // 必须 LINEAR：画布纹理默认 NEAREST，158×158 直接拉到 2200 世界单位
+    // 会露出清晰的方格边界——正是规格 §D1 禁止的「密度截断成白块」。
+    tex.setFilter(Phaser.Textures.FilterMode.LINEAR);
+    this.cloudImage = this.scene.add
+      .image(0, 0, key)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setOrigin(0.5)
+      .setDepth(depth - 1)
+      .setVisible(false);
+  }
+
+  private static cloudSerial = 0;
 
   /** 网格尺寸随分辨率/覆盖范围确定，热路径只改缓冲不重建。 */
   public resize(opts: DensityGridOptions): void {
     this.cx = opts.centerX;
     this.cy = opts.centerY;
+    if (opts.alpha !== undefined) this.alphaScale = opts.alpha;
+    if (opts.absorb !== undefined) this.absorb = opts.absorb;
+    if (opts.coreScale !== undefined) this.coreScale = opts.coreScale;
+    if (opts.grainAlpha !== undefined) this.grainAlpha = opts.grainAlpha;
+    // 关键：`accumulateDensity()` 读的是 this.opts 的 cellSize/span。
+    // 只更新 cx/cy 的话，网格边长按新 span 算、累积却还按构造期的旧
+    // cellSize 换算，粒子会被投到错误的格上（整层云糊掉或整层空掉）。
+    this.opts.cellSize = opts.cellSize;
+    this.opts.span = opts.span;
     const n = Math.max(1, Math.ceil((opts.span * 2) / opts.cellSize));
     if (n !== this.gw || n !== this.gh) {
       this.gw = n;
       this.gh = n;
       this.grid = new Float32Array(n * n);
+      this.gridRGB = new Float32Array(n * n * 3);
+      this.scratch = new Float32Array(n * n);
+      this.scratchB = new Float32Array(n * n);
+      this.rebuildCloudTexture(n);
     }
+  }
+
+  /** 网格边长变化才重建画布纹理（会清空内容，属冷路径）。 */
+  private rebuildCloudTexture(n: number): void {
+    if (!this.cloudImage) return; // 构造期还没建层，交给构造函数
+    const depth = this.cloudImage.depth;
+    this.cloudImage.destroy();
+    if (this.cloudTex) this.cloudTex.destroy();
+    this.createCloudLayer(depth);
+    void n;
   }
 
   /**
@@ -85,16 +192,22 @@ export class VaporRenderer {
       const px = p.size * zoom;
       sp.setScale(px / 12);
       sp.setTint(p.tint);
-      sp.setAlpha(w * 0.9);
+      // 可辨颗粒是**配角**（规格 §D1：主要效果由微粒构成的软云雾承担）。
+      // 这里给到 0.9 时，同一簇几十颗会先读成「一把火星」，把雾盖掉；
+      // 压到 0.45 后颗粒仍然在那里交代细节，主体交给下面的云层。
+      sp.setAlpha(w * 0.45 * this.grainAlpha);
     }
   }
 
   /**
    * 累积密度场。
    * 每颗粒子用软核写入，核半径为可见半径的 3 倍 → 边缘贡献精确为 0。
+   * 同时累积**颜色加权**的同一份密度，云层因此会带上来源的色相
+   * （主角青 / Boss 橙 / 酸液紫），而不是一片死白。
    */
-  public accumulateDensity(coreScale = 3): void {
+  public accumulateDensity(coreScale = this.coreScale): void {
     this.grid.fill(0);
+    this.gridRGB.fill(0);
     const cell = this.opts.cellSize;
     const originX = this.cx - (this.gw * cell) / 2;
     const originY = this.cy - (this.gh * cell) / 2;
@@ -102,7 +215,7 @@ export class VaporRenderer {
       const w = this.field.lifeWeight(p);
       if (w <= 0) continue;
       // 简化的核心 splat：按粒子世界半径换算到格单位
-      const r = p.size * 3;
+      const r = p.size * coreScale;
       const cx = (p.x - originX) / cell;
       const cy = (p.y - originY) / cell;
       const cr = r / cell;
@@ -110,6 +223,9 @@ export class VaporRenderer {
       const i1 = Math.min(this.gw - 1, Math.ceil(cx + cr));
       const j0 = Math.max(0, Math.floor(cy - cr));
       const j1 = Math.min(this.gh - 1, Math.ceil(cy + cr));
+      const tr = ((p.tint >> 16) & 0xff) / 255;
+      const tg = ((p.tint >> 8) & 0xff) / 255;
+      const tb = (p.tint & 0xff) / 255;
       for (let j = j0; j <= j1; j += 1) {
         for (let i = i0; i <= i1; i += 1) {
           const dx = (i + 0.5 - cx) * cell;
@@ -117,11 +233,85 @@ export class VaporRenderer {
           const d = Math.hypot(dx, dy);
           if (d >= r) continue;
           const t = 1 - d / r;
-          this.grid[j * this.gw + i] += t * t * (3 - 2 * t) * w;
+          const k = t * t * (3 - 2 * t) * w;
+          const idx = j * this.gw + i;
+          this.grid[idx] += k;
+          const c = idx * 3;
+          this.gridRGB[c] += k * tr;
+          this.gridRGB[c + 1] += k * tg;
+          this.gridRGB[c + 2] += k * tb;
         }
       }
     }
-    void coreScale;
+  }
+
+  /**
+   * 把密度场合成为云层并上传画布纹理。
+   *
+   * 两步，顺序不能换：
+   *   1. 3×3 均值模糊 → 去掉格状台阶（每颗粒子的核只覆盖 1–2 格）；
+   *   2. `alpha = 1 - exp(-k·D)`（Beer–Lambert）→ 叠加处饱和而不是线性爆亮，
+   *      且永远到不了 1，因此**边缘完全透明、不出现硬边白块**（规格 §D1）。
+   *
+   * 只在真的有密度时上传：空场保持上一帧纹理并把精灵隐藏，
+   * 避免每帧为一张全黑图付一次 130KB 上传。
+   */
+  public composite(): void {
+    const { gw, gh, grid, scratch, scratchB, gridRGB, cloudData, cloudCtx, cloudTex, cloudImage } = this;
+    if (!cloudData || !cloudCtx || !cloudTex) return;
+
+    // 1) 3×3 均值模糊（边沿钳制），BLUR_PASSES 遍。
+    //    分离式 src→dst：原地改会读到本轮已模糊的值。
+    for (let pass = 0; pass < BLUR_PASSES; pass += 1) {
+      const src = pass % 2 === 0 ? grid : scratch;
+      const dst = pass % 2 === 0 ? scratch : scratchB;
+      for (let j = 0; j < gh; j += 1) {
+        const jm = j > 0 ? j - 1 : 0;
+        const jp = j < gh - 1 ? j + 1 : gh - 1;
+        for (let i = 0; i < gw; i += 1) {
+          const im = i > 0 ? i - 1 : 0;
+          const ip = i < gw - 1 ? i + 1 : gw - 1;
+          dst[j * gw + i] =
+            (src[j * gw + im] + src[j * gw + i] + src[j * gw + ip] +
+              src[jm * gw + im] + src[jm * gw + i] + src[jm * gw + ip] +
+              src[jp * gw + im] + src[jp * gw + i] + src[jp * gw + ip]) * (1 / 9);
+        }
+      }
+    }
+    // BLUR_PASSES 为偶数遍时结果落在 scratch，奇数遍落在 scratchB
+    const blurred = BLUR_PASSES % 2 === 0 ? scratch : scratchB;
+
+    // 2) 密度 → 预乘颜色 + Beer–Lambert 不透明度
+    const px = cloudData.data;
+    const absorb = this.absorb;
+    let peak = 0;
+    for (let n = 0; n < gw * gh; n += 1) {
+      const d = blurred[n];
+      if (d > peak) peak = d;
+      const a = 1 - Math.exp(-absorb * d);
+      const c = n * 3;
+      const invD = d > 1e-4 ? 1 / d : 0;
+      // ADD 混合下画布按预乘输出：rgb 已经是「加权平均色 × 不透明度」
+      px[n * 4] = Math.min(255, gridRGB[c] * invD * a * 255);
+      px[n * 4 + 1] = Math.min(255, gridRGB[c + 1] * invD * a * 255);
+      px[n * 4 + 2] = Math.min(255, gridRGB[c + 2] * invD * a * 255);
+      px[n * 4 + 3] = 255;
+    }
+    if (peak <= 0.004) {
+      // 场是空的：保留上一帧贴图（已自然淡到不可见），只把精灵藏起来
+      cloudImage.setVisible(false);
+      return;
+    }
+
+    cloudCtx.putImageData(cloudData, 0, 0);
+    cloudTex.refresh();
+    const cell = this.opts.cellSize;
+    cloudImage
+      .setVisible(true)
+      .setPosition(this.cx, this.cy)
+      // 画布是 gw×gh 的格，每格 cellSize 世界单位 → 整体边长 = gw*cellSize
+      .setDisplaySize(gw * cell, gh * cell)
+      .setAlpha(this.alphaScale);
   }
 
   /** 只读访问密度场，供 T05/T06 的合成层上传纹理。 */
@@ -135,11 +325,23 @@ export class VaporRenderer {
 
   public setVisible(v: boolean): void {
     this.layer.setVisible(v);
+    this.cloudImage.setVisible(v && this.cloudImage.visible);
+  }
+
+  /** 本帧密度峰值（诊断用：不参与渲染判定）。 */
+  public get peakDensity(): number {
+    let peak = 0;
+    for (let i = 0; i < this.grid.length; i += 1) {
+      if (this.grid[i] > peak) peak = this.grid[i];
+    }
+    return peak;
   }
 
   public destroy(): void {
     for (const s of this.sprites) s.destroy();
     this.sprites.length = 0;
     this.layer.destroy();
+    this.cloudImage.destroy();
+    if (this.cloudTex) this.cloudTex.destroy();
   }
 }

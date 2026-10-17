@@ -1,46 +1,43 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192">
   <!--
-    链式反应母体 · Boss（P1 纵切：实体化）
-    原版是 fill="none" 六边形 + 折线 + 空心圆 —— 普通混合下会淡。
-    改造为「裂变腔体」：
-      ① 暗面腔体（实心六边形，提供体积）
-      ② 中间调内衬（反应腔壁）
-      ③ 链节：三个实心节点串成折线（链式反应的视觉主体）
-      ④ 核心裂变点（高亮，阶段转换的视觉锚点）
+    链式反应母体 · Boss —— 裂变腔体
+
+    视觉语言（规格 R02/R03/R12，全项目统一）：
+      · 简洁几何：只用多边形/正圆/矩形，不用有机曲线
+      · 霓虹勾线：1.6–2.4px 细描边，颜色即身份
+      · 明显明暗面：受光面与暗面**硬边分割**，禁止渐变
+      · 暗面均匀排线：等距直线排线
+      · 禁止：径向辉光、线性渐变、厚外壳、拟物高光
+
+    结构：六边形腔 + 内部链节折线（三个方环）+ 核心；明暗面沿水平中线硬切。
   -->
   <defs>
-    <linearGradient id="cavityBody" x1="20%" y1="8%" x2="80%" y2="92%">
-      <stop offset="0%" stop-color="#6b5a1a"/>
-      <stop offset="50%" stop-color="#43380f"/>
-      <stop offset="100%" stop-color="#241d08"/>
-    </linearGradient>
+    <clipPath id="chamber"><path d="M96 16 164 56 164 136 96 176 28 136 28 56Z"/></clipPath>
+    <clipPath id="lower"><path d="M28 96 164 96 164 136 96 176 28 136Z"/></clipPath>
   </defs>
 
-  <!-- ① 暗面腔体 -->
-  <polygon points="96,12 168,54 168,138 96,180 24,138 24,54"
-           fill="url(#cavityBody)"
-           stroke="#fde047" stroke-width="8" stroke-linejoin="round"/>
-  <!-- ② 中间调内衬 -->
-  <polygon points="96,36 150,66 150,126 96,156 42,126 42,66"
-           fill="#3a300b" fill-opacity=".88"
-           stroke="#fde047" stroke-width="2" stroke-opacity=".5" stroke-linejoin="round"/>
-
-  <!-- ③ 链节：三个实心节点串成折线（链式反应的传播路径） -->
-  <path d="M48 96 L76 76 L104 116 L132 88 L148 100" fill="none"
-        stroke="#fef08a" stroke-width="6" stroke-opacity=".9" stroke-linecap="round" stroke-linejoin="round"/>
-  <g fill="#3a300b" stroke="#fef08a" stroke-width="3.5">
-    <circle cx="76" cy="76" r="11"/>
-    <circle cx="104" cy="116" r="11"/>
-    <circle cx="132" cy="88" r="11"/>
-  </g>
-  <!-- 链节高光（左上受光） -->
-  <g fill="#fffbe6" fill-opacity=".7">
-    <circle cx="73" cy="73" r="3.4"/>
-    <circle cx="101" cy="113" r="3.4"/>
-    <circle cx="129" cy="85" r="3.4"/>
+  <path d="M96 16 164 56 164 136 96 176 28 136 28 56Z" fill="#0d0a1e" stroke="#c084fc" stroke-width="2.4" stroke-linejoin="miter"/>
+  <path d="M28 96 96 16 164 56 164 96Z" fill="#341a58"/>
+  <g clip-path="url(#lower)" stroke="#1d1036" stroke-width="1.4">
+    <path d="M28 112H164M28 124H164M28 136H164M28 148H164M28 160H164"/>
   </g>
 
-  <!-- ④ 核心裂变点：阶段转换的视觉锚点 -->
-  <circle cx="96" cy="96" r="20" fill="#5c4a0e" fill-opacity=".9" stroke="#ffffff" stroke-width="4"/>
-  <circle cx="96" cy="96" r="9" fill="#ffffff" fill-opacity=".9"/>
+  <!-- 链节：三个方环 + 折线连接 -->
+  <g fill="none" stroke="#e9d5ff" stroke-width="2" stroke-linejoin="miter">
+    <rect x="52" y="72" width="24" height="24"/>
+    <rect x="84" y="96" width="24" height="24"/>
+    <rect x="116" y="72" width="24" height="24"/>
+    <path d="M76 84 84 96M108 108 116 84"/>
+  </g>
+  <g stroke="#c084fc" stroke-width="1.2" stroke-opacity=".8"><path d="M56 78 72 90M88 102 104 114M120 78 136 90"/></g>
+
+  <!-- 裂变核心 -->
+  <circle cx="96" cy="108" r="16" fill="#120722" stroke="#f3e8ff" stroke-width="1.8"/>
+  <path d="M96 92A16 16 0 0 0 80 108 16 16 0 0 0 96 108Z" fill="#c084fc"/>
+  <circle cx="96" cy="108" r="4" fill="#f3e8ff"/>
+
+  <!-- 腔体铆点 -->
+  <g stroke="#c084fc" stroke-width="1.4" stroke-opacity=".85">
+    <path d="M96 6v8M96 178v8M18 96h8M166 96h8"/>
+  </g>
 </svg>

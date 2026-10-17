@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 88">
+  <!-- 房间类型图标 · combat
+    视觉语言（规格 R02/R03/R12）：
+      · 简洁几何、霓虹细勾线、明显明暗面（硬边分割）
+      · 禁止渐变、厚描边、拟物高光
+  -->
+  <!-- 战斗房：交叉十字准星 + 中心方块（交火） -->
+  <defs><clipPath id="lc"><path d="M40 12 76 30 76 66 40 84 4 66 4 30Z"/></clipPath></defs>
+  <path d="M40 12 76 30 76 66 40 84 4 66 4 30Z" fill="#1c0c14" stroke="#ff6a7e" stroke-width="2.4" stroke-linejoin="miter"/>
+  <path d="M40 12 76 30 76 48 40 48 4 48 4 30Z" fill="#5a1f2e"/>
+  <g clip-path="url(#lc)" stroke="#3a1220" stroke-width="1.2"><path d="M4 58H76M4 66H76M4 74H76"/></g>
+  <path d="M22 48 58 48M40 30 40 66" fill="none" stroke="#ff6a7e" stroke-width="2.2" stroke-opacity=".9"/>
+  <rect x="32" y="40" width="16" height="16" fill="#0b1018" stroke="#ffd2da" stroke-width="1.6"/>
+</svg>

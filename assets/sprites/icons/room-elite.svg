@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 88">
+  <!-- 房间类型图标 · elite
+    视觉语言（规格 R02/R03/R12）：
+      · 简洁几何、霓虹细勾线、明显明暗面（硬边分割）
+      · 禁止渐变、厚描边、拟物高光
+  -->
+  <!-- 精英房：尖角星徽 + 中心方块 -->
+  <path d="M40 6 48 30 74 22 58 44 74 66 48 58 40 82 32 58 6 66 22 44 6 22 32 30Z"
+        fill="#1c1406" stroke="#ffb020" stroke-width="2.2" stroke-linejoin="miter"/>
+  <path d="M40 6 48 30 40 44 32 30Z" fill="#8a6414"/>
+  <path d="M6 22 32 30 40 44 22 44Z" fill="#5c440e"/>
+  <rect x="32" y="36" width="16" height="16" fill="#0b1018" stroke="#ffe9b0" stroke-width="1.6"/>
+</svg>

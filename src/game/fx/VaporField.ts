@@ -243,23 +243,23 @@ export const EMIT_PRESETS = {
   /** G0 普通命中 */
   g0: {
     count: 24, spread: 0.45, speedMin: 40, speedMax: 120,
-    lifeMin: 0.25, lifeMax: 0.55, sizeMin: 1.5, sizeMax: 3.5
+    lifeMin: 0.3, lifeMax: 0.65, sizeMin: 2.2, sizeMax: 5
   },
   /** G1 主角级：冲刺拖尾 / 反应炮喷口 / 模式切换。
    *  比 g0 明显更浓更慢，但还够不上「华丽」——它是常态战斗的手感来源。 */
   g1: {
     count: 72, spread: 0.7, speedMin: 60, speedMax: 170,
-    lifeMin: 0.4, lifeMax: 0.85, sizeMin: 1.8, sizeMax: 4.2
+    lifeMin: 0.45, lifeMax: 0.95, sizeMin: 2.8, sizeMax: 6.4
   },
   /** G2 Boss 招式级：大范围、快、密。 */
   g2: {
     count: 180, spread: 0.9, speedMin: 80, speedMax: 220,
-    lifeMin: 0.6, lifeMax: 1.1, sizeMin: 2, sizeMax: 5
+    lifeMin: 0.65, lifeMax: 1.2, sizeMin: 3.2, sizeMax: 7.6
   },
   /** G3 阶段转换 / 终结级：最慢最浓，留出长时间可见的光雾尾巴。 */
   g3: {
     count: 320, spread: 1.4, speedMin: 40, speedMax: 260,
-    lifeMin: 0.9, lifeMax: 1.9, sizeMin: 2.6, sizeMax: 6.5
+    lifeMin: 1, lifeMax: 2, sizeMin: 4, sizeMax: 9.8
   }
 } as const;
 

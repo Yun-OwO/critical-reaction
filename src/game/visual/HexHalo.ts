@@ -47,7 +47,7 @@ export interface HexHaloOptions {
   rotationOffset?: number;
 }
 
-/** 默认外观：柔和内核 + 棱角外圈。 */
+/** 默认外观：柔和内核 + 棱角外圈（供 Boss 等其他实体用，亮度已含 +50% 配平）。 */
 export const DEFAULT_HEX_HALO: HexHaloOptions = {
   sides: 6,
   breatheMs: 2400,
@@ -61,6 +61,12 @@ export const DEFAULT_HEX_HALO: HexHaloOptions = {
     // 外环：六边形粗描边，更暗，交代结构
     { radius: 84, stroke: 3, alpha: 0.12, color: 0x0e7490, blend: Phaser.BlendModes.ADD }
   ]
+};
+
+/** 玩家专属光晕：基础外观整体 ×0.5（用户指令：玩家发光减弱 50%）。 */
+export const DEFAULT_PLAYER_HEX_HALO: HexHaloOptions = {
+  ...DEFAULT_HEX_HALO,
+  layers: DEFAULT_HEX_HALO.layers.map(l => ({ ...l, alpha: l.alpha * 0.5 }))
 };
 
 /**

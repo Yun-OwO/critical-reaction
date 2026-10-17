@@ -1,40 +1,39 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96">
   <!--
-    氧化剂（oxidizer）—— 远程敌人
-    改造前：同心圆 + 十字线（和玩家原版几乎一样，只有颜色不同）。
-    现在：O3 的臭氧分子结构 —— 三个氧原子折线排列 + 中心电荷三角，
-    双原子端点大小不同（分子不对称），底部喷口暗示它"发射"。
+    氧化剂（远程敌人）—— O3 臭氧三原子折线
+
+  视觉语言（规格 R02/R03/R12，全项目统一）：
+    · 简洁几何：只用多边形/正圆，不用有机曲线
+    · 霓虹勾线：1.4–2px 细描边，颜色即身份
+    · 明显明暗面：受光面与暗面**硬边分割**，禁止渐变
+    · 暗面均匀排线：等距直线排线，不切割外轮廓
+    · 禁止：径向辉光、线性渐变、厚外壳、拟物高光
+
+    结构：三枚正圆原子 + 两段直连接线；每枚原子硬边分出亮/暗两面。
   -->
   <defs>
-    <radialGradient id="oxGlow" cx="50%" cy="42%" r="55%">
-      <stop offset="0%" stop-color="#fff7ed" stop-opacity=".92"/>
-      <stop offset="100%" stop-color="#c2410c" stop-opacity="0"/>
-    </radialGradient>
+    <clipPath id="n1"><circle cx="24" cy="64" r="12"/></clipPath>
+    <clipPath id="n2"><circle cx="48" cy="30" r="16"/></clipPath>
+    <clipPath id="n3"><circle cx="76" cy="56" r="10"/></clipPath>
   </defs>
 
-  <!-- 臭氧折线骨架：O1-O2-O3，端点大小递减体现不对称 -->
-  <path d="M22 62 L48 34 L76 54" fill="none"
-        stroke="#ff8a4c" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"/>
-  <!-- 双键标记（共振结构的一支） -->
-  <path d="M30 58 L46 40 M38 64 L53 46" fill="none"
-        stroke="#ffd2b8" stroke-width="2.2" stroke-opacity=".8" stroke-linecap="round"/>
+  <!-- 连接折线 -->
+  <path d="M24 64 48 30 76 56" fill="none" stroke="#ff8a4c" stroke-width="3" stroke-linejoin="miter"/>
+  <path d="M28 58 44 34" fill="none" stroke="#ffd2b8" stroke-width="1.2" stroke-opacity=".8"/>
 
-  <!-- 三个氧原子：半径各不相同，破除"图标感" -->
-  <circle cx="22" cy="62" r="13" fill="#2a1508" fill-opacity=".8"
-          stroke="#ffd2b8" stroke-width="3.6"/>
-  <circle cx="48" cy="34" r="17" fill="#33190a" fill-opacity=".8"
-          stroke="#fff7ed" stroke-width="4.2"/>
-  <circle cx="76" cy="54" r="10" fill="#2a1508" fill-opacity=".8"
-          stroke="#ffd2b8" stroke-width="3"/>
+  <!-- 原子 1（暗） -->
+  <circle cx="24" cy="64" r="12" fill="#2a1206" stroke="#ff8a4c" stroke-width="1.8"/>
+  <path d="M12 64A12 12 0 0 0 24 52 12 12 0 0 0 24 64Z" fill="#8a3c12"/>
+  <g clip-path="url(#n1)" stroke="#4a1f0c" stroke-width="1"><path d="M10 68H38M10 72H38M10 76H38"/></g>
+  <!-- 原子 2（亮） -->
+  <circle cx="48" cy="30" r="16" fill="#2a1206" stroke="#ffb27a" stroke-width="2"/>
+  <path d="M32 30A16 16 0 0 0 48 14 16 16 0 0 0 48 30Z" fill="#a4490f"/>
+  <g clip-path="url(#n2)" stroke="#4a1f0c" stroke-width="1"><path d="M30 36H66M30 41H66"/></g>
+  <!-- 原子 3（暗） -->
+  <circle cx="76" cy="56" r="10" fill="#2a1206" stroke="#ff8a4c" stroke-width="1.6"/>
+  <path d="M66 56A10 10 0 0 0 76 46 10 10 0 0 0 76 56Z" fill="#8a3c12"/>
+  <g clip-path="url(#n3)" stroke="#4a1f0c" stroke-width="1"><path d="M64 60H88M64 64H88"/></g>
 
-  <!-- 正电中心：向上凸起（臭氧带正电荷） -->
-  <circle cx="48" cy="34" r="17" fill="url(#oxGlow)"/>
-  <path d="M48 22 L52 28 L48 26 L44 28 Z" fill="#ffffff" fill-opacity=".9"/>
-
-  <!-- 发射口：三道递减喷流，暗示这是远程单位 -->
-  <g stroke="#ff8a4c" stroke-linecap="round" fill="none">
-    <path d="M70 70 L82 78" stroke-width="3" stroke-opacity=".7"/>
-    <path d="M66 76 L76 84" stroke-width="2.2" stroke-opacity=".5"/>
-    <path d="M74 62 L86 68" stroke-width="1.6" stroke-opacity=".35"/>
-  </g>
+  <!-- 正电中心标记 -->
+  <path d="M48 6 52 12 48 18 44 12Z" fill="#ffd2b8"/>
 </svg>

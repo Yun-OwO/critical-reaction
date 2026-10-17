@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 88">
+  <!-- 房间类型图标 · dye
+    视觉语言（规格 R02/R03/R12）：
+      · 简洁几何、霓虹细勾线、明显明暗面（硬边分割）
+      · 禁止渐变、厚描边、拟物高光
+  -->
+  <!-- 染料房：两个色瓶 + 中间滴 -->
+  <path d="M14 34 26 34 26 28 34 28 34 34 46 34 46 28 54 28 54 34 66 34 66 70 14 70Z"
+        fill="#170a26" stroke="#c084fc" stroke-width="2.2" stroke-linejoin="miter"/>
+  <path d="M14 34 40 34 40 52 14 52Z" fill="#5c2080"/>
+  <g stroke="#2a0f42" stroke-width="1.2"><path d="M14 58H66M14 64H66"/></g>
+  <rect x="20" y="40" width="14" height="10" fill="#0b1018" stroke="#f3e8ff" stroke-width="1.4"/>
+  <rect x="46" y="40" width="14" height="10" fill="#0b1018" stroke="#f3e8ff" stroke-width="1.4"/>
+  <path d="M40 18 46 30 40 38 34 30Z" fill="#e9d5ff" stroke="#c084fc" stroke-width="1.4"/>
+</svg>

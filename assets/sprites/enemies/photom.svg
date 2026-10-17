@@ -1,20 +1,29 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96">
-  <!-- T04 纵切：菱形光子腔 + 正圆透镜。出射方向为右，不预画不存在的攻击光束。 -->
+  <!--
+    玩家·光子（简洁几何纵切）
+    几何：菱形本体 + 中心正圆光核 + 四向短勾线
+    明暗面：沿水平中线硬切，上亮下暗；下缘等距排线
+    霓虹：金黄身份色
+  -->
   <defs>
-    <linearGradient id="body" x1="10%" y1="10%" x2="90%" y2="90%">
-      <stop offset="0" stop-color="#355d7d"/>
-      <stop offset=".5" stop-color="#1c344d"/>
-      <stop offset="1" stop-color="#101726"/>
-    </linearGradient>
-    <clipPath id="diamond"><path d="M42 14 76 48 42 82 8 48Z"/></clipPath>
+    <clipPath id="body"><path d="M48 10 84 48 48 86 12 48Z"/></clipPath>
+    <clipPath id="lower"><path d="M12 48 48 48 84 48 48 86Z"/></clipPath>
   </defs>
-  <path d="M42 14 76 48 42 82 8 48Z" fill="url(#body)" stroke="#69cbff"
-        stroke-width="2" stroke-linejoin="miter"/>
-  <path d="M42 22 42 48 16 48Z" fill="#477b9c" opacity=".7"/>
-  <path d="M39 62H76 M39 68H76 M39 74H76" fill="none" stroke="#070b14"
-        stroke-width=".7" opacity=".35" clip-path="url(#diamond)"/>
-  <circle cx="42" cy="48" r="13" fill="#1a4c6a" stroke="#bdeaff" stroke-width="1"/>
-  <circle cx="42" cy="48" r="4" fill="#eafbff"/>
-  <!-- 敌方统一危险标记与主题蓝分离。 -->
-  <path d="M77 42 85 48 77 54Z" fill="#ff6a4d"/>
+
+  <path d="M48 10 84 48 48 86 12 48Z" fill="#1a1408" stroke="#fde047" stroke-width="1.8" stroke-linejoin="miter"/>
+  <path d="M48 10 84 48 48 48 12 48Z" fill="#4d3d10"/>
+
+  <g clip-path="url(#lower)" stroke="#3a2f0c" stroke-width="1">
+    <path d="M20 58H76M20 64H76M20 70H76M20 76H76"/>
+  </g>
+
+  <!-- 中心光核：正圆 + 内芯 -->
+  <circle cx="48" cy="48" r="13" fill="#0f1420" stroke="#fff3a8" stroke-width="1.5"/>
+  <path d="M48 38A10 10 0 0 0 38 48 10 10 0 0 0 58 48Z" fill="#fde047"/>
+  <circle cx="48" cy="48" r="3" fill="#fffbe8"/>
+
+  <!-- 四向勾线（无壳体的定位语汇） -->
+  <g stroke="#fde047" stroke-width="1.4" stroke-opacity=".85">
+    <path d="M48 2v6M48 88v6M2 48h6M88 48h6"/>
+  </g>
 </svg>

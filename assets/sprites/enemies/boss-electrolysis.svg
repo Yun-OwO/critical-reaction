@@ -1,50 +1,43 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192">
   <!--
-    电解领主 · Boss（P1 纵切：实体化）
-    原版是 fill="none" 的六边形 + 交叉线 —— 普通混合下会淡。
-    改造为「电解槽体」：
-      ① 暗面槽体（实心六边形，提供体积）
-      ② 中间调内壁（槽体内衬，暗示容器）
-      ③ 双极电极（上下各一，电解的核心部件）
-      ④ 电解液与气泡（受光面 + 上浮气泡，读作"正在电解"）
+    电解领主 · Boss —— 电解槽体
+
+    视觉语言（规格 R02/R03/R12，全项目统一）：
+      · 简洁几何：只用多边形/正圆/矩形，不用有机曲线
+      · 霓虹勾线：1.6–2.4px 细描边，颜色即身份
+      · 明显明暗面：受光面与暗面**硬边分割**，禁止渐变
+      · 暗面均匀排线：等距直线排线
+      · 禁止：径向辉光、线性渐变、厚外壳、拟物高光
+
+    结构：梯形槽 + 两枚电极棒 + 槽底产物层；明暗面沿垂直中线硬切。
   -->
   <defs>
-    <linearGradient id="electrolyte" x1="20%" y1="8%" x2="80%" y2="92%">
-      <stop offset="0%" stop-color="#2a5f78"/>
-      <stop offset="50%" stop-color="#173d52"/>
-      <stop offset="100%" stop-color="#0a2233"/>
-    </linearGradient>
+    <clipPath id="tank"><path d="M40 60 152 60 136 158 56 158Z"/></clipPath>
+    <clipPath id="tankright"><path d="M96 60 152 60 136 158 96 158Z"/></clipPath>
   </defs>
 
-  <!-- ① 暗面槽体 -->
-  <polygon points="96,12 168,54 168,138 96,180 24,138 24,54"
-           fill="url(#electrolyte)"
-           stroke="#67e8f9" stroke-width="8" stroke-linejoin="round"/>
-  <!-- ② 中间调内壁 -->
-  <polygon points="96,32 150,64 150,128 96,160 42,128 42,64"
-           fill="#0f3448" fill-opacity=".85"
-           stroke="#3d7f9c" stroke-width="2" stroke-opacity=".6" stroke-linejoin="round"/>
+  <!-- 电极棒（先画，压在槽后面） -->
+  <rect x="70" y="20" width="10" height="86" fill="#0b1020" stroke="#a5f3ff" stroke-width="1.6"/>
+  <rect x="112" y="20" width="10" height="86" fill="#0b1020" stroke="#a5f3ff" stroke-width="1.6"/>
+  <g stroke="#67e8f9" stroke-width="1.4" stroke-opacity=".85"><path d="M66 32h18M66 48h18M108 32h18M108 48h18"/></g>
 
-  <!-- ③ 双极电极：上（阳极）下（阴极），电解的核心部件 -->
-  <g stroke="#e0faff" stroke-linecap="round">
-    <path d="M96 34 L96 62" stroke-width="7"/>
-    <path d="M96 130 L96 158" stroke-width="7"/>
+  <!-- 槽体 -->
+  <path d="M40 60 152 60 136 158 56 158Z" fill="#081426" stroke="#67e8f9" stroke-width="2.2" stroke-linejoin="miter"/>
+  <path d="M40 60 96 60 96 158 56 158Z" fill="#123a52"/>
+  <g clip-path="url(#tankright)" stroke="#0b2637" stroke-width="1.2">
+    <path d="M96 74H160M96 86H160M96 98H160M96 110H160M96 122H160M96 134H160M96 146H160"/>
   </g>
-  <circle cx="96" cy="52" r="9" fill="#a5f3fc"/>
-  <circle cx="96" cy="140" r="9" fill="#7dd3fc"/>
 
-  <!-- 电解液面的交叉弧线（保留原"电解"语汇，但变成液体表面） -->
-  <g fill="none" stroke="#67e8f9" stroke-opacity=".55" stroke-linecap="round">
-    <path d="M60 60 Q96 76 132 60" stroke-width="4"/>
-    <path d="M60 132 Q96 116 132 132" stroke-width="4"/>
+  <!-- 电解液：硬边色层 -->
+  <rect x="56" y="96" width="80" height="62" fill="#0a2f42" clip-path="url(#tank)"/>
+  <rect x="56" y="96" width="80" height="3" fill="#8ef0ff"/>
+  <!-- 气泡：正圆群（几何，不用随机噪点） -->
+  <g fill="#0b1020" stroke="#8ef0ff" stroke-width="1.2">
+    <circle cx="76" cy="112" r="4"/><circle cx="96" cy="124" r="6"/><circle cx="118" cy="110" r="3"/>
+    <circle cx="112" cy="140" r="4"/><circle cx="84" cy="144" r="3"/>
   </g>
-  <!-- ④ 上浮气泡：大小不一，读作"反应进行中" -->
-  <g fill="#d8f6ff" fill-opacity=".55">
-    <circle cx="72" cy="96" r="4"/>
-    <circle cx="104" cy="82" r="3"/>
-    <circle cx="118" cy="104" r="5"/>
-    <circle cx="84" cy="118" r="2.5"/>
-  </g>
-  <!-- 中心电极辉光 -->
-  <circle cx="96" cy="96" r="12" fill="#ffffff" fill-opacity=".85"/>
+
+  <!-- 槽沿 -->
+  <rect x="34" y="52" width="124" height="10" fill="#081426" stroke="#67e8f9" stroke-width="2"/>
+  <rect x="48" y="158" width="96" height="12" fill="#081426" stroke="#67e8f9" stroke-width="2"/>
 </svg>

@@ -11,6 +11,8 @@ import { ElectronCoreWidget } from '../ui/electronCoreWidget';
 import { BASE_COLORS, STATE_COLORS, hexString } from '../visual/palette';
 import { describeElectronState } from '../combat/electronState';
 import { SCHOOL_COLORS, getBoonDef } from '../data/upgrades';
+import { iconTextureKey } from '../visual/IconBaker';
+import { resolveIconName } from '../visual/iconPaths';
 import { BALANCE } from '../data/balance';
 import { getSettings } from '../state/SettingsState';
 import { describeLoad } from '../combat/load';
@@ -180,16 +182,13 @@ export class UIScene extends Phaser.Scene {
     this.ehpBarW = hudMaxWidth((this.isMobile ? 260 : 340) * s, W, this.isMobile ? 0.36 : 0.26);
     const barX = 40 * s;
     const coreR = Math.min((this.isMobile ? 26 : 32) * s, W * 0.028);
-    // 触屏端摇杆占左下角：状态栏顶部（核心中心上方 48+22）须落在摇杆底沿下方 8px。
-    // 上限钳制保证血条底缘不出屏——极端矮屏宁可贴近摇杆也不能被裁剪。
-    const barY = this.isMobile && this.controlLayout
-      ? Math.min(
-          H - 23 * s,
-          Math.max(H - 66 * s, this.controlLayout.joyY + this.controlLayout.baseR + coreR + 78 * s)
-        )
-      : H - 66 * s;
-    // 血条底缘下方还有一整行 dashText（约 32px + 间距），所以钳制上界必须再退一档，
-    // 否则 barY 被 joyY 顶高后 dashText 直接出屏（20:9 实测 -5px）。
+    // 底部状态栏**固定贴屏幕下沿**（用户指令 2026-10-17）。
+    // 原实现让 barY 跟随摇杆位置上下浮动：同一局里只要摇杆半径或触控布局有变化，
+    // 血条/核心/冲刺提示这一整组元素就会整体位移；再加上不同文本行数（提示文字
+    // 一行/两行），底部几组信息的基线互相对不齐。现在只按屏幕高度定位置，
+    // 行数变化不再影响其它元素的锚点。
+    const barY = H - 66 * s;
+    // 血条底缘下方还有一整行 dashText（约 32px + 间距），上界退一档保证它不出屏。
     const barBottomLimit = H - 8 * s - 32 - 14 * s;
     const barTopLimit = Math.min(barY, barBottomLimit);
     this.add.rectangle(barX - 3 * s, barY - 3 * s, this.ehpBarW + 6 * s, 26 * s, BASE_COLORS.panel, 0.72)
@@ -540,12 +539,23 @@ export class UIScene extends Phaser.Scene {
         for (const b of gameState.equippedBoons) {
           const def = getBoonDef(b.id);
           const color = def ? SCHOOL_COLORS[def.school].light : '#67e8f9';
+          const tintColor = Phaser.Display.Color.HexStringToColor(color).color;
           const bg = this.add.rectangle(cx, cy, 30 * this.s, 30 * this.s, 0x0b1e2d, 0.85)
-            .setAngle(45).setStrokeStyle(2, Phaser.Display.Color.HexStringToColor(color).color, 0.95);
-          const icon = this.add.text(cx, cy, b.icon, {
-            fontSize: `${Math.round(15 * this.s)}px`, color: '#FFFFFF'
-          }).setOrigin(0.5);
-          const parts = [bg, icon];
+            .setAngle(45).setStrokeStyle(2, tintColor, 0.95);
+          // 图标必须用**烘焙纹理**，不能 add.text(b.icon)：
+          // b.icon 是图标名（'vitality' / 'schoolH' 这类技术键名），
+          // 当文字渲染时左缘就会直接印出英文键名。
+          // BootScene 已把 iconPaths 的全部图标烘成 `icon:<name>` 纹理
+          // （见 visual/IconBaker.ts：Phaser 的 SVG loader 在本环境静默失败）。
+          const iconKey = iconTextureKey(resolveIconName(b.icon));
+          const icon = this.textures.exists(iconKey)
+            ? this.add.image(cx, cy, iconKey)
+              .setDisplaySize(16 * this.s, 16 * this.s)
+              .setTint(tintColor)
+            // 烘焙层整体缺失时的兜底：给一个实心方块，保证「这里有个图标」，
+            // 而不是退回打印键名或留空。
+            : this.add.rectangle(cx, cy, 12 * this.s, 12 * this.s, tintColor, 0.9);
+          const parts: Phaser.GameObjects.GameObject[] = [bg, icon];
           if (b.level > 0) {
             parts.push(this.add.text(cx, cy + 27 * this.s, `Lv.${b.level + 1}`, {
               fontSize: `${Math.round(10 * this.s)}px`, color: '#FDE047'

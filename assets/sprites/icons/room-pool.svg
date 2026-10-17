@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 88">
+  <!-- 房间类型图标 · pool
+    视觉语言（规格 R02/R03/R12）：
+      · 简洁几何、霓虹细勾线、明显明暗面（硬边分割）
+      · 禁止渐变、厚描边、拟物高光
+  -->
+  <!-- 水池房：液面横带 + 三个正圆浮泡 -->
+  <path d="M8 40 24 28 72 28 72 66 24 66Z" fill="#081c18" stroke="#34d399" stroke-width="2.2" stroke-linejoin="miter"/>
+  <path d="M8 40 24 28 72 28 72 44 24 44Z" fill="#155e4c"/>
+  <g stroke="#0d3d33" stroke-width="1.2"><path d="M12 52H72M12 60H72"/></g>
+  <rect x="8" y="42" width="64" height="3" fill="#a7f3d0"/>
+  <g fill="#04120f" stroke="#6ee7b7" stroke-width="1.4">
+    <circle cx="28" cy="18" r="7"/><circle cx="46" cy="12" r="5"/><circle cx="58" cy="20" r="4"/>
+  </g>
+</svg>

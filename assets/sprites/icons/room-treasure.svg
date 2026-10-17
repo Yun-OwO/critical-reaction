@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 88">
+  <!-- 房间类型图标 · treasure
+    视觉语言（规格 R02/R03/R12）：
+      · 简洁几何、霓虹细勾线、明显明暗面（硬边分割）
+      · 禁止渐变、厚描边、拟物高光
+  -->
+  <!-- 宝藏房：六边晶格托架 + 中心方块（收纳） -->
+  <defs><clipPath id="lt"><path d="M8 46 32 32 72 32 72 68 32 68Z"/></clipPath></defs>
+  <path d="M8 46 32 32 72 32 72 68 32 68Z" fill="#1c1706" stroke="#fde047" stroke-width="2.2" stroke-linejoin="miter"/>
+  <path d="M8 46 32 32 72 32 72 50 32 50Z" fill="#5c4d12"/>
+  <g clip-path="url(#lt)" stroke="#3a3008" stroke-width="1.2"><path d="M8 58H72M8 64H72"/></g>
+  <path d="M40 8 56 20 56 30 40 30 24 20Z" fill="#1c1706" stroke="#fde047" stroke-width="2"/>
+  <path d="M40 8 56 20 40 20Z" fill="#8a7420"/>
+  <rect x="32" y="44" width="16" height="14" fill="#0b1018" stroke="#fff3a8" stroke-width="1.6"/>
+</svg>

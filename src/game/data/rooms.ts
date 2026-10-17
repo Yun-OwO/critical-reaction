@@ -114,16 +114,16 @@ export interface RoomTheme {
 }
 
 export const ROOM_THEMES: Record<RoomType, RoomTheme> = {
-  combat: { boundary: 0x67e8f9, banner: '战斗房', icon: 'chem-benzene' },
-  treasure: { boundary: 0xfde047, banner: '宝藏房', icon: 'chem-lattice' },
-  shop: { boundary: 0xa78bfa, banner: '商店房', icon: 'chem-burette' },
-  extraction: { boundary: 0x06b6d4, banner: '撤离房', icon: 'chem-polymer' },
-  boss: { boundary: 0xff4d6d, banner: 'Boss', icon: 'chem-molecule' },
-  finalBoss: { boundary: 0xff2200, banner: '最终决战', icon: 'chem-molecule' },
-  pool: { boundary: 0x34d399, banner: '水池', icon: 'tex-flask' },
-  elite: { boundary: 0xffb020, banner: '精英房', icon: 'tex-beaker' },
-  event: { boundary: 0xe879f9, banner: '事件房', icon: 'chem-lattice' },
-  dye: { boundary: 0xc084fc, banner: '染料房', icon: 'tex-beaker' }
+  combat: { boundary: 0x67e8f9, banner: '战斗房', icon: 'room-combat' },
+  treasure: { boundary: 0xfde047, banner: '宝藏房', icon: 'room-treasure' },
+  shop: { boundary: 0xa78bfa, banner: '商店房', icon: 'room-shop' },
+  extraction: { boundary: 0x06b6d4, banner: '撤离房', icon: 'room-extraction' },
+  boss: { boundary: 0xff4d6d, banner: 'Boss', icon: 'room-boss' },
+  finalBoss: { boundary: 0xff2200, banner: '最终决战', icon: 'room-boss' },
+  pool: { boundary: 0x34d399, banner: '水池', icon: 'room-pool' },
+  elite: { boundary: 0xffb020, banner: '精英房', icon: 'room-elite' },
+  event: { boundary: 0xe879f9, banner: '事件房', icon: 'room-event' },
+  dye: { boundary: 0xc084fc, banner: '染料房', icon: 'room-dye' }
 };
 
 /** 房间图标在屏幕上占的边长（世界单位），按 2.5D 压扁后仍是正方形轮廓。 */

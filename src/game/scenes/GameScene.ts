@@ -16,8 +16,9 @@ import {
 } from '../combat/derivedStats';
 import { HP_PER_VALENCE } from '../combat/derivedStats';
 import { contactShadow } from '../visual/AoBaker';
-import { HexHalo, DEFAULT_HEX_HALO } from '../visual/HexHalo';
+import { HexHalo, DEFAULT_HEX_HALO, DEFAULT_PLAYER_HEX_HALO } from '../visual/HexHalo';
 import { LightPool, PLAYER_LIGHT_POOL, createLightPoolTexture } from '../visual/LightPool';
+import { createBoonBeamTexture } from '../visual/lightBeam';
 import { WorldPostFx } from '../visual/WorldPostFx';
 import { iconSvg, resolveIconName } from '../visual/iconPaths';
 import { canSpend, couponsForChest, couponsForRoom, nextSpectrumGoal, rollShop, settleCoupons, spendCoupons, unlockedSpectrum, type ShopSlot } from '../data/shop';
@@ -85,6 +86,7 @@ import type { OrbitState, OrbitVisualState } from '../combat/orbit';
 import { diamondS as computeDiamondS, projectInside } from '../utils/diamond';
 import type { Diamond } from '../utils/diamond';
 import { getVisualProfile } from '../visual/quality';
+import { entityGlow, playerGlow } from '../visual/glowBalance';
 import { depthFromXZ, projectXZ } from '../utils/projection';
 import { getSettings } from '../state/SettingsState';
 import { computeFontScale, computeUiScale, currentViewportMetrics, isTouchDevice } from '../ui/uiScale';
@@ -443,7 +445,7 @@ export class GameScene extends Phaser.Scene {
   private eventKeyHandler: ((ev: KeyboardEvent) => void) | null = null;
   /** 祝福面板的数字键快选监听（1/2/3 直选、Esc 跳过）。必须成对挂/摘，否则多次弹出会叠加。 */
   private boonKeyHandler: ((e: KeyboardEvent) => void) | null = null;
-  private boonPickup: { glow: Phaser.GameObjects.Arc; ring: Phaser.GameObjects.Arc; label: Phaser.GameObjects.Text; choices: BoonDef[] } | null = null;
+  private boonPickup: { glow: Phaser.GameObjects.Image; ring: Phaser.GameObjects.Ellipse; label: Phaser.GameObjects.Text; choices: BoonDef[] } | null = null;
   private ambientLight!: Phaser.GameObjects.Rectangle;
   // ---- 祝福状态（电子轨道系统） ----
   /** 氧化模式额外夺取电子数（过载打击、链式反应、玻璃大炮） */
@@ -926,19 +928,21 @@ export class GameScene extends Phaser.Scene {
     ).setBlendMode(Phaser.BlendModes.MULTIPLY).setDepth(-1);
     // 真实 Glow 滤镜（WebGL + 中高质量档）：在既有硬边 ADD 光晕之上再叠一层柔和外发光
     this.playerFilterGlow = this.attachGlow(this.player);
-    this.playerGlowOuter = this.add.circle(this.player.x, this.player.y, 80, this.orbitColor, 0.06)
+    this.playerGlowOuter = this.add.circle(this.player.x, this.player.y, 80, this.orbitColor, playerGlow(0.06))
       .setBlendMode(Phaser.BlendModes.ADD).setDepth(99);
-    this.playerInnerGlow = this.add.circle(this.player.x, this.player.y, 32, this.orbitColor, 0.18)
+    this.playerInnerGlow = this.add.circle(this.player.x, this.player.y, 32, this.orbitColor, playerGlow(0.18))
       .setBlendMode(Phaser.BlendModes.ADD).setDepth(99);
-    this.playerGlow = this.add.circle(this.player.x, this.player.y, 56, this.orbitColor, 0.12)
+    this.playerGlow = this.add.circle(this.player.x, this.player.y, 56, this.orbitColor, playerGlow(0.12))
       .setBlendMode(Phaser.BlendModes.ADD).setDepth(99);
 
     // 六边形光晕（Hades 光影母题）：正圆内核 + 棱角外圈，
     // 同时覆盖 R01 的「正圆 + 棱角分明」。纯几何 + ADD，无光照计算。
-    this.playerHexHalo = new HexHalo(this, this.player.x, this.player.y, DEFAULT_HEX_HALO);
+    this.playerHexHalo = new HexHalo(this, this.player.x, this.player.y, DEFAULT_PLAYER_HEX_HALO);
     const poolKey = createLightPoolTexture(this);
     this.playerLightPool = new LightPool(this, poolKey, this.player.x, this.player.y + 36, {
-      ...PLAYER_LIGHT_POOL, color: this.orbitColor
+      ...PLAYER_LIGHT_POOL,
+      color: this.orbitColor,
+      intensity: playerGlow(PLAYER_LIGHT_POOL.intensity)
     });
 
     this.physics.add.existing(this.player);
@@ -1061,13 +1065,23 @@ export class GameScene extends Phaser.Scene {
     this.vaporRenderer.resize({
       // cellSize 必须与微粒核半径同量级：格比粒子大时密度只会落在少数格上，
       // 上采样后云层呈块状（实测 24px 格时 72 粒只点亮 5 格）。
-      cellSize: 10,
-      span: 900,
+      cellSize: 14,
+      // 半覆盖半径 → 总边长 2·span 世界单位。云雾要罩住整个可视区
+      // （相机构图下约 1600–1900 世界单位宽），720 只够中心一小块。
+      span: 1100,
       centerX: this.player ? this.player.x : this.diamondCx,
-      centerY: this.player ? this.player.y : this.diamondCy
+      centerY: this.player ? this.player.y : this.diamondCy,
+      alpha: getVisualProfile().vaporCloudAlpha,
+      // 0.55 时云只在小团处勉强可见；0.8 让「一串微粒」在中距离就融成雾。
+      absorb: 0.8,
+      coreScale: 6,
+      grainAlpha: getVisualProfile().vaporGrainAlpha
     });
     this.vaporRenderer.sync(this.cameras.main.zoom);
     this.vaporRenderer.accumulateDensity();
+    // 密度场 → 低分辨率云层（ADD）。这是「软云雾」真正被看见的那一步：
+    // 在此之前密度只停在浮点缓冲里，屏幕上只有离散微粒。
+    this.vaporRenderer.composite();
     if (this.playerDying) {
       this.playerBody.setAcceleration(0, 0);
       return;
@@ -1434,7 +1448,7 @@ export class GameScene extends Phaser.Scene {
     this.playerShadowOuter.setPosition(this.player.x, this.player.y + csNow.outer.offsetY).setAlpha(csNow.outer.alpha).setDepth(sd);
     this.playerShadowMid.setPosition(this.player.x, this.player.y + csNow.inner.offsetY).setAlpha(csNow.inner.alpha * 0.55).setDepth(sd);
     this.playerShadowInner.setPosition(this.player.x, this.player.y + csNow.inner.offsetY).setAlpha(csNow.inner.alpha).setDepth(sd);
-    this.playerGlow.setPosition(this.player.x, this.player.y).setFillStyle(this.orbitColor, 0.12).setDepth(depthFromXZ(this.player.y, 98));
+    this.playerGlow.setPosition(this.player.x, this.player.y).setFillStyle(this.orbitColor, playerGlow(0.12)).setDepth(depthFromXZ(this.player.y, 98));
     // 六边形光晕跟随玩家，并跟随状态色（氧化/还原/染色）
     this.playerHexHalo.setPosition(this.player.x, this.player.y);
     this.playerHexHalo.setColor(this.orbitColor);
@@ -1445,8 +1459,8 @@ export class GameScene extends Phaser.Scene {
     this.playerLightPool.setPosition(this.player.x, this.player.y + 36);
     this.playerLightPool.setColor(this.orbitColor);
     this.playerLightPool.setIntensityScale(profile.glowAlpha * (settings.ambientEnabled ? 1 : 0));
-    this.playerInnerGlow.setPosition(this.player.x, this.player.y).setFillStyle(this.orbitColor, 0.18).setDepth(depthFromXZ(this.player.y, 98));
-    this.playerGlowOuter.setPosition(this.player.x, this.player.y).setFillStyle(this.orbitColor, 0.06).setDepth(depthFromXZ(this.player.y, 97));
+    this.playerInnerGlow.setPosition(this.player.x, this.player.y).setFillStyle(this.orbitColor, playerGlow(0.18)).setDepth(depthFromXZ(this.player.y, 98));
+    this.playerGlowOuter.setPosition(this.player.x, this.player.y).setFillStyle(this.orbitColor, playerGlow(0.06)).setDepth(depthFromXZ(this.player.y, 97));
     this.player.setDepth(depthFromXZ(this.player.y, 100));
     // Glow 滤镜颜色随状态色（氧化/还原/染色）实时同步
     if (this.playerFilterGlow) this.playerFilterGlow.color = this.orbitColor;
@@ -3735,23 +3749,47 @@ export class GameScene extends Phaser.Scene {
     const school = special ? { primary: 0xfde047, light: '#FDE047' } : SCHOOL_COLORS[firstSchool];
     const pos = this.clampToPlayArea(this.diamondCx + (this.rng.float() - 0.5) * 200, this.diamondCy - 200);
 
-    // 外层光晕
-    const glow = this.add.circle(pos.x, pos.y, 48, school.primary, 0.18)
-      .setBlendMode(Phaser.BlendModes.ADD).setDepth(10);
-    this.tweens.add({ targets: glow, scale: { from: 0.9, to: 1.3 }, alpha: { from: 0.12, to: 0.28 }, duration: 1200, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
+    // 祝福拾取点：改用专属几何图标（boon-pickup.svg，六边容器 + 上升光柱 + 菱形核），
+    // 不再用三个同心圆 —— 纯圆与其余实体的勾线几何语言不一致，看不出「这是可交互物」。
+    const glow = this.add.image(pos.x, pos.y, 'boon-pickup')
+      .setOrigin(0.5)
+      .setDisplaySize(96, 96)
+      .setTint(school.primary)
+      .setDepth(10);
+    this.tweens.add({
+      targets: glow,
+      scale: { from: 0.92, to: 1.18 },
+      alpha: { from: 0.72, to: 1 },
+      duration: 1200, yoyo: true, repeat: -1, ease: 'Sine.inOut'
+    });
     this.roomProps.push(glow);
 
-    // 内圈旋转环
-    const ring = this.add.circle(pos.x, pos.y, 28, school.primary, 0)
-      .setStrokeStyle(3, school.primary, 0.9).setDepth(11);
-    this.tweens.add({ targets: ring, angle: 360, duration: 4000, repeat: -1, ease: 'Linear' });
+    // 底座光环：保留一圈地光，把图标「落」在地上而不是浮在空中
+    const ring = this.add.ellipse(pos.x, pos.y + 30, 96, 40, school.primary, 0.16)
+      .setBlendMode(Phaser.BlendModes.ADD).setDepth(9);
+    this.tweens.add({
+      targets: ring, alpha: { from: 0.08, to: 0.22 }, scaleX: { from: 0.9, to: 1.15 },
+      duration: 1400, yoyo: true, repeat: -1, ease: 'Sine.inOut'
+    });
     this.roomProps.push(ring);
 
-    // 中心符号
-    const symbol = this.add.circle(pos.x, pos.y, 18, school.primary, 0.35)
-      .setBlendMode(Phaser.BlendModes.ADD).setDepth(12);
-    this.tweens.add({ targets: symbol, alpha: { from: 0.3, to: 0.7 }, duration: 800, yoyo: true, repeat: -1 });
-    this.roomProps.push(symbol);
+    // 竖直向上的锥形光束：远处就能看见「这屋里有东西」，不必走近才读到图标。
+    // origin (0.5, 1) 让它从地面往上长；用 ADD + 低 alpha，
+    // 光束只是「指示方向与存在」，不抢图标的读图优先级。
+    const beamKey = createBoonBeamTexture(this);
+    const beam = this.add.image(pos.x, pos.y + 26, beamKey)
+      .setOrigin(0.5, 1)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setTint(school.primary)
+      .setAlpha(0.5)
+      .setDepth(8);
+    this.tweens.add({
+      targets: beam,
+      alpha: { from: 0.34, to: 0.78 },
+      scaleY: { from: 0.92, to: 1.06 },
+      duration: 1500, yoyo: true, repeat: -1, ease: 'Sine.inOut'
+    });
+    this.roomProps.push(beam);
 
     // 提示文字
     const label = this.add.text(pos.x, pos.y - 60, special ? '✦ 觉醒祝福 [E]' : '祝福 [E]', {
@@ -4883,12 +4921,12 @@ export class GameScene extends Phaser.Scene {
     halo.life = 0.15;
     this.fx.particle(FX_TEX.glow, x, y, halo);
 
-    // 冲击波环
-    this.fx.ring(x, y, 4, 28, color, 0.23);
-
-    // 沿**切割线**（垂直于挥砍）方向飞溅的火花：锥角扇出 + 初速随机 + 阻力，
-    // 读作"被溅飞"而非整齐放射；方向与上面那条亮线一致，火花顺着切口甩出
-    this.fx.sparkCone(x, y, angle + Math.PI / 2, 0.55, 9, color, { speed: 3.6, life: 0.22, size: 64 });
+    // 切割亮线（上面那条）保留——它是「挥砍方向」的唯一定位线索，必须锐利。
+    // 但「切完之后飞溅的东西」改成逸散光雾：沿切割线**两侧**各发一团，
+    // 于是观感是「沿线被切开、两侧物质被带起来」，而不是一圈放射火花。
+    const cut = angle + Math.PI / 2;
+    this.emitVapor('G0', x, y, cut, color, 1.3);
+    this.emitVapor('G0', x, y, cut + Math.PI, color, 0.9);
   }
 
   private rangedAttack(baseDamage: number, target: { x: number; y: number; enemy?: RuntimeEnemy; boss?: boolean } | undefined, boost = 0): void {
@@ -5392,7 +5430,7 @@ export class GameScene extends Phaser.Scene {
       view.y += projectile.vy * delta;
       if (projectile.glow) {
         projectile.glow.setPosition(view.x, view.y);
-        projectile.glow.setAlpha(0.15 + 0.1 * Math.sin(this.time.now * 0.02));
+        projectile.glow.setAlpha(entityGlow(0.15 + 0.1 * Math.sin(this.time.now * 0.02)));
       }
       if (projectile.glow2) {
         projectile.glow2.setPosition(view.x, view.y);
@@ -5426,11 +5464,11 @@ export class GameScene extends Phaser.Scene {
     // 缩放冲击以当前基准为准（视图使用 setDisplaySize + idle 呼吸 tween，scale 不是 1）
     const baseScale = target.view.scale;
     this.tweens.add({ targets: target.view, scale: { from: baseScale * 1.14, to: baseScale }, duration: 140, ease: 'Cubic.out' });
-    // 冲击环 + 6 颗溅射火花改走共享粒子池：原先是 7 个 Circle + 7 个 tween、播完
-    // 再 destroy。命中是全游戏最高频的路径（光束/弹体每 60ms 一跳、多目标叠加），
-    // 这里一省就是每秒上百个临时对象。视觉保持不变（半径 4→22px、火花散布 ≈70px）。
-    this.fx.ring(hitX, hitY, 4, 22, 0xffffff, 0.22, 0.9);
-    this.fx.burst(hitX, hitY, 240, 6, 0xfff7c2, { speed: 2.1, life: 0.24, size: 0.14 });
+    // 命中：上面那圈白闪缩放冲量保留（它是「打到了哪」的定位提示，不能糊）；
+    // 原来的冲击环 + 6 颗溅射火花改成**逸散光雾**。命中是全游戏最高频的路径
+    // （光束/弹体每 60ms 一跳、多目标叠加），一圈硬边扩散环在密集交火时
+    // 会叠成同心圆噪声，而同源雾读起来是「物质被打散」。
+    this.emitVapor('G0', hitX, hitY, Math.atan2(vy, vx) + this.rng.float() - 0.5, 0xfff0c2, 1.7);
     // 伤害浮字按敌人合并：光束多跳累加成一条，避免数字盖住战场
     this.addDamageNumber(target, damage, mode === 'oxidized' ? '#FF8A4C' : mode === 'reduced' ? '#FDE047' : '#FFFFFF');    // 反馈分层：普通命中保持克制（短定格 + 极轻屏震），精英命中才升级
     this.applyFeedback(hitTierFor(false, target.isElite));
@@ -5957,8 +5995,8 @@ export class GameScene extends Phaser.Scene {
       enemy.glow.setPosition(enemy.view.x, enemy.view.y);
       const haloPulse = 0.7 + 0.3 * Math.sin(this.time.now * 0.003 + enemy.orbitAngle);
       if (enemy.innerHalo.visible) {
-        enemy.innerHalo.setPosition(enemy.view.x, enemy.view.y).setAlpha(0.04 * haloPulse);
-        enemy.outerHalo.setPosition(enemy.view.x, enemy.view.y).setAlpha(0.03 * haloPulse);
+        enemy.innerHalo.setPosition(enemy.view.x, enemy.view.y).setAlpha(entityGlow(0.04) * haloPulse);
+        enemy.outerHalo.setPosition(enemy.view.x, enemy.view.y).setAlpha(entityGlow(0.03) * haloPulse);
       }
       // 多层电子圆点跟随敌人生成位置上方
       if (enemy.layerPips.length > 0) {
@@ -6526,7 +6564,9 @@ export class GameScene extends Phaser.Scene {
     this.playPlayerSquash(0.16, 0.2);
     this.playTone(pitchJitter(180), 0.1, 'square', 0.08);
     emit('damage', { amount: incoming, mode: 'enemy' });
-    // 受击即时的电子反馈：轨道转为受击/失电子状态 + 本体白闪 + 电子飞散
+    // 受击即时的电子反馈：轨道转为受击/失电子状态 + 本体白闪 + 一团受击雾。
+    // 白闪只 120ms、面积小，是「我挨打了」的硬提示，必须留在 ADD 层；
+    // 至于「被打中的那团东西」，改由逸散光雾承担——失电子时雾更浓、更红。
     this.setPlayerOrbitState(result.lostElectron ? 'lost' : 'hurt', result.lostElectron ? 0.45 : 0.24);
     this.attackRecoil = Math.max(this.attackRecoil, 0.5);
     const flashOverlay = this.add.circle(this.player.x, this.player.y, 56, 0xffffff, 0.4)
@@ -6537,21 +6577,19 @@ export class GameScene extends Phaser.Scene {
     this.time.delayedCall(110, () => {
       if (!this.playerDying) this.applyModeTint();
     });
-    // 飞散电子数量随伤害严重度变化
-    const shardCount = result.lostElectron ? 8 : 3;
-    for (let index = 0; index < shardCount; index += 1) {
-      const angle = this.rng.float() * Math.PI * 2;
-      const electron = this.add.circle(this.player.x, this.player.y, 4, 0xfde047)
-        .setBlendMode(Phaser.BlendModes.ADD)
-        .setDepth(7);
-      this.tweens.add({
-        targets: electron,
-        x: this.player.x + Math.cos(angle) * this.rng.between(56, 104),
-        y: this.player.y + Math.sin(angle) * this.rng.between(56, 104),
-        alpha: 0,
-        duration: 300,
-        onComplete: () => electron.destroy()
-      });
+    // 受击雾：从身体里被挤出去的一团，严重度只改浓度与余韵，不动任何判定。
+    this.emitVapor(
+      result.lostElectron ? 'G2' : 'G1',
+      this.player.x,
+      this.player.y,
+      this.rng.float() * Math.PI * 2,
+      result.lostElectron ? 0xff5c7a : 0xffb4a0,
+      result.lostElectron ? 1 : 0.6
+    );
+    // 飞散电子仍要能数出「掉了几颗」：这一小簇**清晰的**微粒是数量线索，
+    // 交给共享粒子池（原先是每个电子一个 Circle + 一个 tween，逐次新建）。
+    if (result.lostElectron) {
+      this.fx.burst(this.player.x, this.player.y, 130, 8, 0xfde047, { speed: 5.2, life: 0.34, size: 0.06 });
     }
     if (result.lostElectron) {
       this.showElectronDelta(this.player.x, this.player.y - 62, -1, '#FF5C7A', true);
@@ -6736,9 +6774,9 @@ export class GameScene extends Phaser.Scene {
             this.damageEnemy(enemy, finalDmg);
             this.showDamageNumber(enemy.view.x, enemy.view.y - 30, finalDmg, '#FF8A4C');
           }
-          const burst = this.add.circle(enemy.view.x, enemy.view.y, 22, 0xff8a4c, 0.5)
-            .setBlendMode(Phaser.BlendModes.ADD).setDepth(90);
-          this.tweens.add({ targets: burst, scale: 2.2, alpha: 0, duration: 240, onComplete: () => burst.destroy() });
+          // 冲刺引爆的落点：改为一小团光雾（每个敌人一次），
+          // 不用实心圆——同一次引爆会有十几个落点，实心圆叠起来是一片死白。
+          this.emitVapor('G1', enemy.view.x, enemy.view.y, this.rng.float() * Math.PI * 2, 0xff8a4c, 0.5);
         }
       }
     }
@@ -6747,17 +6785,16 @@ export class GameScene extends Phaser.Scene {
       this.nextAttackBoost = this.boonEchoMult;
       this.showFloatingText(this.player.x, this.player.y - 62, '共鸣', '#A78BFA');
     }
-    for (let index = 1; index <= 3; index += 1) {
-      const ghost = this.add.image(
-        this.player.x - dir.x * index * 26,
-        this.player.y - dir.y * index * 26,
-        'hydrogen-core'
-      )
-        .setDisplaySize(92, 92)
-        .setAlpha(0.35)
-        .setBlendMode(Phaser.BlendModes.ADD);
-      this.tweens.add({ targets: ghost, alpha: 0, duration: 260 + index * 40, onComplete: () => ghost.destroy() });
-    }
+    // 冲刺拖尾：原先是 3 张玩家本体残影沿路径排开（每张一个 Image + tween）。
+    // 残影的问题在于它复述的是「本体轮廓」，密集冲刺时读成一条实心带子；
+    // 换成沿路径连发的逸散光雾后，拖尾是「被甩开的物质」，方向与速度都读得出来，
+    // 而且和命中/受击共用同一种语言。第二个冲刺（isSecondDash）雾更浓更长。
+    const dashAngle = Math.atan2(dir.y, dir.x);
+    this.emitVapor('G1', this.player.x - dir.x * 14, this.player.y - dir.y * 14, dashAngle + Math.PI, this.orbitColor, isSecondDash ? 1.1 : 0.7);
+    this.time.delayedCall(isSecondDash ? 90 : 120, () => {
+      if (!this.scene.isActive()) return;
+      this.emitVapor('G1', this.player.x - dir.x * 46, this.player.y - dir.y * 46, dashAngle + Math.PI, this.orbitColor, isSecondDash ? 0.9 : 0.5);
+    });
     if (isSecondDash) {
       const burst = this.add.circle(this.player.x, this.player.y, 26, 0xffffff, 0)
         .setStrokeStyle(4, 0xfde047, 0.95)
@@ -7103,11 +7140,11 @@ export class GameScene extends Phaser.Scene {
       .setBlendMode(Phaser.BlendModes.NORMAL);
     // Boss 是本局最强的视觉焦点：挂真实 Glow 滤镜（WebGL + 中高质量档）
     this.attachGlowFor(view, bossConfig.color, 6);
-    const bossGlow = this.add.circle(pos.x, pos.y, 180 * bossScale, bossConfig.color, 0.1)
+    const bossGlow = this.add.circle(pos.x, pos.y, 180 * bossScale, bossConfig.color, entityGlow(0.1))
       .setBlendMode(Phaser.BlendModes.ADD);
-    const bossInnerHalo = this.add.circle(pos.x, pos.y, 120 * bossScale, bossConfig.color, 0.06)
+    const bossInnerHalo = this.add.circle(pos.x, pos.y, 120 * bossScale, bossConfig.color, entityGlow(0.06))
       .setBlendMode(Phaser.BlendModes.ADD);
-    const bossOuterHalo = this.add.circle(pos.x, pos.y, 280 * bossScale, bossConfig.color, 0.04)
+    const bossOuterHalo = this.add.circle(pos.x, pos.y, 280 * bossScale, bossConfig.color, entityGlow(0.04))
       .setBlendMode(Phaser.BlendModes.ADD);
     const orbits: OrbitState[] = bossConfig.orbitCounts.map((count) => ({ count, capacity: ORBIT_CAPACITY, inertCount: 0 }));
     const orbitArcs = orbits.map(() => [] as Phaser.GameObjects.Arc[]);
@@ -7665,22 +7702,27 @@ export class GameScene extends Phaser.Scene {
   }
 
   /**
-   * 切换氧化/还原态时的爆发环 + 22 片飞溅。
-   * 同样全部走粒子池：原先是 2 个 Circle + 22 个 Circle、各配一个 tween、播完再 destroy。
+   * 切换氧化/还原态时的爆发：外扩环 + 22 片飞溅 → **逸散光雾**。
+   *
+   * 态切换是全屏级别的宣告，原实现靠「一圈硬边圆环 + 两批等角火花」，
+   * 两样都是典型的「环状、固定路径」观感（也正是规格里点名要换掉的那种）。
+   * 现在只留一圈**内缩**的白环作为「切换完成」的收束信号——它是瞬时的、
+   * 不是扩散特效——主体读感交给同源光雾：氧化偏橙、还原偏青。
    */
   private spawnModeBurst(color: number): void {
     const px = this.player.x;
     const py = this.player.y;
-    this.fx.ring(px, py, 10, 140, color, 0.45, 0.95);
-    // 内圈白环延后 60ms，构成"双环错拍"的推进感（此处用一个一次性计时器，模式切换是低频事件）
-    this.time.delayedCall(60, () => {
+    // 收束环：从外向内收，读作「切换完成」而不是「扩散出去」
+    const ring = this.add.circle(px, py, 90, 0xffffff, 0)
+      .setStrokeStyle(2, 0xffffff, 0.55)
+      .setBlendMode(Phaser.BlendModes.ADD);
+    this.tweens.add({ targets: ring, scale: { from: 1.5, to: 0.35 }, alpha: 0, duration: 320, ease: 'Cubic.in', onComplete: () => ring.destroy() });
+    // 两团反向旋出的雾：靠方向差读出「换了态」，而不是靠一圈均匀扩散
+    this.emitVapor('G3', px, py, -Math.PI / 2, color, 1);
+    this.time.delayedCall(70, () => {
       if (!this.scene.isActive()) return;
-      this.fx.ring(px, py, 4, 70, 0xffffff, 0.35, 0.7);
+      this.emitVapor('G3', px, py, Math.PI / 2, 0xffffff, 0.55);
     });
-    // 22 片飞溅分两批交替配色；初速随机 + 阻力衰减，取代原先整齐的等角放射线
-    const sparkOpts = { speed: 2.6, life: 0.35, size: 0.125 } as const;
-    this.fx.burst(px, py, 256, 11, color, sparkOpts);
-    this.fx.burst(px, py, 256, 11, 0xffffff, sparkOpts);
   }
 
   private createExtractionZone(): void {

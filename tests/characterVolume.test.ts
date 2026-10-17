@@ -74,9 +74,17 @@ describe('玩家主体：体积感（普通混合下可读）', () => {
     expect(a.mid, '没有中间调 → 平面没有"面"').toBeGreaterThan(0);
   });
 
-  it('用渐变做明暗过渡，而不是纯色平涂', () => {
+  it('明暗面是**硬边**分割，不用渐变（用户指令 2026-10-16）', () => {
+    // 旧方向是「渐变做明暗过渡」，实测呈现为写实、有填充的体积感，
+    // 与规格 R02（勾线、矢量感）/ R12（明显明暗面）的意图相反。
+    // 新方向：受光面与暗面各自平涂 + 硬边切分，暗面用等距排线交代材质。
     const svg = readFileSync(resolve(ROOT, 'assets/sprites/actors/hydrogen-core.svg'), 'utf8');
-    expect(svg).toContain('linearGradient');
+    expect(svg).not.toContain('linearGradient');
+    expect(svg).not.toContain('radialGradient');
+    // 硬边亮面：一段以中点为端点的圆弧切出，不含控制点以外的平滑过渡
+    expect(svg).toMatch(/A36 36 0 0 0/);
+    // 暗面排线：等距直线
+    expect(svg).toMatch(/<path d="M\d+ \d+H\d+M\d+ \d+H\d+/);
   });
 });
 
@@ -104,7 +112,8 @@ describe('渲染规则：主体普通混合，发光层 ADD', () => {
 
   it('光晕层仍然是 ADD（发光是辅助，不是主体）', () => {
     // playerGlow / playerGlowOuter / playerInnerGlow 保持 ADD
-    expect(src).toContain('this.playerGlowOuter = this.add.circle(this.player.x, this.player.y, 80, this.orbitColor, 0.06)');
+    // α 经 playerGlow() 配平（玩家 −50%），数值仍是 0.06 基础值
+    expect(src).toContain('this.playerGlowOuter = this.add.circle(this.player.x, this.player.y, 80, this.orbitColor, playerGlow(0.06))');
     expect(src).toContain('.setBlendMode(Phaser.BlendModes.ADD).setDepth(99)');
   });
 

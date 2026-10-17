@@ -1,25 +1,44 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
-  <!-- T04 纵切：正圆氢核 + 菱形活性面。左上受光；无厚壳、无内置装饰轨道。 -->
+  <!--
+    玩家 · 氢核（简洁几何纵切）
+    视觉语言（规格 R02/R03/R12）：
+      · 简洁几何：只用正圆 + 菱形，不用有机曲线
+      · 霓虹勾线：1.6–2px 细描边，颜色即身份（玩家=青）
+      · 明显明暗面：受光面与暗面**硬边分割**，不用渐变
+      · 暗面均匀排线：等距直线排线，不切割外轮廓
+    刻意不用：径向辉光、线性渐变、厚外壳、拟物高光。
+  -->
   <defs>
-    <linearGradient id="body" x1="18%" y1="12%" x2="80%" y2="90%">
-      <stop offset="0" stop-color="#356078"/>
-      <stop offset=".48" stop-color="#192f44"/>
-      <stop offset="1" stop-color="#101726"/>
-    </linearGradient>
-    <radialGradient id="core">
-      <stop offset="0" stop-color="#eafbff" stop-opacity=".7"/>
-      <stop offset="1" stop-color="#45e8ff" stop-opacity="0"/>
-    </radialGradient>
     <clipPath id="disc"><circle cx="64" cy="64" r="36"/></clipPath>
+    <clipPath id="half"><path d="M64 28 100 64 64 100 28 64Z"/></clipPath>
   </defs>
-  <circle cx="64" cy="64" r="36" fill="url(#body)" stroke="#45e8ff" stroke-width="2"/>
-  <!-- 平行暗排线仅在右下暗面，不切割外轮廓。 -->
-  <path d="M67 78H102 M63 84H102 M59 90H102 M55 96H102"
-        fill="none" stroke="#070b14" stroke-width=".8" opacity=".35" clip-path="url(#disc)"/>
-  <path d="M64 47 81 64 64 81 47 64Z" fill="#254e64" stroke="#a5eaf3"
-        stroke-width="1.2" stroke-linejoin="miter"/>
-  <path d="M47 64 64 47 64 64Z" fill="#78cbdd" opacity=".65"/>
-  <circle cx="64" cy="64" r="19" fill="url(#core)"/>
-  <circle cx="64" cy="64" r="5" fill="#eafbff"/>
-  <path d="M33 48A35 35 0 0 1 55 30" fill="none" stroke="#eafbff" stroke-width="1.5"/>
+
+  <!-- 暗面本体（深色底 + 霓虹勾线） -->
+  <circle cx="64" cy="64" r="36" fill="#0b1424" stroke="#45e8ff" stroke-width="2"/>
+
+  <!-- 受光面：左上硬边亮面（正圆被一条直弦切开，不用渐变） -->
+  <path d="M64 28A36 36 0 0 0 28 64 36 36 0 0 0 64 100Z" fill="#12405a"/>
+  <path d="M64 28A36 36 0 0 0 28 64" fill="none" stroke="#8ef0ff" stroke-width="1.6" stroke-opacity=".85"/>
+
+  <!-- 暗面均匀排线：等距 6px、45°，只出现在暗面 -->
+  <g clip-path="url(#disc)" stroke="#1b2a44" stroke-width="1">
+    <path d="M20 74H108M20 80H108M20 86H108M20 92H108M20 98H108M20 104H108"/>
+  </g>
+  <!-- 亮面同规格排线（更亮一档，暗示同一材质的两面） -->
+  <g clip-path="url(#half)" stroke="#2a6a8c" stroke-width="1" stroke-opacity=".7">
+    <path d="M20 40H108M20 46H108M20 52H108M20 58H108"/>
+  </g>
+
+  <!-- 活性菱形面：硬边两分面 -->
+  <path d="M64 44 82 64 64 84 46 64Z" fill="#0d2c3d" stroke="#a5f3ff" stroke-width="1.4" stroke-linejoin="miter"/>
+  <path d="M64 44 82 64 64 64Z" fill="#7fe6ff"/>
+
+  <!-- 氢核：正圆亮芯 + 勾线 -->
+  <circle cx="64" cy="64" r="10" fill="#0a1626" stroke="#eafbff" stroke-width="1.6"/>
+  <circle cx="64" cy="64" r="4" fill="#eafbff"/>
+
+  <!-- 外圈定位刻度：三段短线，勾线语言 -->
+  <g stroke="#45e8ff" stroke-width="1.4" stroke-opacity=".8">
+    <path d="M64 20v6M64 102v6M20 64h6M102 64h6"/>
+  </g>
 </svg>

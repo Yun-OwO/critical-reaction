@@ -40,6 +40,23 @@ export function loadGameAssets(scene: Phaser.Scene): void {
   scene.load.svg('chem-benzene', 'sprites/decor/benzene.svg', { width: 64, height: 64 });
   scene.load.svg('chem-burette', 'sprites/decor/burette.svg', { width: 64, height: 64 });
   scene.load.svg('chem-polymer', 'sprites/decor/polymer.svg', { width: 256, height: 64 });
+  // 房间类型图标与祝福拾取点（2026-10-17）：与玩家/敌人同一套视觉语言
+  // （简洁几何 + 霓虹勾线 + 硬边明暗面）。原先房间图标是一个汉字/字符，
+  // 拾取点是一个纯圆，信息量低且与实体美术不匹配。
+  //
+  // 文件名直接由 key 推导（room-combat → room-combat.svg）。曾经把
+  // 「key 后缀」当成文件名写成 combat.svg，结果 9 张图全部 404——
+  // 而 vite 的 SPA fallback 让它返回 200 + index.html，
+  // Phaser 拿到 HTML 去 parseFromString 当 SVG 解析，报的是
+  // 「undefined.hasAttribute」，跟「文件不存在」完全对不上号。
+  const ROOM_ICON_KEYS = [
+    'room-combat', 'room-treasure', 'room-shop', 'room-extraction', 'room-boss',
+    'room-pool', 'room-elite', 'room-event', 'room-dye'
+  ] as const;
+  for (const key of ROOM_ICON_KEYS) {
+    scene.load.svg(key, `sprites/icons/${key}.svg`, { width: 80, height: 88 });
+  }
+  scene.load.svg('boon-pickup', 'sprites/icons/boon-pickup.svg', { width: 96, height: 96 });
   // 地面实物瓦片（v0.2.3）：tloor 中性石板 / tbc 群系色地表，2.5D 投影贴地
   scene.load.svg('biome-tloor', 'sprites/decor/tile-slab.svg', { width: 64, height: 64 });
   scene.load.svg('biome-tbc', 'sprites/decor/tile-surface.svg', { width: 375, height: 135 });
