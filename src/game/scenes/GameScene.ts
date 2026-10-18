@@ -98,7 +98,7 @@ import { BgmManager } from '../utils/BgmManager';
 import { SfxLimiter } from '../utils/SfxLimiter';
 import { FxPool, FX_TEX } from '../utils/Fx';
 import { VaporField, EMIT_PRESETS, type EmitParams } from '../fx/VaporField';
-import { VaporRenderer } from '../fx/VaporRenderer';
+import { VaporRenderer, VAPOR_FOG_DEPTH } from '../fx/VaporRenderer';
 import { LoadMonitor } from '../utils/Quality';
 import { generateTerrain } from '../world/biomes';
 import { addLayers, claimMilestones, isRunawayCancel, reactionDamageMult } from '../combat/reaction';
@@ -272,6 +272,16 @@ const FISSION_RADIUS = 200;
 
 /** 毒雾 / 酸池的持续结算间隔（秒），与描述「每秒」一致。 */
 const POOL_TICK_SEC = 1.0;
+
+/**
+ * 常态环境雾的色调表（冷灰，带一点青）。
+ *
+ * 全部落在 `0x8f9bb3` 这一族的明度带里。之前 k=0 用 `0x67e8f9`（亮青）
+ * 是 ADD 时代的遗留：加色混合下「亮」= 好看，改成 NORMAL 遮挡体之后
+ * 同一个颜色会变成「灰雾里漂着一片青色的发光点」——「太亮」的一半就是它。
+ * 保留色相差异只是为了让相邻雾团不至于读成同一块死板的灰。
+ */
+const MIST_TINTS = [0x8f9bb3, 0x9aa8b8, 0x7f8ea3, 0x8a97a6];
 
 interface OrbitRing {
   radius: number;
@@ -784,7 +794,7 @@ export class GameScene extends Phaser.Scene {
       this,
       this.vapor,
       { cellSize: 10, span: 900, centerX: this.diamondCx, centerY: this.diamondCy },
-      104
+      VAPOR_FOG_DEPTH
     );
     const fxProfile = getVisualProfile();
     this.fx.setBudget(fxProfile.maxParticles, fxProfile.particleScale);
@@ -1089,15 +1099,23 @@ export class GameScene extends Phaser.Scene {
       centerX: this.player ? this.player.x : this.diamondCx,
       centerY: this.player ? this.player.y : this.diamondCy,
       alpha: getVisualProfile().vaporCloudAlpha,
-      // 0.55 时云只在小团处勉强可见；0.8 让「一串微粒」在中距离就融成雾。
-      absorb: 0.8,
-      coreScale: 6,
+      // Beer–Lambert 的 k。**从 0.5 降到 0.035**：k=0.5 时饱和点
+      // （a=0.99）落在 d≈9，而实测全屏密度是 26–60 —— 整屏一起撞到上限，
+      // alpha 全是 1.0，NORMAL 遮挡体就退化成**一块均匀灰纱**，
+      // 这正是 quality.ts 里说的「不是雾，是白纱」。k 要让饱和点落在
+      // 密度分布的 p95 之上（≈160），把 26→60 这段比值重新摊回可见梯度。
+      absorb: 0.035,
+      // 4.6 → 3.4：核修好单位 bug 后真实覆盖半径是 r·aspect（gm 粒
+      // size 9–26 × aspect 1.5–2.6 → 最长 275 世界单位）。再乘 4.6 会让
+      // 单颗丝缕横跨 1/6 屏幕，几百颗互相铺满 → 又是均匀灰纱。
+      coreScale: 3.4,
       grainAlpha: getVisualProfile().vaporGrainAlpha
     });
     this.vaporRenderer.sync(this.cameras.main.zoom);
     this.vaporRenderer.accumulateDensity();
-    // 密度场 → 低分辨率云层（ADD）。这是「软云雾」真正被看见的那一步：
-    // 在此之前密度只停在浮点缓冲里，屏幕上只有离散微粒。
+    // 密度场 → 低分辨率云层（NORMAL 半透明遮挡体）。这是「软云雾」真正被
+    // 看见的那一步：在此之前密度只停在浮点缓冲里，屏幕上只有离散微粒。
+    // 整层深度 VAPOR_FOG_DEPTH=96：盖住地面（≤13），盖不住实体（≥100）。
     this.vaporRenderer.composite();
     // T07 共享 AO 合成：一帧一次纹理上传 + 一个 draw call，与场上物体数无关。
     // 深度固定在地面(0)之上、地面光池(1)之下 —— 灯芯在绘制顺序上免疫。
@@ -1524,6 +1542,11 @@ export class GameScene extends Phaser.Scene {
    *
    * 用累加器而不是 setInterval：暂停 / 读卡 / 帧率骤降时不会补发，
    * 恢复后也只会撒一次，不会攒出一串爆发。
+   *
+   * 随机一律走 `fxRng`（表现源）而非 `rng`（战斗源）：环境雾是纯表现，
+   * 吃战斗随机会让「有没有雾」改变同 runSeed 下的战斗序列，违反规格
+   * §D「表现 RNG 与战斗 RNG 分离」。每拍 4 团 × 3 次抽样 = 12 抽、0.95s
+   * 一拍 —— 落在战斗 rng 上是实打实的序列污染。
    */
   private pumpAmbientMist(deltaMs: number): void {
     const rate = getVisualProfile().vaporAmbientRate;
@@ -1532,25 +1555,42 @@ export class GameScene extends Phaser.Scene {
     const vw = cam.worldView.width;
     const vh = cam.worldView.height;
     if (vw <= 0 || vh <= 0) return;
-    const p = EMIT_PRESETS.gm;
-    // 每 1.1s 一次；单次数量 × 画质档倍率。
+    // 间隔缩短与「一团团圆斑」是同一条反馈的两面：团块之间要能**叠上**，
+    // 相邻两批的核才会首尾相接成连续的一层，而不是各自独立的一颗颗。
+    //
+    // 单团密度保持 rate*0.5（与原值一致）—— 密度提升全部来自**频率**
+    // （3 团/1.1s → 4 团/0.95s，约 1.5×），不靠把单团堆得更浓，
+    // 否则峰值密度会顶到不透明的灰墙。
     this.ambientMistTimer -= deltaMs / 1000;
     if (this.ambientMistTimer > 0) return;
-    this.ambientMistTimer += 1.1;
+    // 钳位到「一拍」：长帧（卡顿 / 切页回来 / 读图）之后 timer 会深度为负，
+    // 裸 `+= 0.95` 等于留了一笔**负债**，之后每帧补发 4 团直到慢慢追平 ——
+    // 追平期每帧多出约 60 粒，画面直接糊成灰墙。语义不变：错过的时间不
+    // 补发，下一拍从满格重新计时。
+    this.ambientMistTimer = Math.min(this.ambientMistTimer + 0.95, 0.95);
     const cx = cam.scrollX + cam.width / 2;
     const cy = cam.scrollY + cam.height / 2;
-    // 两团，错开位置与色调，避免读出「固定路径的规律」。
-    for (let k = 0; k < 3; k += 1) {
+    /*
+     * 四团，错开位置与色调，避免读出「固定路径的规律」。
+     *
+     * 色调一律走**冷灰**系（原来的 0x67e8f9 是亮青）——雾层已经是 NORMAL
+     * 遮挡体，再撒亮青微粒只会在灰雾里漂浮一片青色光点，「太亮」照旧。
+     * 色相只留一点点青灰倾向，与雾层本身一致。
+     *
+     * 位置/角度取自 `fxRng`（表现源），与 `FxPool` 的表现随机同源：
+     * 环境雾是纯表现层，吃战斗 RunRng 会让同 runSeed 的战斗随机序列
+     * 随「画面上有没有雾」漂移。
+     */
+    for (let k = 0; k < 4; k += 1) {
       this.emitVapor(
         'GM',
-        cx + (this.rng.float() - 0.5) * vw * 1.2,
-        cy + (this.rng.float() - 0.5) * vh * 1.2,
-        this.rng.float() * Math.PI * 2,
-        k === 0 ? 0x67e8f9 : 0x8f9bb3,
+        cx + (this.fxRng.float() - 0.5) * vw * 1.25,
+        cy + (this.fxRng.float() - 0.5) * vh * 1.25,
+        this.fxRng.float() * Math.PI * 2,
+        MIST_TINTS[k],
         rate * 0.5
       );
     }
-    void p;
   }
 
   private emitVapor(
@@ -1588,6 +1628,8 @@ export class GameScene extends Phaser.Scene {
         lifeMax: p.lifeMax,
         sizeMin: p.sizeMin,
         sizeMax: p.sizeMax,
+        aspectMin: p.aspectMin,
+        aspectMax: p.aspectMax,
         tint,
         cosmetic: decorative
       } as EmitParams,

@@ -1,53 +1,63 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
   <!--
-    玩家 · 氢核（2026-10-17 重绘：提亮整体，保住几何语言）
+    玩家 · 氢核（2026-10-18 第三轮：改画法——粗勾线 + 三段式明暗 + 贴边暗月牙）
 
-    视觉语言（规格 R02/R03/R12）：
-      · 简洁几何：正圆 + 菱形 + 直勾线，不用有机曲线
-      · 霓虹勾线：2–2.6px 描边，颜色即身份（玩家 = 青 #45e8ff）
-      · 明显明暗面：受光面与暗面**硬边分割**，不用渐变
-      · 暗面均匀排线：等距直线，不切割外轮廓
+    问题：上一轮只把填充压到低透明度，**线的粗细和面的比例没动**，
+    92px 下勾线只剩 1.9 设备像素、排线只剩 0.9，所以「看起来没变化」。
 
-    为什么这一版整体提亮：
-      上一版的底色 #0b1424 / 亮面 #12405a 在暗背景里几乎没有明度差，
-      用户反馈「画面整体很暗、发光不明显」。
-      这一版把暗面提到 #12354f（仍然明显是暗面，但不再和背景糊在一起），
-      亮面提到 #3d9fc4，并把青色描边加粗到 2.6px。
-      关键：明度层次拉开了，纯靠亮度差就能读出体积，不必靠发光补。
+    这一轮只动画法（不重画细节、不加新形状、几何语言不变）：
+      1. 勾线加粗：轮廓 2.6 → 4.0，交界线 1.8 → 3，排线 1.2 → 3。
+         92px 下都还剩 2.2 设备像素以上，细线全部淘汰。
+      2. 明暗面从两段改成三段，体积靠的是**面与面之间的落差**而不是描边：
+         受光面（左侧圆弧硬边）→ 暗面中调 → 贴边深色月牙（远光边缘最宽 11px）。
+         月牙走 r36/r25 两段真圆弧，不切直线，所以读成球体而不是色块。
+      3. 勾线换色分工：大结构线降到中调青 #35a4c2，亮度预算集中给
+         轮廓 + 菱形亮片 + 氢核亮芯——小面积高对比，比大面积发亮更抓眼。
+         （characterVolume.test.ts 要求 bright < 0.4，粗描边全用最亮青实测 0.49 踩线。）
+
+    填充透明度：底色 .5、受光面 .46、暗面中调 .28、月牙实心（它是明暗交界，
+    不是大面积色块）。既不是实色块，也没把面压到发虚。
+
+    几何语言不变：正圆 + 菱形 + 直勾线，明暗硬边分割，不用渐变。
   -->
   <defs>
     <clipPath id="disc"><circle cx="64" cy="64" r="36"/></clipPath>
-    <clipPath id="darkHalf"><path d="M64 28 100 64 64 100Z"/></clipPath>
     <clipPath id="litHalf"><path d="M64 28 28 64 64 100Z"/></clipPath>
   </defs>
 
-  <!-- 本体：暗面本体 + 更粗的霓虹勾线 -->
-  <circle cx="64" cy="64" r="36" fill="#12354f" stroke="#45e8ff" stroke-width="2.6" fill-opacity=".5"/>
+  <!-- 暗面底色：大面积、低透明度，只交代体积不抢勾线 -->
+  <circle cx="64" cy="64" r="36" fill="#0a2436" fill-opacity=".5"/>
 
-  <!-- 亮面：左上半，硬边切出（不是渐变） -->
-  <path d="M64 28A36 36 0 0 0 28 64 36 36 0 0 0 64 100Z" fill="#3d9fc4" fill-opacity=".72"/>
-  <!-- 亮暗交界：一条更亮的勾线，把「两个面」的交界读出来 -->
-  <path d="M64 28A36 36 0 0 0 28 64 36 36 0 0 0 64 100" fill="none" stroke="#a5f3ff" stroke-width="1.8" stroke-opacity=".95"/>
+  <!-- 受光面：左侧，硬边圆弧切出（不是渐变）——最亮的一个面 -->
+  <path d="M64 28A36 36 0 0 0 28 64 36 36 0 0 0 64 100Z" fill="#35b8e8" fill-opacity=".55"/>
 
-  <!-- 暗面均匀排线（等距 6px，只落在暗面） -->
-  <g clip-path="url(#darkHalf)" stroke="#1f4a6b" stroke-width="1.2">
-    <path d="M62 66H108M62 72H108M62 78H108M62 84H108M62 90H108M62 96H108"/>
+  <!-- 暗面中调：右侧压深一档，读出「不是同一个面」 -->
+  <path d="M64 28 100 64 64 100Z" fill="#12455f" fill-opacity=".3"/>
+
+  <!-- 暗面贴边月牙：r36 外弧 + r25 内弧的真月牙，远光边缘最暗 -->
+  <path d="M64 28A36 36 0 0 1 64 100L64 89A25 25 0 0 0 64 39Z" fill="#020c16"/>
+
+  <!-- 受光面排线：等距直勾线，加粗加深，92px 下仍读得出材质 -->
+  <g clip-path="url(#litHalf)" stroke="#0f3d55" stroke-width="3" stroke-opacity=".9">
+    <path d="M20 46H66M20 58H66M20 70H66"/>
   </g>
-  <!-- 亮面对应排线（同一材质的两面，用同一间距但更亮） -->
-  <g clip-path="url(#litHalf)" stroke="#6fc9e8" stroke-width="1.2" stroke-opacity=".75">
-    <path d="M20 38H66M20 44H66M20 50H66M20 56H66"/>
-  </g>
 
-  <!-- 活性菱形面：硬边两分 -->
-  <path d="M64 42 84 64 64 86 44 64Z" fill="#0e2c42" stroke="#bff4ff" stroke-width="1.8" stroke-linejoin="miter" fill-opacity=".5"/>
-  <path d="M64 42 84 64 64 64Z" fill="#8ef0ff"/>
+  <!-- 明暗交界：中调粗勾线，把两个面的折角读出来 -->
+  <path d="M64 28V100" fill="none" stroke="#35a4c2" stroke-width="3"/>
+
+  <!-- 外轮廓：全图最粗的霓虹勾线，也是身份色，92px 下的第一识别线索 -->
+  <circle cx="64" cy="64" r="36" fill="none" stroke="#45e8ff" stroke-width="4"/>
+
+  <!-- 活性菱形面：硬边两分，勾线语言 -->
+  <path d="M64 46 80 64 64 82 48 64Z" fill="#0b2233" fill-opacity=".55" stroke="#35a4c2" stroke-width="2.6" stroke-linejoin="miter"/>
+  <path d="M64 46 80 64 64 64Z" fill="#bff0ff"/>
 
   <!-- 氢核：亮芯 + 勾线，是整个角色最亮的一点 -->
-  <circle cx="64" cy="64" r="12" fill="#0a2b3f" stroke="#ffffff" stroke-width="2" fill-opacity=".5"/>
-  <circle cx="64" cy="64" r="5" fill="#ffffff"/>
+  <circle cx="64" cy="64" r="10" fill="#0a2b3f" fill-opacity=".5" stroke="#ffffff" stroke-width="2.2"/>
+  <circle cx="64" cy="64" r="4.5" fill="#ffffff"/>
 
   <!-- 外圈定位刻度：四段短线，勾线语言 -->
-  <g stroke="#67e8f9" stroke-width="2" stroke-opacity=".9" stroke-linecap="round">
-    <path d="M64 18v7M64 103v7M18 64h7M103 64h7"/>
+  <g stroke="#35a4c2" stroke-width="2.4" stroke-opacity=".95" stroke-linecap="round">
+    <path d="M64 17v8M64 103v8M17 64h8M103 64h8"/>
   </g>
 </svg>

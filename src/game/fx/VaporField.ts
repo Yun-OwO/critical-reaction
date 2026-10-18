@@ -61,6 +61,44 @@ export const DEFAULT_FLOW: FlowFieldConfig = {
  */
 const FLOW_GAIN = 60;
 
+/**
+ * 噪声空间频率（每世界单位的取样数）。
+ *
+ * 1/70 世界单位一个格点 → 单个密度核（几十世界单位）横跨约 1 个格点，
+ * 所以核内噪声只有一次起伏：够把椭圆啃出缺口，又不会把网格分辨率
+ * 的方块台阶重新引进来。
+ */
+export const WISP_NOISE_LEN = 70;
+
+/**
+ * 丝缕噪声的**无量纲**相位推进倍率（乘在 `speed·dt` 上，单位 1/世界单位）。
+ *
+ * ## 单位换算是这里的关键
+ *
+ * 相位不是加到世界坐标上，而是直接加进**噪声格坐标**
+ * （`wispKernelWeight()`：`valueNoise2((ox+dx)·freq + phase, …)`，
+ * `freq = 1/WISP_NOISE_LEN`）。于是纹路的世界平移速度是
+ * `相位速率 / freq`。
+ *
+ * 要让「纹路滚动速度与雾体自身移动速度同量级」，相位速率必须等于
+ * `speed·freq`，也就是这个倍率必须取 **freq = 1/70 ≈ 0.0143**。
+ *
+ * 修复前取 0.35（当成「每世界单位推进的相位弧度」）的后果：
+ *   纹路速度 = speed·0.35 / (1/70) = **24.5× 雾体速度**。
+ * 以 GM 雾上限 speed 18、dt 1/60 为例：纹路以 **6.3 周期/秒**（0.105 周期/帧）
+ * 翻滚，而粒子自己每帧只走 0.3 世界单位 —— 远快于采样率可还原的上限，
+ * 表现为**雾面高频沸腾**，而不是「在流动」。
+ * 修复后同一个粒子推进 0.0043 周期/帧（0.26 周期/秒），
+ * 纹路速度 = 雾体速度，不再混叠。
+ */
+export const WISP_ADVECT = 1 / WISP_NOISE_LEN;
+
+/** 相位回绕周期（相位单位，已非弧度）。见 update() 里的说明。 */
+export const WISP_PHASE_WRAP = 4096;
+
+/** 噪声强度上限：调制系数 ∈ [1−w, 1+w]，取 >1 会把密度推到非物理值。 */
+export const WISP_WOBBLE_MAX = 0.55;
+
 /** 带种子的 2D value-noise（连续、可复现、无需外部依赖）。 */
 export class ValueNoise2D {
   private readonly perm: Uint16Array;
@@ -255,6 +293,21 @@ export interface VaporParticle {
   maxLife: number;
   size: number;
   tint: number;
+  /**
+   * 密度核的各向异性拉伸倍率。
+   *
+   * 1 = 退回径向圆核；>1 = 沿 `orient` 拉长的丝缕。
+   * 「太圆」的直接来源就是这个值恒等于 1 —— 每个核都是完美圆盘，
+   * 叠加后读出来的就是一堆圆斑，而不是会流动的雾。
+   */
+  aspect: number;
+  /**
+   * 丝缕噪声相位：随粒子自身位移推进。
+   *
+   * 雾的纹理因此沿着它**正在流的方向**滚动，而不是出生时就定型的图案 ——
+   * 这正是用户说的「真实的雾是会流动的，而且不会定型为圆」。
+   */
+  phase: number;
 }
 
 /** 发射参数（对应规格 §D1 的分区 INIT 值）。 */
@@ -276,44 +329,61 @@ export interface EmitParams {
   tint: number;
   /** 是否可被预算收紧削减 */
   cosmetic: boolean;
+  /**
+   * 密度核拉伸倍率区间（可选，缺省 1 = 径向圆核）。
+   * >1 时核沿运动方向拉长，是「不再是一个个圆斑」的第一层手段。
+   */
+  aspectMin?: number;
+  /** 拉伸倍率上界（缺省 1）。 */
+  aspectMax?: number;
 }
 
 export const EMIT_PRESETS = {
   /** G0 普通命中 */
   g0: {
     count: 24, spread: 0.45, speedMin: 40, speedMax: 120,
-    lifeMin: 0.3, lifeMax: 0.65, sizeMin: 2.2, sizeMax: 5
+    lifeMin: 0.3, lifeMax: 0.65, sizeMin: 2.2, sizeMax: 5,
+    aspectMin: 1.3, aspectMax: 1.9
   },
   /** G1 主角级：冲刺拖尾 / 反应炮喷口 / 模式切换。
    *  比 g0 明显更浓更慢，但还够不上「华丽」——它是常态战斗的手感来源。 */
   g1: {
     count: 72, spread: 0.7, speedMin: 60, speedMax: 170,
-    lifeMin: 0.45, lifeMax: 0.95, sizeMin: 2.8, sizeMax: 6.4
+    lifeMin: 0.45, lifeMax: 0.95, sizeMin: 2.8, sizeMax: 6.4,
+    aspectMin: 1.5, aspectMax: 2.2
   },
   /** G2 Boss 招式级：大范围、快、密。 */
   g2: {
     count: 180, spread: 0.9, speedMin: 80, speedMax: 220,
-    lifeMin: 0.65, lifeMax: 1.2, sizeMin: 3.2, sizeMax: 7.6
+    lifeMin: 0.65, lifeMax: 1.2, sizeMin: 3.2, sizeMax: 7.6,
+    aspectMin: 1.6, aspectMax: 2.4
   },
   /** G3 阶段转换 / 终结级：最慢最浓，留出长时间可见的光雾尾巴。 */
   g3: {
     count: 320, spread: 1.4, speedMin: 40, speedMax: 260,
-    lifeMin: 1, lifeMax: 2, sizeMin: 4, sizeMax: 9.8
+    lifeMin: 1, lifeMax: 2, sizeMin: 4, sizeMax: 9.8,
+    aspectMin: 1.7, aspectMax: 2.6
   },
   /**
    * GM 常态环境雾：不是事件反馈，是「场」本身。
    *
    * 用户反馈「云雾粒子效果未见」有一半原因是常态帧根本没有雾：
    * 此前所有发射都挂在命中 / 冲刺 / 受击上，不打斗时画面只剩干净地砖。
-   * 这一档刻意做得很**大、很慢、很长命**：密度核半径 = size × coreScale(6)，
-   * 所以 size 10–22 对应 60–132 世界单位的核，在 18px 的格上覆盖 3–7 格。
-   * 用「大而稀」而不是「小而密」铺雾，是为了让粒子数控制在几百以内——
-   * 实测小粒子方案（size 3.4–7.2）摊到 118² 网格后每格密度不足 0.06，
-   * 合成通道 R 均值只有 0.3–1.8（满值 255），肉眼几乎看不见。
+   *
+   * 三处改动都对着「一个���个圆斑」这条反馈：
+   *   - `aspectMin/Max` 1.5–2.6：每颗粒子的密度核沿运动方向拉长，
+   *     叠加出来的是**连续丝缕**而不是一堆同样式的软圆盘；
+   *   - size 9–26（原 10–22）：尺寸差从 2.2 倍拉到 2.9 倍，
+   *     大核负责成片、小核负责啃边缘，单一尺寸本身就是「圆」的成因；
+   *   - count 42 且寿命略长：稳态粒子数上去，核之间才叠得起来。
+   *     仍然用「大而稀」而不是「小而密」铺雾，把粒子数控制在几百以内 ——
+   *     实测小粒子方案（size 3.4–7.2）摊到 118² 网格后每格密度不足 0.06，
+   *     合成通道 R 均值只有 0.3–1.8（满值 255），肉眼几乎看不见。
    */
   gm: {
-    count: 40, spread: Math.PI * 2, speedMin: 3, speedMax: 18,
-    lifeMin: 4, lifeMax: 6.5, sizeMin: 10, sizeMax: 22
+    count: 42, spread: Math.PI * 2, speedMin: 3, speedMax: 18,
+    lifeMin: 4.5, lifeMax: 7, sizeMin: 9, sizeMax: 26,
+    aspectMin: 1.5, aspectMax: 2.6
   }
 } as const;
 
@@ -368,7 +438,10 @@ export class VaporField {
       }
       let q = this.free.pop();
       if (!q) {
-        q = { x: 0, y: 0, vx: 0, vy: 0, life: 0, maxLife: 1, size: 1, tint: 0xffffff };
+        q = {
+          x: 0, y: 0, vx: 0, vy: 0, life: 0, maxLife: 1, size: 1, tint: 0xffffff,
+          aspect: 1, phase: 0
+        };
       }
       const a = p.angle + (this.rng.float() - 0.5) * 2 * p.spread;
       const sp = this.rng.real(p.speedMin, p.speedMax);
@@ -380,6 +453,11 @@ export class VaporField {
       q.life = q.maxLife;
       q.size = this.rng.real(p.sizeMin, p.sizeMax);
       q.tint = p.tint;
+      // 丝缕参数：拉伸倍率 + 初始相位（相位随后按自身位移推进）
+      const aMin = p.aspectMin ?? 1;
+      const aMax = p.aspectMax ?? 1;
+      q.aspect = aMax > aMin ? this.rng.real(aMin, aMax) : aMin;
+      q.phase = this.rng.float() * WISP_PHASE_WRAP;
       this.particles.push(q);
     }
     return n;
@@ -417,6 +495,24 @@ export class VaporField {
       q.vy *= decay;
       q.x += q.vx * dt;
       q.y += q.vy * dt;
+      /*
+       * 噪声相位按**位移**推进（不是按时间）：雾的纹理因此沿着它自己正在
+       * 流的方向滚动。粒速越快，纹路滚得越快 —— 于是丝缕的长轴（沿速度
+       * 方向）与纹路流向一致，看起来是「被流场拖着走的雾」，而不是一堆
+       * 出生时就定型的图案。代价是两次乘加，且用平方和比较避开 hypot。
+       *
+       * `WISP_ADVECT = freq = 1/70` 是把「世界单位位移」换算成**噪声格
+       * 坐标**的系数（见该常量注释）：少了这一除，相位速率就是世界速度的
+       * 24.5 倍，纹路会沸腾而不是流动。
+       */
+      const sp2 = q.vx * q.vx + q.vy * q.vy;
+      if (sp2 > 1e-4) {
+        q.phase += Math.sqrt(sp2) * dt * WISP_ADVECT;
+        // 取模只为防止长时间运行后相位无限增长导致浮点精度退化；
+        // 相位速率修正后（见 WISP_ADVECT）4096 的回绕在实战里已是
+        // 以小时计的低频事件，保持现状即可。
+        if (q.phase >= WISP_PHASE_WRAP) q.phase -= WISP_PHASE_WRAP;
+      }
     }
   }
 
@@ -457,10 +553,14 @@ export function densityToAlpha(density: number, k = 0.9, maxAlpha = 0.96): numbe
 }
 
 /**
- * 单颗微粒对密度场的贡献权重。
+ * 单颗微粒对密度场的贡献权重（**各向同性参考核**）。
  *
  * 软核（smooth radial falloff 到 0），保证核半径外贡献**精确为 0**——
  * 这是「边缘完全透明、无矩形裁边」的关键：不能有任何硬边界。
+ *
+ * 注意：这已经是**参考实现**，实际渲染走下面的 `wispKernelWeight()`。
+ * 它保留下来有两个理由：`splatDensity()` 的缺省行为、以及它是各向异性核
+ * 在 aspect=1 / wobble=0 时的精确退化目标（回归测试据此钉住等价性）。
  */
 export function kernelWeight(dist: number, coreRadius: number): number {
   if (dist >= coreRadius) return 0;
@@ -469,11 +569,128 @@ export function kernelWeight(dist: number, coreRadius: number): number {
   return t * t * (3 - 2 * t);
 }
 
+/** 整数格点哈希 → [0,1)。无依赖、无查表，4 次整数乘就够。 */
+function hash01(ix: number, iy: number): number {
+  let h = Math.imul(ix, 374761393) ^ Math.imul(iy, 668265263);
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  h ^= h >>> 16;
+  return (h >>> 0) / 4294967296;
+}
+
+/** 双线性 + smoothstep 插值的 value noise（连续、可复现、无外部依赖）。 */
+function valueNoise2(x: number, y: number): number {
+  const ix = Math.floor(x);
+  const iy = Math.floor(y);
+  const fx = x - ix;
+  const fy = y - iy;
+  const ux = fx * fx * (3 - 2 * fx);
+  const uy = fy * fy * (3 - 2 * fy);
+  const a = hash01(ix, iy);
+  const b = hash01(ix + 1, iy);
+  const c = hash01(ix, iy + 1);
+  const d = hash01(ix + 1, iy + 1);
+  return (a + (b - a) * ux) * (1 - uy) + (c + (d - c) * ux) * uy;
+}
+
+/**
+ * 非径向密度核的每粒子参数。
+ *
+ * 这些量**只依赖粒子本身**（与格子无关），所以热路径每颗粒子算一次、
+ * 内层每格复用同一个对象 —— 否则每格一次 `Math.cos/sin` 会直接把
+ * `accumulateDensity` 拖慢一个数量级。
+ */
+export interface WispKernelFrame {
+  /**
+   * 沿轴坐标的缩放平方 = 1/aspect²。
+   *
+   * 乘在**沿 `orient` 方向**的坐标上：缩放 < 1 ⇒ 该方向的有效距离变小 ⇒
+   * 边界出现在更远处 ⇒ 核沿 `orient` 拉长。取倒数而不是直接存 aspect，
+   * 是为了热路径只剩一次乘法（`ax*ax*invAspectSq`）。
+   */
+  alongSq: number;
+  /** 旋转基向量 cos/sin（预存，内层不再三角函数）。 */
+  ca: number;
+  sa: number;
+  /** 噪声调制强度，0 = 纯形状。 */
+  wobble: number;
+  /** 噪声频率（每世界单位）。 */
+  freq: number;
+  /** 噪声相位。 */
+  phase: number;
+  /** 粒子世界坐标：噪声按**世界坐标**取样，相邻粒子共享同一片大尺度纹理，
+   *  叠加出来才是连续的雾团，而不是每颗粒子各画各的花纹。 */
+  ox: number;
+  oy: number;
+}
+
+/** 各向同性参考帧：`wispKernelWeight` 在此帧下与 `kernelWeight` 逐格相等。 */
+export const RADIAL_WISP: WispKernelFrame = {
+  alongSq: 1, ca: 1, sa: 0, wobble: 0, freq: 1 / WISP_NOISE_LEN, phase: 0, ox: 0, oy: 0
+};
+
+/**
+ * 建立非径向密度核的参数帧。
+ *
+ * @param aspect 拉伸倍率（1 = 圆核，>1 = 沿 `orient` 拉长）
+ * @param orient 长轴方向（弧度），通常取粒子速度方向
+ * @param phase  噪声相位（随运动推进，见 `VaporField.update()`）
+ * @param wobble 噪声强度（0 关闭；上限 `WISP_WOBBLE_MAX`）
+ */
+export function makeWispFrame(aspect = 1, orient = 0, phase = 0, wobble = WISP_WOBBLE_MAX): WispKernelFrame {
+  const a = aspect > 1 ? aspect : 1;
+  const w = wobble > WISP_WOBBLE_MAX ? WISP_WOBBLE_MAX : wobble;
+  return {
+    alongSq: 1 / (a * a),
+    ca: Math.cos(orient),
+    sa: Math.sin(orient),
+    wobble: w,
+    freq: 1 / WISP_NOISE_LEN,
+    phase,
+    ox: 0,
+    oy: 0
+  };
+}
+
+/**
+ * 单颗微粒对某格的贡献权重（**非径向核**）。
+ *
+ * 三件事叠在一起，缺一不可：
+ *   1. 绕 `orient` 旋转到丝缕坐标系；
+ *   2. 沿轴坐标按 `1/aspect` 缩放（`alongSq = 1/aspect²`）→ 沿 `orient` 拉长
+ *      的椭圆（不是圆斑）；横向保持原样；
+ *   3. 用**世界坐标** value noise 调制 → 椭圆被啃出缺口，多颗叠加成
+ *      连续雾团而不是一堆同样式的软圆盘。
+ *
+ * 调制量 `1 + wobble·(2n−1)` 只乘在形状项上，因此核边界仍然**精确为 0**
+ * （smoothstep 在 r 处归零），不破坏「边缘完全透明、无硬切边」。
+ * `aspect=1 & wobble=0` 时逐格等于 `kernelWeight(hypot(dx,dy), r)`。
+ */
+export function wispKernelWeight(dx: number, dy: number, coreRadius: number, f: WispKernelFrame): number {
+  const ax = dx * f.ca + dy * f.sa;
+  const ay = -dx * f.sa + dy * f.ca;
+  // 沿轴坐标先乘 alongSq（=1/aspect²）⇒ 沿 orient 的有效距离被压缩，
+  // 边界出现在更远处 ⇒ 核被拉长。横向不动。
+  const d2 = ax * ax * f.alongSq + ay * ay;
+  if (d2 >= coreRadius * coreRadius) return 0;
+  const t = 1 - Math.sqrt(d2) / coreRadius;
+  const shape = t * t * (3 - 2 * t);
+  if (f.wobble <= 0) return shape;
+  const n = valueNoise2(
+    (f.ox + dx) * f.freq + f.phase,
+    (f.oy + dy) * f.freq - f.phase * 0.5
+  );
+  const w = shape * (1 + f.wobble * (n * 2 - 1));
+  return w > 0 ? w : 0;
+}
+
 /**
  * 累积一颗粒子到密度网格（低分辨率）。
  *
  * `grid` 是扁平数组，`gw/gh` 为分辨率，`cellSize` 为每格世界尺寸。
  * 返回实际触碰的格数，便于调用方判断是否需要裁剪。
+ *
+ * `aspect/orient` 为可选的各向异性参数；缺省（1 / 0）时走 `RADIAL_WISP`
+ * 参考帧，逐格结果与旧的径向实现**完全一致**（回归测试据此钉住）。
  */
 export function splatDensity(
   grid: Float32Array,
@@ -486,23 +703,38 @@ export function splatDensity(
   py: number,
   coreRadius: number,
   weight: number,
-  coreScale = 3
+  coreScale = 3,
+  aspect = 1,
+  orient = 0
 ): number {
   const r = coreRadius * coreScale;
   const cx = (px - originX) / cellSize;
   const cy = (py - originY) / cellSize;
-  const cr = r / cellSize;
+  // 索引框必须按**长轴**取：aspect>1 时核在 orient 方向伸到 r·aspect，
+  // 只按 r 裁会把丝缕的尾巴整段切掉（那正是「被切出硬边」的来源）。
+  const reach = r * (aspect > 1 ? aspect : 1);
+  const cr = reach / cellSize;
   const i0 = Math.max(0, Math.floor(cx - cr));
   const i1 = Math.min(gw - 1, Math.ceil(cx + cr));
   const j0 = Math.max(0, Math.floor(cy - cr));
   const j1 = Math.min(gh - 1, Math.ceil(cy + cr));
+  let f: WispKernelFrame = RADIAL_WISP;
+  if (aspect > 1) {
+    // 四项默认参**显式**写出：默认参一旦被改动（例如 wobble 调参），
+    // 这里就会与渲染器静默分叉，而两条路径的花纹不一致很难在画面里看出来。
+    f = makeWispFrame(aspect, orient, 0, WISP_WOBBLE_MAX);
+    // 噪声锚在**世界坐标**上（与 VaporRenderer.accumulateDensity 的
+    // wf.ox/wf.oy 一致）：相邻粒子因此共享同一片噪声场，叠加出来才是
+    // 连续的雾团。设成 0 会让每颗粒子花纹全同 → 退化成复制粘贴的圆盘。
+    f.ox = px;
+    f.oy = py;
+  }
   let touched = 0;
   for (let j = j0; j <= j1; j += 1) {
     for (let i = i0; i <= i1; i += 1) {
       const dx = (i + 0.5 - cx) * cellSize;
       const dy = (j + 0.5 - cy) * cellSize;
-      const d = Math.hypot(dx, dy);
-      const w = kernelWeight(d, r);
+      const w = wispKernelWeight(dx, dy, r, f);
       if (w <= 0) continue;
       grid[j * gw + i] += w * weight;
       touched += 1;

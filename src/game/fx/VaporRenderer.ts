@@ -8,12 +8,25 @@
  * 关键约束（规格 §D1/§D2）：
  *   - 云与微粒**同源**：低分辨率密度场由同一批微粒累积，不是另加几张大云贴图；
  *   - 边缘完全透明：密度场用 `1-exp(-kD)` 且上限 0.96，不会出现硬边白块；
+ *   - 云层是 **NORMAL 半透明遮挡体**（不是 ADD 发光片）：ADD 只能加亮、
+ *     **没有遮蔽能力**，密度再高也只是一团更白的圆斑 —— 那是「太亮」的根因。
+ *     NORMAL 下 alpha 才是真正起作用的通道，雾因此能「挡住」背景；
+ *   - 整层深度 `VAPOR_FOG_DEPTH`（96）压在实体层（≥100）之下：遮挡体能挡
+ *     地面，但永远挡不住角色 —— 玩家可读性不可妥协；
+ *   - 密度核**非径向**（`VaporField.wispKernelWeight`：旋转 + 拉伸 + 世界坐标
+ *     噪声调制），叠加出来是连续丝缕而不是一堆圆盘 —— 那是「太圆」的根因；
  *   - 关键危险与玩家本体不被装饰遮住（§D3 的保护留由上层决定发射密度）。
  */
 
 import Phaser from 'phaser';
 import { FX_TEX } from '../utils/Fx';
-import type { VaporField } from './VaporField';
+import {
+  makeWispFrame,
+  wispKernelWeight,
+  WISP_WOBBLE_MAX,
+  type VaporField,
+  type WispKernelFrame
+} from './VaporField';
 
 /** 密度网格（世界单位 → 网格）。 */
 export interface DensityGridOptions {
@@ -42,12 +55,13 @@ const DEFAULT_ABSORB = 0.9;
  * 密度核半径倍率（相对于可见微粒半径）。
  *
  * 规格 §D1 写的是 3 倍，那是「清晰微粒 + 紧贴它的软核」的配比；
- * 用户要求「云雾范围增大一些」后按 6 倍取值：云必须能跨过微粒自身的
- * 可辨轮廓融合成片，否则屏幕上永远只是「一堆亮点」，而不是雾。
- * 调大核半径同时放大累积覆盖 → 云更连贯，代价是同一处密度更高
- * （由 Beer–Lambert 自然饱和，不会溢出成白块）。
+ * 用户要求「云雾范围增大一些」后曾取到 6 倍。**现在回调到 4.6**：
+ * 核的**形状**交��新核负责（各向异性 + 噪声调制），就不再需要靠加大核
+ * 半径来伪造连贯性了。6 倍时单个 GM 核半径 60–132 世界单位、跨 3–7 个
+ * 18px 格，任何噪声起伏都填不满它 —— 结果仍然是一个大圆盘；
+ * 4.6 倍（41–120 单位）配 1.5–2.6 倍拉伸，尺度正好落在噪声能雕刻的范围内。
  */
-const DEFAULT_CORE_SCALE = 6;
+const DEFAULT_CORE_SCALE = 4.6;
 
 /**
  * 密度场 → 云层贴图的固定开销。
@@ -58,6 +72,49 @@ const DEFAULT_CORE_SCALE = 6;
  * 代价 O(格数) × 2，相对于一次全屏特效可以忽略。
  */
 const BLUR_PASSES = 2;
+
+/**
+ * 云雾层的绘制深度。
+ *
+ * ## 为什么必须低于 100
+ *
+ * 雾从 ADD 发光改成 NORMAL 遮挡体之后，它就真的能「挡住」东西了 —— 于是
+ * 深度不再是无关紧要的事。事实（本仓库）：
+ *   - 实体（玩家 / 敌人 / 武器容器）: `depthFromXZ(y, 100+)`，
+ *     即 `round(y·0.01) + layer`，玩家 y≈1600 时 depth≈116；
+ *   - 玩家外发光 97 / 98，屏幕级叠加 98 / 99；
+ *   - 地面与地面贴花: 0 ~ 13，AO 层 −1。
+ * 旧值 104–105 恰好**骑在实体上**：玩家走到地图下部（y>500，depth>105）时
+ * 就会把角色糊掉。玩家可读性不可妥协，所以整层下沉到 96：
+ *   - 仍高于全部地面与贴花（≤13）→ 雾**遮得住地面**，这是遮挡体的意义；
+ *   - 低于玩家本体与外发光（97/98）、屏幕级叠加（98/99）→ 玩家与调色层
+ *     永远压在雾之上。
+ *
+ * 诚实标注：**敌人**的光晕层（aura 90 / glow 89 / innerHalo 88 / outerHalo 87，
+ * 见 GameScene 里 `applyDepthLayer(enemy.*, …)`）在 96 **之下**，也就是会被雾
+ * 盖住一部分。这是本层下沉时保留的历史分层，本轮不改动数值——只把注释
+ * 改成与事实一致，别再声称「低于全部实体/辉光」。
+ */
+export const VAPOR_FOG_DEPTH = 96;
+
+/**
+ * 雾体颜色（NORMAL 混合下的 straight RGB）。
+ *
+ * 冷灰带一点青。真雾是**反散射的灰白**，不是发光色 —— 之前用的
+ * `0x67e8f9` 在 ADD 下是「亮」，换成 NORMAL 后仍会把冷色调当成彩光读出来。
+ */
+const FOG_R = 0x9d; // 157
+const FOG_G = 0xa8; // 168
+const FOG_B = 0xb4; // 180
+
+/**
+ * 来源色相在雾色里的占比。
+ *
+ * 保留一点来源色（主角青 / Boss 橙 / 酸液紫）是规格 §D1 的要求，
+ * 但在 NORMAL 下不能给足：满分的饱和青会被读成「这里在发光」。
+ * 0.3 只留下足以辨认倾向的色偏。
+ */
+const FOG_TINT_MIX = 0.3;
 
 export class VaporRenderer {
   private readonly sprites: Phaser.GameObjects.Image[] = [];
@@ -71,7 +128,7 @@ export class VaporRenderer {
   private cx: number;
   private cy: number;
 
-  /** 低分辨率密度贴图 + 覆盖它的那一张 ADD 云层精灵。 */
+  /** 低分辨率密度贴图 + 覆盖它的那一张 NORMAL 雾层精灵。 */
   private cloudTex: Phaser.Textures.CanvasTexture | null = null;
   private cloudImage!: Phaser.GameObjects.Image;
   private cloudCtx: CanvasRenderingContext2D | null = null;
@@ -82,7 +139,15 @@ export class VaporRenderer {
   private alphaScale = DEFAULT_ALPHA;
   private absorb = DEFAULT_ABSORB;
   private coreScale = DEFAULT_CORE_SCALE;
-  /** 可辨颗粒的相对权重（1 = 原值 0.45）。给画质档/调参用的单一旋钮。 */
+  /**
+   * 每颗粒子复用同一个非径向核参数帧。
+   *
+   * 复用而非每帧新建：`accumulateDensity` 每帧要处理几百颗粒子，
+   * 新建几百个 8 字段对象会在 young-gen 上制造不必要的 GC 压力，
+   * 而这个对象在热路径里是**只读**的（每颗粒子写一遍再内层用完）。
+   */
+  private readonly wisp: WispKernelFrame = makeWispFrame(1, 0, 0, 0);
+  /** 可辨颗粒的相对权重（1 = 原值 0.26）。给画质档/调参用的单一旋钮。 */
   private grainAlpha = 1;
   /** 上一帧真正投影到窗口内的粒子数（0 ⇒ composite 整段可跳过）。 */
   private activeParticles = 0;
@@ -91,28 +156,50 @@ export class VaporRenderer {
   /** 目前已启用的精灵上界（下一次空帧只需处理这些）。 */
   private visibleCount = 0;
 
+  /**
+   * 云层精灵的**固定**基准深度（构造时定死，重建时复用）。
+   *
+   * 它必须与网格边长无关：`rebuildCloudTexture()` 会反复重建这张精灵，
+   * 深度若写成 `当前深度 - 1` 就会每次 −1 —— punchZoom 把 zoom 连续补间
+   * （1.014–1.07）时 worldView 尺寸一路变，`n` 每变一次重建一次，
+   * 实测一次 punch 扫过约 8 个 n 值、约 13 次 punch 后云层就沉到
+   * 地面贴花（≤13）之下，整层雾**永久消失**。
+   */
+  private readonly cloudImageDepth: number;
+
   public constructor(
     private readonly scene: Phaser.Scene,
     private readonly field: VaporField,
     private opts: DensityGridOptions,
-    depth = 106
+    depth = VAPOR_FOG_DEPTH
   ) {
+    // 云层精灵压在其 Layer 之下一层（构造参数是 Layer 的深度）。
+    // 必须在 resize() 之前定死：resize 可能触发重建。
+    this.cloudImageDepth = depth - 1;
     this.layer = scene.add.layer().setDepth(depth);
     this.cx = opts.centerX;
     this.cy = opts.centerY;
     this.resize(opts);
     // resize() 只在已有云层时重建它；首次进入走这里。
-    if (!this.cloudImage) this.createCloudLayer(depth);
+    if (!this.cloudImage) this.createCloudLayer();
   }
 
   /**
    * 建立「低分辨率密度贴图 + 单张覆盖精灵」。
    *
-   * 关键取舍：云层是**一张** ADD 精灵，不是每颗粒子再叠一张大软核。
+   * 关键取舍：云层是**一张**精灵，不是每颗粒子再叠一张大软核。
    * 一来避免精灵数翻倍（上限 1400 粒时翻倍直接压不住），二来
    * 「同源」要求由密度场本身保证——它就是那批微粒累积出来的。
+   *
+   * 深度改为读构造期定死的 `this.cloudImageDepth`，不再接受参数：
+   * 重建时要把同一个数再写一遍，相对写法会逐次下移（见 `rebuildCloudTexture`）。
+   *
+   * 混合模式从 ADD 改为 **NORMAL**：这是「太亮」的根因修复。
+   * ADD 只能把屏幕变亮，**没有遮蔽能力** —— 密度再高也只是更白，
+   * 于是用户看到的是「一团发亮的圆斑」而不是雾。真雾是**挡住**背景的：
+   * 半透明的灰白覆盖层。改成 NORMAL 后 alpha 通道才真正起作用。
    */
-  private createCloudLayer(depth: number): void {
+  private createCloudLayer(): void {
     const n = this.gw;
     // 画布纹理键必须全场景唯一：TextureManager.addGLTexture 在键已存在时
     // 返回 null（只打 warning），复用会拿到别人的纹理。
@@ -124,14 +211,14 @@ export class VaporRenderer {
     this.cloudTex = tex;
     this.cloudCtx = ctx;
     this.cloudData = ctx.createImageData(n, n);
-    // 必须 LINEAR：画布纹理默认 NEAREST，158×158 直接拉到 2200 世界单位
+    // 必须 LINEAR：画布纹理默认 NEAREST，118×118 直接拉到 2100 世界单位
     // 会露出清晰的方格边界——正是规格 §D1 禁止的「密度截断成白块」。
     tex.setFilter(Phaser.Textures.FilterMode.LINEAR);
     this.cloudImage = this.scene.add
       .image(0, 0, key)
-      .setBlendMode(Phaser.BlendModes.ADD)
+      .setBlendMode(Phaser.BlendModes.NORMAL)
       .setOrigin(0.5)
-      .setDepth(depth - 1)
+      .setDepth(this.cloudImageDepth)
       .setVisible(false);
   }
 
@@ -165,10 +252,14 @@ export class VaporRenderer {
   /** 网格边长变化才重建画布纹理（会清空内容，属冷路径）。 */
   private rebuildCloudTexture(n: number): void {
     if (!this.cloudImage) return; // 构造期还没建层，交给构造函数
-    const depth = this.cloudImage.depth;
     this.cloudImage.destroy();
     if (this.cloudTex) this.cloudTex.destroy();
-    this.createCloudLayer(depth);
+    // 深度取**构造期定死的基准值**，而不是当前精灵的深度：
+    // 旧写法 `const depth = this.cloudImage.depth; createCloudLayer(depth)`
+    // 里 createCloudLayer 又做了 `depth - 1` —— 每重建一次云层就下沉 1，
+    // 且永不恢复（punchZoom 连续补间 zoom 会反复换网格边长触发重建，
+    // 十几次之后雾就沉到地面贴花之下，整层消失）。
+    this.createCloudLayer();
     void n;
   }
 
@@ -203,7 +294,7 @@ export class VaporRenderer {
      * 差额全是 Phaser 的脏标记与矩阵重算 machinery。
      * 直写安全的前提是**每帧都写**（本循环正是如此），不能靠惰性更新。
      * 可辨颗粒是**配角**（规格 §D1：主要效果由微粒构成的软云雾承担），
-     * alpha 0.45 让细节还在，主体交给下面的云层。
+     * alpha 0.26 让细节还在，主体交给下面的云层。
      */
     for (let i = 0; i < need; i += 1) {
       const sp = this.sprites[i];
@@ -214,19 +305,28 @@ export class VaporRenderer {
       sp.y = p.y;
       sp.scaleX = (p.size * zoom) / 12;
       sp.scaleY = sp.scaleX;
-      const tint = p.tint;
+      // 颗粒也按同一套「雾色 + 少量来源色相」上色。直接用 p.tint 的话，
+      // 0x67e8f9 这样的亮青在小尺寸点上会读成火星 —— 正是「太亮」的另一半。
+      const tr = (p.tint >> 16) & 0xff;
+      const tg = (p.tint >> 8) & 0xff;
+      const tb = p.tint & 0xff;
+      const tint =
+        (((FOG_R + (tr - FOG_R) * FOG_TINT_MIX) & 0xff) << 16) |
+        (((FOG_G + (tg - FOG_G) * FOG_TINT_MIX) & 0xff) << 8) |
+        ((FOG_B + (tb - FOG_B) * FOG_TINT_MIX) & 0xff);
       sp.tintTopLeft = tint;
       sp.tintTopRight = tint;
       sp.tintBottomLeft = tint;
       sp.tintBottomRight = tint;
-      sp.alpha = w * 0.45 * this.grainAlpha;
+      sp.alpha = w * 0.26 * this.grainAlpha;
     }
   }
 
   /**
    * 累积密度场。
    *
-   * 每颗粒子用软核写入，核半径为可见半径的 `coreScale` 倍 → 边缘贡献精确为 0。
+   * 每颗粒子用**非径向软核**写入（`wispKernelWeight`，见 VaporField），
+   * 核半径为可见半径的 `coreScale` 倍 → 边缘贡献精确为 0。
    * 同时累积**颜色加权**的同一份密度，云层因此会带上来源的色相
    * （主角青 / Boss 橙 / 酸液紫），而不是一片死白。
    *
@@ -234,6 +334,8 @@ export class VaporRenderer {
    *   - 索引矩形先夹到窗口再做夹后剔除（整颗在窗口外直接 continue），
    *     避免把「大半径 + 靠边」的粒子算成几千次无效距离测试；
    *   - 内层用 `dx*dx+dy*dy` 与 `r*r` 比较，少一次 sqrt 的调用开销；
+   *   - **每颗粒子**（不是每格）算一次 `Math.atan2` / `Math.cos` / `Math.sin`，
+   *     结果写进复用的 `this.wisp` 帧供内层只读取用；
    *   - 粒子数为 0 时直接返回且不 `fill(0)`：空场景不该付清屏钱
    *     （下游 `composite()` 靠 `activeParticles === 0` 整段跳过）。
    */
@@ -248,17 +350,53 @@ export class VaporRenderer {
     const originY = this.cy - (this.gh * cell) / 2;
     const gw = this.gw;
     const gh = this.gh;
+    // 复用帧：内层只读它的字段，避免每格一次三角函数。
+    const wf = this.wisp;
     for (const p of parts) {
       const w = this.field.lifeWeight(p);
       if (w <= 0) continue;
       const r = p.size * coreScale;
       const cx = (p.x - originX) / cell;
       const cy = (p.y - originY) / cell;
-      const cr = r / cell;
-      let i0 = Math.floor(cx - cr);
-      let i1 = Math.ceil(cx + cr);
-      let j0 = Math.floor(cy - cr);
-      let j1 = Math.ceil(cy + cr);
+      /*
+       * 长轴方向 = 运动方向。雾丝因此顺着流场躺下，叠加时首尾相接成
+       * 连续的一层，而不是一堆各自为政的圆。速度过小时退回相位角
+       * （atan2(0,0) 会让方向抖成高频噪声）。
+       */
+      const sp2 = p.vx * p.vx + p.vy * p.vy;
+      const orient = sp2 > 1e-3 ? Math.atan2(p.vy, p.vx) : p.phase;
+      const aspect = p.aspect > 1 ? p.aspect : 1;
+      const invAspectSq = 1 / (aspect * aspect);
+      wf.alongSq = invAspectSq;
+      wf.ca = Math.cos(orient);
+      wf.sa = Math.sin(orient);
+      wf.wobble = WISP_WOBBLE_MAX;
+      wf.phase = p.phase;
+      wf.ox = p.x;
+      wf.oy = p.y;
+      // 索引框按**长轴**取（r·aspect），否则丝缕的尾巴会被裁成硬边。
+      // 注意 cr 是**格**单位（用于夹 i0..i1），reach 是**世界**单位
+      // （用于内层剔除）—— 两者差一个 cell，早期版本把它们当成同一个量，
+      // 于是剔除半径只有真实长轴的 1/cell（cell=10 时 90% 的核被丢掉，
+      // 雾重新退化成一堆小圆斑，正是用户说的「太圆」）。
+      const reach = r * aspect;
+      /*
+       * 索引框取**旋转椭圆的轴对齐包围盒**，而不是以 reach 为边长的正方形。
+       *
+       * 椭圆半轴：沿 orient = r·aspect（长），横向 = r（短）。把半轴投影到
+       * x/y 上再开方，得到紧贴的包围盒。若两边都取 r·aspect，当 orient≈0 时
+       * 纵向会多出 aspect 倍的行 —— aspect=2 时评测数直接翻倍，而圆剔除
+       * （下面 rd >= cr2）只削角，补不回来。这是本核最大的纯浪费。
+       */
+      const aLong = reach;
+      const aShort = r;
+      const xHalf = Math.sqrt(aLong * aLong * wf.ca * wf.ca + aShort * aShort * wf.sa * wf.sa);
+      const yHalf = Math.sqrt(aLong * aLong * wf.sa * wf.sa + aShort * aShort * wf.ca * wf.ca);
+      const cr2 = reach * reach; // 外接圆：保守剔除用，仍是正确上界
+      let i0 = Math.floor(cx - xHalf / cell);
+      let i1 = Math.ceil(cx + xHalf / cell);
+      let j0 = Math.floor(cy - yHalf / cell);
+      let j1 = Math.ceil(cy + yHalf / cell);
       if (i1 < 0 || j1 < 0 || i0 >= gw || j0 >= gh) continue; // 整颗落在窗口外
       if (i0 < 0) i0 = 0;
       if (j0 < 0) j0 = 0;
@@ -274,10 +412,12 @@ export class VaporRenderer {
         const rowRGB = row * 3;
         for (let i = i0; i <= i1; i += 1) {
           const dx = (i + 0.5 - cx) * cell;
-          const d2 = dx * dx + dy * dy;
-          if (d2 >= r * r) continue;
-          const t = 1 - Math.sqrt(d2) / r;
-          const k = t * t * (3 - 2 * t) * w;
+          // 内层快速剔除：椭圆必然含于半径 r·aspect 的圆内，用它先剔一层，
+          // 避免把三角函数与噪声算在完全无关的格上。
+          const rd = dx * dx + dy * dy;
+          if (rd >= cr2) continue;
+          const k = wispKernelWeight(dx, dy, r, wf) * w;
+          if (k <= 0) continue;
           this.grid[row + i] += k;
           this.gridRGB[rowRGB + i * 3] += k * tr;
           this.gridRGB[rowRGB + i * 3 + 1] += k * tg;
@@ -294,6 +434,16 @@ export class VaporRenderer {
    *   1. 3×3 均值模糊 → 去掉格状台阶（每颗粒子的核只覆盖 1–2 格）；
    *   2. `alpha = 1 - exp(-k·D)`（Beer–Lambert）→ 叠加处饱和而不是线性爆亮，
    *      且永远到不了 1，因此**边缘完全透明、不出现硬边白块**（规格 §D1）。
+   *
+   * ## 输出编码随混合模式一起改
+   *
+   * ADD 下画布按**预乘**输出（rgb = 平均色 × 不透明度，a 恒 255），
+   * 因为加色混合根本不看 alpha。NORMAL 是 `SRC_ALPHA / ONE_MINUS_SRC_ALPHA`，
+   * 必须写成 **straight alpha**：rgb = 雾色（与遮挡度无关的常量），
+   * a = 遮挡度。写错的后果是雾在低密度处近乎全透、高密度处发灰，
+   * 正好反过来 —— 所以这两处是一个整体，不能只改一边。
+   * 这条语义**保持不变**：rgb 只由「来源色相的加权平均」决定，与
+   * alpha 的数值无关；alpha 为 0 的格子恒为纯雾色常量（见下面的 d<=1e-4 分支）。
    *
    * 只在真的有密度时上传：空场保持上一帧纹理并把精灵隐藏，
    * 避免每帧为一张全黑图付一次 130KB 上传。
@@ -333,21 +483,46 @@ export class VaporRenderer {
     // BLUR_PASSES 为偶数遍时结果落在 scratch，奇数遍落在 scratchB
     const blurred = BLUR_PASSES % 2 === 0 ? scratch : scratchB;
 
-    // 2) 密度 → 预乘颜色 + Beer–Lambert 不透明度
+    // 2) 密度 → straight-alpha 遮挡层
     const px = cloudData.data;
     const absorb = this.absorb;
     let peak = 0;
     for (let n = 0; n < gw * gh; n += 1) {
       const d = blurred[n];
       if (d > peak) peak = d;
-      const a = 1 - Math.exp(-absorb * d);
       const c = n * 3;
-      const invD = d > 1e-4 ? 1 / d : 0;
-      // ADD 混合下画布按预乘输出：rgb 已经是「加权平均色 × 不透明度」
-      px[n * 4] = Math.min(255, gridRGB[c] * invD * a * 255);
-      px[n * 4 + 1] = Math.min(255, gridRGB[c + 1] * invD * a * 255);
-      px[n * 4 + 2] = Math.min(255, gridRGB[c + 2] * invD * a * 255);
-      px[n * 4 + 3] = 255;
+      if (d <= 1e-4) {
+        px[n * 4] = FOG_R;
+        px[n * 4 + 1] = FOG_G;
+        px[n * 4 + 2] = FOG_B;
+        px[n * 4 + 3] = 0;
+        continue;
+      }
+      const a = 1 - Math.exp(-absorb * d);
+      /*
+       * 雾色 + 少量来源色相：NORMAL 下不能给满额饱和色，否则读成彩光。
+       *
+       * 归一化的分母必须是**未被模糊的** `grid[n]` —— 它和分子 `gridRGB[c]`
+       * 是同一组权重（Σ k·tr / Σ k）累出来的，只有同分母才等于「来源色的
+       * 加权平均」。旧代码拿模糊后的 d 当分母，于是：
+       *   ① 色偏被局部密度放大/压缩（blur 把密度压到 0.7 → 色偏放大 1.4 倍）；
+       *   ② blur 溢出格（自身无粒子、只有邻域扩散来的密度）分子为 0，
+       *      被读成「黑色来源」→ 颜色落到 0.7×雾色，雾团**外沿一圈暗边**。
+       * 两者同源（分子分母权重不一致），统一到 `grid[n]` 即可，不必额外给
+       * 3 个颜色通道再跑两遍模糊（118² 网格上多出 8 万次浮点运算/帧）。
+       *
+       * 溢出格退回纯雾色：没有粒子就没有来源色相，这同时让「rgb 与 alpha
+       * 无关」的 straight-alpha 语义更干净（alpha 仍只由 d 决定）。
+       */
+      const raw = grid[n];
+      const invRaw = raw > 1e-4 ? 1 / raw : 0;
+      const sr = invRaw > 0 ? gridRGB[c] * invRaw * 255 : FOG_R;
+      const sg = invRaw > 0 ? gridRGB[c + 1] * invRaw * 255 : FOG_G;
+      const sb = invRaw > 0 ? gridRGB[c + 2] * invRaw * 255 : FOG_B;
+      px[n * 4] = FOG_R + (sr - FOG_R) * FOG_TINT_MIX;
+      px[n * 4 + 1] = FOG_G + (sg - FOG_G) * FOG_TINT_MIX;
+      px[n * 4 + 2] = FOG_B + (sb - FOG_B) * FOG_TINT_MIX;
+      px[n * 4 + 3] = a * 255;
     }
     if (peak <= 0.004) {
       // 场是空的：保留上一帧贴图（已自然淡到不可见），只把精灵藏起来
