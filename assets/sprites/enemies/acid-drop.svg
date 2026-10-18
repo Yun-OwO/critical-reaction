@@ -4,7 +4,8 @@
 
   视觉语言（规格 R02/R03/R12，全项目统一）：
     · 简洁几何：只用多边形/正圆，不用有机曲线
-    · 霓虹勾线：1.4–2px 细描边，颜色即身份
+    · 霓虹勾线：2.6–3.4px 粗描边，颜色即身份（2026-10-18 与玩家统一粗勾线：
+      116px 显示尺寸下 ≥2.2 设备像素）
     · 明显明暗面：受光面与暗面**硬边分割**，禁止渐变
     · 暗面均匀排线：等距直线排线，不切割外轮廓
     · 禁止：径向辉光、线性渐变、厚外壳、拟物高光
@@ -16,9 +17,9 @@
     <clipPath id="right"><path d="M48 8 82 52 76 84 48 84Z"/></clipPath>
   </defs>
 
-  <path d="M48 8 82 52 76 84 20 84 14 52Z" fill="#1c0a24" stroke="#c084fc" stroke-width="1.8" stroke-linejoin="miter" fill-opacity=".5"/>
+  <path d="M48 8 82 52 76 84 20 84 14 52Z" fill="#1c0a24" stroke="#c084fc" stroke-width="3.4" stroke-linejoin="miter" fill-opacity=".5"/>
   <path d="M48 8 14 52 48 52Z" fill="#4b2170" fill-opacity=".5"/>
-  <g clip-path="url(#right)" stroke="#3a1550" stroke-width="1">
+  <g clip-path="url(#right)" stroke="#3a1550" stroke-width="2.6">
     <path d="M50 24H92M50 31H92M50 38H92M50 45H92M50 52H92M50 59H92M50 66H92M50 73H92M50 80H92"/>
   </g>
 
@@ -26,6 +27,6 @@
   <rect x="14" y="52" width="68" height="3" fill="#e9d5ff" opacity=".75"/>
 
   <!-- 酸核：正圆 -->
-  <circle cx="48" cy="66" r="9" fill="#150620" stroke="#f3e8ff" stroke-width="1.4" fill-opacity=".5"/>
+  <circle cx="48" cy="66" r="9" fill="#150620" stroke="#f3e8ff" stroke-width="3" fill-opacity=".5"/>
   <path d="M48 57A9 9 0 0 0 39 66 9 9 0 0 0 48 66Z" fill="#c084fc" fill-opacity=".72"/>
 </svg>

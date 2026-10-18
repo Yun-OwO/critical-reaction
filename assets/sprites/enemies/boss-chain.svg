@@ -4,7 +4,8 @@
 
     视觉语言（规格 R02/R03/R12，全项目统一）：
       · 简洁几何：只用多边形/正圆/矩形，不用有机曲线
-      · 霓虹勾线：1.6–2.4px 细描边，颜色即身份
+      · 霓虹勾线：2.6–3.8px 粗描边，颜色即身份（2026-10-18 与玩家统一粗勾线：
+        220px 显示尺寸下 ≥2.9 设备像素）
       · 明显明暗面：受光面与暗面**硬边分割**，禁止渐变
       · 暗面均匀排线：等距直线排线
       · 禁止：径向辉光、线性渐变、厚外壳、拟物高光
@@ -16,28 +17,28 @@
     <clipPath id="lower"><path d="M28 96 164 96 164 136 96 176 28 136Z"/></clipPath>
   </defs>
 
-  <path d="M96 16 164 56 164 136 96 176 28 136 28 56Z" fill="#0d0a1e" stroke="#c084fc" stroke-width="2.4" stroke-linejoin="miter" fill-opacity=".5"/>
+  <path d="M96 16 164 56 164 136 96 176 28 136 28 56Z" fill="#0d0a1e" stroke="#c084fc" stroke-width="3.8" stroke-linejoin="miter" fill-opacity=".5"/>
   <path d="M28 96 96 16 164 56 164 96Z" fill="#341a58" fill-opacity=".5"/>
-  <g clip-path="url(#lower)" stroke="#1d1036" stroke-width="1.4">
+  <g clip-path="url(#lower)" stroke="#1d1036" stroke-width="2.6">
     <path d="M28 112H164M28 124H164M28 136H164M28 148H164M28 160H164"/>
   </g>
 
   <!-- 链节：三个方环 + 折线连接 -->
-  <g fill="none" stroke="#e9d5ff" stroke-width="2" stroke-linejoin="miter">
+  <g fill="none" stroke="#e9d5ff" stroke-width="3.4" stroke-linejoin="miter">
     <rect x="52" y="72" width="24" height="24"/>
     <rect x="84" y="96" width="24" height="24"/>
     <rect x="116" y="72" width="24" height="24"/>
     <path d="M76 84 84 96M108 108 116 84"/>
   </g>
-  <g stroke="#c084fc" stroke-width="1.2" stroke-opacity=".8"><path d="M56 78 72 90M88 102 104 114M120 78 136 90"/></g>
+  <g stroke="#c084fc" stroke-width="2.6" stroke-opacity=".8"><path d="M56 78 72 90M88 102 104 114M120 78 136 90"/></g>
 
   <!-- 裂变核心 -->
-  <circle cx="96" cy="108" r="16" fill="#120722" stroke="#f3e8ff" stroke-width="1.8" fill-opacity=".5"/>
+  <circle cx="96" cy="108" r="16" fill="#120722" stroke="#f3e8ff" stroke-width="3.4" fill-opacity=".5"/>
   <path d="M96 92A16 16 0 0 0 80 108 16 16 0 0 0 96 108Z" fill="#c084fc" fill-opacity=".72"/>
   <circle cx="96" cy="108" r="4" fill="#f3e8ff"/>
 
   <!-- 腔体铆点 -->
-  <g stroke="#c084fc" stroke-width="1.4" stroke-opacity=".85">
+  <g stroke="#c084fc" stroke-width="3" stroke-opacity=".85">
     <path d="M96 6v8M96 178v8M18 96h8M166 96h8"/>
   </g>
 </svg>

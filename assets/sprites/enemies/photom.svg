@@ -3,27 +3,28 @@
     玩家·光子（简洁几何纵切）
     几何：菱形本体 + 中心正圆光核 + 四向短勾线
     明暗面：沿水平中线硬切，上亮下暗；下缘等距排线
-    霓虹：金黄身份色
+    霓虹：金黄身份色，2.6–3.4px 粗勾线（2026-10-18 与玩家统一粗勾线：116px 显示尺寸下 ≥2.2 设备像素）
+    勾线换色：外轮廓与四向勾线降到中调黄 #a08a15，亮度预算留给中心光核与内芯。
   -->
   <defs>
     <clipPath id="body"><path d="M48 10 84 48 48 86 12 48Z"/></clipPath>
     <clipPath id="lower"><path d="M12 48 48 48 84 48 48 86Z"/></clipPath>
   </defs>
 
-  <path d="M48 10 84 48 48 86 12 48Z" fill="#1a1408" stroke="#fde047" stroke-width="1.8" stroke-linejoin="miter" fill-opacity=".5"/>
+  <path d="M48 10 84 48 48 86 12 48Z" fill="#1a1408" stroke="#a08a15" stroke-width="3.4" stroke-linejoin="miter" fill-opacity=".5"/>
   <path d="M48 10 84 48 48 48 12 48Z" fill="#4d3d10" fill-opacity=".62"/>
 
-  <g clip-path="url(#lower)" stroke="#3a2f0c" stroke-width="1">
+  <g clip-path="url(#lower)" stroke="#3a2f0c" stroke-width="2.6">
     <path d="M20 58H76M20 64H76M20 70H76M20 76H76"/>
   </g>
 
   <!-- 中心光核：正圆 + 内芯 -->
-  <circle cx="48" cy="48" r="13" fill="#0f1420" stroke="#fff3a8" stroke-width="1.5" fill-opacity=".5"/>
+  <circle cx="48" cy="48" r="13" fill="#0f1420" stroke="#fff3a8" stroke-width="3" fill-opacity=".5"/>
   <path d="M48 38A10 10 0 0 0 38 48 10 10 0 0 0 58 48Z" fill="#fde047"/>
   <circle cx="48" cy="48" r="3" fill="#fffbe8"/>
 
   <!-- 四向勾线（无壳体的定位语汇） -->
-  <g stroke="#fde047" stroke-width="1.4" stroke-opacity=".85">
+  <g stroke="#a08a15" stroke-width="3" stroke-opacity=".85">
     <path d="M48 2v6M48 88v6M2 48h6M88 48h6"/>
   </g>
 </svg>

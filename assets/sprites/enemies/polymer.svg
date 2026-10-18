@@ -4,7 +4,9 @@
 
   视觉语言（规格 R02/R03/R12，全项目统一）：
     · 简洁几何：只用多边形/正圆，不用有机曲线
-    · 霓虹勾线：1.4–2px 细描边，颜色即身份
+    · 霓虹勾线：2.2–3.4px 粗描边，颜色即身份（2026-10-18 与玩家统一粗勾线：
+      116px 显示尺寸下 ≥2.2 设备像素；链节排线间距仅 4，线宽封顶 2.2 不糊）
+      勾线换色：链节 1/3 与连接线降到中调紫 #6d5bb5，亮度预算留给主链节轮廓与交联点。
     · 明显明暗面：受光面与暗面**硬边分割**，禁止渐变
     · 暗面均匀排线：等距直线排线，不切割外轮廓
     · 禁止：径向辉光、线性渐变、厚外壳、拟物高光
@@ -17,21 +19,21 @@
     <clipPath id="s3"><rect x="76" y="20" width="20" height="20"/></clipPath>
   </defs>
 
-  <path d="M29 73 58 52 86 30" fill="none" stroke="#a78bfa" stroke-width="3" stroke-linejoin="miter"/>
+  <path d="M29 73 58 52 86 30" fill="none" stroke="#6d5bb5" stroke-width="3" stroke-linejoin="miter"/>
 
-  <rect x="18" y="62" width="22" height="22" fill="#1b1230" stroke="#a78bfa" stroke-width="1.6" fill-opacity=".5"/>
+  <rect x="18" y="62" width="22" height="22" fill="#1b1230" stroke="#6d5bb5" stroke-width="3" fill-opacity=".5"/>
   <path d="M18 73 29 62 29 73Z" fill="#4c3a7a" fill-opacity=".62"/>
-  <g clip-path="url(#s1)" stroke="#2e1f52" stroke-width="1"><path d="M16 78H42M16 82H42"/></g>
+  <g clip-path="url(#s1)" stroke="#2e1f52" stroke-width="2.2"><path d="M16 78H42M16 82H42"/></g>
 
-  <rect x="46" y="40" width="24" height="24" fill="#1b1230" stroke="#c4b5fd" stroke-width="1.8" fill-opacity=".5"/>
+  <rect x="46" y="40" width="24" height="24" fill="#1b1230" stroke="#c4b5fd" stroke-width="3.4" fill-opacity=".5"/>
   <path d="M46 52 58 40 58 52Z" fill="#6d5bb5" fill-opacity=".62"/>
-  <g clip-path="url(#s2)" stroke="#2e1f52" stroke-width="1"><path d="M44 58H72M44 62H72"/></g>
+  <g clip-path="url(#s2)" stroke="#2e1f52" stroke-width="2.2"><path d="M44 58H72M44 62H72"/></g>
 
-  <rect x="76" y="20" width="20" height="20" fill="#1b1230" stroke="#a78bfa" stroke-width="1.6" fill-opacity=".5"/>
+  <rect x="76" y="20" width="20" height="20" fill="#1b1230" stroke="#6d5bb5" stroke-width="3" fill-opacity=".5"/>
   <path d="M76 30 86 20 86 30Z" fill="#4c3a7a" fill-opacity=".62"/>
-  <g clip-path="url(#s3)" stroke="#2e1f52" stroke-width="1"><path d="M74 34H98"/></g>
+  <g clip-path="url(#s3)" stroke="#2e1f52" stroke-width="2.6"><path d="M74 34H98"/></g>
 
   <!-- 交联点 -->
-  <rect x="24" y="22" width="14" height="14" fill="#0f1226" stroke="#eafbff" stroke-width="1.4" fill-opacity=".5"/>
+  <rect x="24" y="22" width="14" height="14" fill="#0f1226" stroke="#eafbff" stroke-width="3" fill-opacity=".5"/>
   <path d="M24 29 31 22 31 29Z" fill="#9fb4c9"/>
 </svg>

@@ -4,7 +4,8 @@
 
   视觉语言（规格 R02/R03/R12，全项目统一）：
     · 简洁几何：只用多边形/正圆，不用有机曲线
-    · 霓虹勾线：1.4–2px 细描边，颜色即身份
+    · 霓虹勾线：2.6–3.4px 粗描边，颜色即身份（2026-10-18 与玩家统一粗勾线：
+      116px 显示尺寸下 ≥2.2 设备像素）
     · 明显明暗面：受光面与暗面**硬边分割**，禁止渐变
     · 暗面均匀排线：等距直线排线，不切割外轮廓
     · 禁止：径向辉光、线性渐变、厚外壳、拟物高光
@@ -16,21 +17,21 @@
     <clipPath id="lowhalf"><path d="M18 48 78 48 78 66 48 84 18 66Z"/></clipPath>
   </defs>
 
-  <path d="M48 12 78 30 78 66 48 84 18 66 18 30Z" fill="#0f1526" stroke="#67e8f9" stroke-width="1.8" stroke-linejoin="miter" fill-opacity=".5"/>
+  <path d="M48 12 78 30 78 66 48 84 18 66 18 30Z" fill="#0f1526" stroke="#67e8f9" stroke-width="3.4" stroke-linejoin="miter" fill-opacity=".5"/>
   <path d="M18 48 48 12 78 30 78 48Z" fill="#1c4a5c" fill-opacity=".62"/>
-  <g clip-path="url(#lowhalf)" stroke="#123243" stroke-width="1">
+  <g clip-path="url(#lowhalf)" stroke="#123243" stroke-width="2.6">
     <path d="M14 58H82M14 64H82M14 70H82M14 76H82"/>
   </g>
 
   <!-- 三条断口链臂 -->
-  <g stroke="#67e8f9" stroke-width="2" stroke-linejoin="miter">
+  <g stroke="#67e8f9" stroke-width="3.4" stroke-linejoin="miter">
     <path d="M48 12V2M78 30 92 22M78 66 92 74"/>
   </g>
-  <g stroke="#8ff0ff" stroke-width="1" stroke-opacity=".8">
+  <g stroke="#8ff0ff" stroke-width="2.6" stroke-opacity=".8">
     <path d="M48 8V3M82 27 90 22"/>
   </g>
 
   <!-- 中心反应位 -->
-  <circle cx="48" cy="48" r="10" fill="#07161e" stroke="#eafbff" stroke-width="1.5" fill-opacity=".5"/>
+  <circle cx="48" cy="48" r="10" fill="#07161e" stroke="#eafbff" stroke-width="3" fill-opacity=".5"/>
   <path d="M48 38A10 10 0 0 0 38 48 10 10 0 0 0 48 48Z" fill="#67e8f9"/>
 </svg>

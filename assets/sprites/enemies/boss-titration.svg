@@ -4,7 +4,8 @@
 
     视觉语言（规格 R02/R03/R12，全项目统一）：
       · 简洁几何：只用多边形/正圆/矩形，不用有机曲线
-      · 霓虹勾线：1.6–2.4px 细描边，颜色即身份
+      · 霓虹勾线：2.6–3.8px 粗描边，颜色即身份（2026-10-18 与玩家统一粗勾线：
+        220px 显示尺寸下 ≥2.9 设备像素）
       · 明显明暗面：受光面与暗面**硬边分割**，禁止渐变
       · 暗面均匀排线：等距直线排线
       · 禁止：径向辉光、线性渐变、厚外壳、拟物高光
@@ -17,9 +18,9 @@
   </defs>
 
   <!-- 管体 -->
-  <path d="M78 22 114 22 128 170 64 170Z" fill="#0b1020" stroke="#67e8f9" stroke-width="2.2" stroke-linejoin="miter" fill-opacity=".5"/>
+  <path d="M78 22 114 22 128 170 64 170Z" fill="#0b1020" stroke="#67e8f9" stroke-width="3.8" stroke-linejoin="miter" fill-opacity=".5"/>
   <path d="M78 22 96 22 96 170 64 170Z" fill="#1b4a5e" fill-opacity=".62"/>
-  <g clip-path="url(#tuberight)" stroke="#0f3346" stroke-width="1.2">
+  <g clip-path="url(#tuberight)" stroke="#0f3346" stroke-width="2.6">
     <path d="M96 36H134M96 48H134M96 60H134M96 72H134M96 84H134M96 96H134M96 108H134M96 120H134M96 132H134M96 144H134M96 156H134"/>
   </g>
 
@@ -28,16 +29,16 @@
   <rect x="64" y="104" width="64" height="3" fill="#8ef0ff"/>
 
   <!-- 刻度（勾线语汇） -->
-  <g stroke="#8ef0ff" stroke-width="1.6" stroke-opacity=".85">
+  <g stroke="#8ef0ff" stroke-width="3" stroke-opacity=".85">
     <path d="M78 40h-12M78 60h-8M78 80h-12M114 40h12M114 60h8M114 80h12"/>
   </g>
 
   <!-- 滴头 + 核心 -->
-  <path d="M88 10 104 10 100 22 92 22Z" fill="#0b1020" stroke="#67e8f9" stroke-width="1.6" stroke-linejoin="miter" fill-opacity=".5"/>
-  <circle cx="96" cy="134" r="14" fill="#06131e" stroke="#eafbff" stroke-width="1.8" fill-opacity=".5"/>
+  <path d="M88 10 104 10 100 22 92 22Z" fill="#0b1020" stroke="#67e8f9" stroke-width="3" stroke-linejoin="miter" fill-opacity=".5"/>
+  <circle cx="96" cy="134" r="14" fill="#06131e" stroke="#eafbff" stroke-width="3.4" fill-opacity=".5"/>
   <path d="M96 120A14 14 0 0 0 82 134 14 14 0 0 0 96 134Z" fill="#67e8f9"/>
   <circle cx="96" cy="134" r="4" fill="#eafbff"/>
 
   <!-- 底座 -->
-  <rect x="52" y="170" width="88" height="12" fill="#0b1020" stroke="#67e8f9" stroke-width="2" fill-opacity=".5"/>
+  <rect x="52" y="170" width="88" height="12" fill="#0b1020" stroke="#67e8f9" stroke-width="3.4" fill-opacity=".5"/>
 </svg>

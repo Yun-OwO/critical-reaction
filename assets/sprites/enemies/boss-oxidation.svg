@@ -4,7 +4,8 @@
 
     视觉语言（规格 R02/R03/R12，全项目统一）：
       · 简洁几何：只用多边形/正圆/矩形，不用有机曲线
-      · 霓虹勾线：1.6–2.4px 细描边，颜色即身份
+      · 霓虹勾线：2.6–3.8px 粗描边，颜色即身份（2026-10-18 与玩家统一粗勾线：
+        220px 显示尺寸下 ≥2.9 设备像素）
       · 明显明暗面：受光面与暗面**硬边分割**，禁止渐变
       · 暗面均匀排线：等距直线排线
       · 禁止：径向辉光、线性渐变、厚外壳、拟物高光
@@ -17,18 +18,18 @@
   </defs>
 
   <!-- 炉体 -->
-  <path d="M96 14 166 56 166 136 96 178 26 136 26 56Z" fill="#1c0a06" stroke="#ff6b35" stroke-width="2.6" stroke-linejoin="miter" fill-opacity=".5"/>
+  <path d="M96 14 166 56 166 136 96 178 26 136 26 56Z" fill="#1c0a06" stroke="#ff6b35" stroke-width="3.8" stroke-linejoin="miter" fill-opacity=".5"/>
   <path d="M26 96 96 14 166 56 166 96Z" fill="#5c1f0c" fill-opacity=".5"/>
-  <g clip-path="url(#lowhalf)" stroke="#2e0f06" stroke-width="1.4">
+  <g clip-path="url(#lowhalf)" stroke="#2e0f06" stroke-width="2.6">
     <path d="M26 112H166M26 124H166M26 136H166M26 148H166M26 160H166"/>
   </g>
 
   <!-- 炉衬 -->
-  <path d="M96 44 138 68 138 124 96 148 54 124 54 68Z" fill="#120603" stroke="#ffb27a" stroke-width="1.6" stroke-linejoin="miter" fill-opacity=".5"/>
+  <path d="M96 44 138 68 138 124 96 148 54 124 54 68Z" fill="#120603" stroke="#ffb27a" stroke-width="3" stroke-linejoin="miter" fill-opacity=".5"/>
   <path d="M54 96 96 44 138 68 138 96Z" fill="#7a2a0e" fill-opacity=".62"/>
 
   <!-- 散热裂隙：几何短横线 -->
-  <g stroke="#ff8a4c" stroke-width="1.6" stroke-opacity=".9">
+  <g stroke="#ff8a4c" stroke-width="3" stroke-opacity=".9">
     <path d="M40 76h10M142 76h10M36 116h12M144 116h12M50 152h10M132 152h10"/>
   </g>
 
@@ -38,7 +39,7 @@
   <path d="M96 118 104 132 88 132Z" fill="#fff4e0"/>
 
   <!-- 炉门刻线 -->
-  <g stroke="#ff6b35" stroke-width="1.8" stroke-opacity=".9">
+  <g stroke="#ff6b35" stroke-width="3.4" stroke-opacity=".9">
     <path d="M96 6v8M96 178v8M16 96h10M166 96h10"/>
   </g>
 </svg>

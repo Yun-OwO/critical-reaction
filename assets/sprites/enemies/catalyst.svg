@@ -4,7 +4,9 @@
 
   视觉语言（规格 R02/R03/R12，全项目统一）：
     · 简洁几何：只用多边形/正圆，不用有机曲线
-    · 霓虹勾线：1.4–2px 细描边，颜色即身份
+    · 霓虹勾线：2.6–3.4px 粗描边，颜色即身份（2026-10-18 与玩家统一粗勾线：
+      116px 显示尺寸下 ≥2.2 设备像素）
+      勾线换色：大结构线降到中调绿 #2a9c72，亮度预算留给催化床轮廓与孔洞亮边。
     · 明显明暗面：受光面与暗面**硬边分割**，禁止渐变
     · 暗面均匀排线：等距直线排线，不切割外轮廓
     · 禁止：径向辉光、线性渐变、厚外壳、拟物高光
@@ -17,24 +19,24 @@
   </defs>
 
   <!-- 吸附反应物：两枚小方块 -->
-  <rect x="34" y="20" width="14" height="14" fill="#0a1c14" stroke="#34d399" stroke-width="1.5" fill-opacity=".5"/>
+  <rect x="34" y="20" width="14" height="14" fill="#0a1c14" stroke="#2a9c72" stroke-width="3" fill-opacity=".5"/>
   <path d="M34 27 41 20 41 27Z" fill="#2f8f68" fill-opacity=".62"/>
-  <rect x="54" y="30" width="10" height="10" fill="#0a1c14" stroke="#34d399" stroke-width="1.3" fill-opacity=".5"/>
+  <rect x="54" y="30" width="10" height="10" fill="#0a1c14" stroke="#2a9c72" stroke-width="2.6" fill-opacity=".5"/>
   <path d="M54 35 59 30 59 35Z" fill="#2f8f68" fill-opacity=".62"/>
-  <path d="M48 34 34 27M48 34 64 40" stroke="#34d399" stroke-width="1.2" stroke-opacity=".7"/>
+  <path d="M48 34 34 27M48 34 64 40" stroke="#2a9c72" stroke-width="2.6" stroke-opacity=".7"/>
 
   <!-- 催化床本体 -->
-  <path d="M10 52 86 52 78 84 18 84Z" fill="#0a1a18" stroke="#34d399" stroke-width="1.8" stroke-linejoin="miter" fill-opacity=".5"/>
+  <path d="M10 52 86 52 78 84 18 84Z" fill="#0a1a18" stroke="#34d399" stroke-width="3.4" stroke-linejoin="miter" fill-opacity=".5"/>
   <path d="M10 52 48 52 18 84Z" fill="#1c6b52" fill-opacity=".62"/>
-  <g clip-path="url(#bed)" stroke="#0f3d33" stroke-width="1">
+  <g clip-path="url(#bed)" stroke="#0f3d33" stroke-width="2.6">
     <path d="M8 66H88M8 72H88M8 78H88"/>
   </g>
-  <g clip-path="url(#top)" stroke="#2f8f68" stroke-width="1" stroke-opacity=".6">
+  <g clip-path="url(#top)" stroke="#2f8f68" stroke-width="2.6" stroke-opacity=".6">
     <path d="M8 58H88"/>
   </g>
 
   <!-- 多孔：正方孔（勾线语汇） -->
-  <g fill="#04100e" stroke="#6ee7b7" stroke-width="1.2">
+  <g fill="#04100e" stroke="#6ee7b7" stroke-width="2.6">
     <rect x="22" y="64" width="8" height="8"/>
     <rect x="38" y="64" width="8" height="8"/>
     <rect x="54" y="64" width="8" height="8"/>
