@@ -8,6 +8,7 @@
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "test:browser": "BROWSER_TESTS=1 vitest run tests/vaporRendererFog.test.ts",
     "preview": "vite preview",
     "cap:sync": "vite build && cap sync android",
     "apk": "npm run cap:sync && cd android && ./gradlew assembleDebug"

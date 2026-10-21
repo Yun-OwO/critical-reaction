@@ -34,7 +34,7 @@ describe('场景后处理的真实设置订阅和生命周期', () => {
     expect(bloom.parallelFilters.active).toBe(true);
     setVisualQuality('high');
     expect(Phaser.Actions.AddEffectBloom).toHaveBeenCalledOnce();
-    expect(bloom.blur).toMatchObject({ x: 20, y: 20, steps: 4, quality: 2 });
+    expect(bloom.blur).toMatchObject({ x: 1, y: 1, steps: 5, quality: 2 });
     fx.destroy();
   });
 

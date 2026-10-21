@@ -5,7 +5,7 @@ import { resolveBloomConfig, shouldApplyCameraBloom } from './BloomComposer';
 
 /**
  * 场景拥有的后处理。大厅 / 战斗共用；菜单意图即时生效，包括世界暂停时。
- * 一条原生 Bloom 链 + 边缘暗角。当前仍是单尺度，不冒称双尺度合成。
+ * 一条原生 Bloom 链 + 边缘暗角，不冒称双尺度合成。
  */
 export class WorldPostFx {
   private bloom: Phaser.Types.Actions.AddEffectBloomReturn | null = null;

@@ -1,20 +1,17 @@
 /**
  * Bloom / 泛光合成参数（全局升级执行规格 T05 / §E1）
  *
- * 现状问题：`GameScene` 里 Bloom 参数是写死的单档
- * （threshold 0.3 / blurRadius 6 / blurSteps 3 / blendAmount 0.35），
- * 三个「光影质量」档拿到的是**完全相同**的参数——也就是说设置里的
- * 质量选择对 Bloom 毫无作用。
+ * 全局只有一组基础参数（阈值 / 半径 / 混合量），三个「光影质量」档
+ * **不**再按档位分化它们 —— 档位只决定模糊步数与采样品质，也就是
+ * 全屏 pass 的主要成本项。这样设置里的质量选择仍然有实际效果，但画面
+ * 的辉光形态在三个档位之间保持一致，不会出现「换了档像换了画风」。
  *
- * 按档位解析参数；near / far 是目标配置，当前运行时仅使用一条宽半径链。
- * 参数折中不等于双尺度，真正近 / 远输出仍待实现。
- *
- * 每条链包含 threshold / blur passes / blend，不根据配置对象数猜 GPU 成本。
+ * 参数解析结果是一条原生 Bloom 链，不声称任何双尺度合成。
  */
 
 import type { VisualProfile } from './quality';
 
-/** 单档 Bloom 尺度参数（字段名与 Phaser.Actions.AddEffectBloom 一致）。 */
+/** 单档 Bloom 参数（字段名与 Phaser.Actions.AddEffectBloom 一致）。 */
 export interface BloomScale {
   /** 亮度阈值：只有高于它的像素参与辉光 */
   threshold: number;
@@ -24,99 +21,50 @@ export interface BloomScale {
   blurSteps: number;
   /** 每次采样品质 0..4 */
   blurQuality: number;
-  /** 混合量 0..1 */
+  /** 混合量；>1 时叠加更「炸」 */
   blendAmount: number;
 }
 
-/** 尺度标识。 */
-export type BloomScaleId = 'near' | 'far';
+/**
+ * 全局基础参数：三档共用，不随档位变化。
+ *
+ * 阈值 0.4 + 混合量 1.2 是**实机回调后的值**：此前用 0.2 / 2（「压低阈值
+ * 让更多中高亮物体参与、整体更炸」）在真机上把大片中亮区域（雾、地面高光）
+ * 一起推进 bloom，`base + 2·blur` 直接 clip 成纯白。现在只让真正的高亮
+ * （辉光核、爆炸、霓虹描边）过阈值，混合量也收到 1.2 避免过冲。
+ * 半径仍为 1：它只影响辉光的扩散范围，不是过曝的来源。
+ */
+export const BLOOM_BASE = {
+  threshold: 0.4,
+  blurRadius: 1,
+  blendAmount: 1.2
+} as const;
 
-/** 每个档位对 Bloom 的定义。 */
-export interface BloomTierSpec {
+/** 每个档位对 Bloom 的定义：基础参数之上只覆盖步数与品质。 */
+export interface BloomTierSpec extends BloomScale {
   /** 是否启用相机级 Bloom */
   enabled: boolean;
-  /** 启用几档尺度（1=只有近层；2=近层+远层） */
-  scales: number;
-  near: BloomScale;
-  far: BloomScale;
 }
+
+/** 档位标识集合，与 quality.ts 的 low/medium/high 一一对应。 */
+export type QualityTier = 'low' | 'medium' | 'high';
 
 /**
  * 档位定义。
  *
- * 三个关键取舍：
- * 1. **近层阈值更低、模糊更小** —— 负责灯芯「亮起来」的那一圈；
- *    **远层阈值更高、模糊更大** —— 负责「泛」出去的环境辉光。
- *    两层各司其职，不是同一份模糊叠两次。
- * 2. **远层 blendAmount 低于近层** —— 远层铺得开，叠多了整屏发灰。
- * 3. **模糊步数随档位下降** —— 这是全屏 pass 的主要成本项，
- *    比降 blurRadius 更划算（步数少 → 采样少 → 直接省 pass 时间）。
+ * 三档的 threshold / blurRadius / blendAmount 完全一致（来自 BLOOM_BASE），
+ * 只有 blurSteps / blurQuality 随档位递增 —— 这两项才是全屏 pass 的成本项。
  */
-export const BLOOM_TIERS: Record<'low' | 'medium' | 'high', BloomTierSpec> = {
-  low: {
-    enabled: true,
-    scales: 1,
-    near: { threshold: 0.28, blurRadius: 4, blurSteps: 2, blurQuality: 0, blendAmount: 0.42 },
-    far: { threshold: 0.38, blurRadius: 8, blurSteps: 2, blurQuality: 0, blendAmount: 0.24 }
-  },
-  medium: {
-    enabled: true,
-    scales: 2,
-    near: { threshold: 0.26, blurRadius: 6, blurSteps: 3, blurQuality: 1, blendAmount: 0.5 },
-    far: { threshold: 0.36, blurRadius: 14, blurSteps: 3, blurQuality: 1, blendAmount: 0.32 }
-  },
-  high: {
-    enabled: true,
-    scales: 2,
-    near: { threshold: 0.24, blurRadius: 8, blurSteps: 4, blurQuality: 2, blendAmount: 0.56 },
-    far: { threshold: 0.34, blurRadius: 20, blurSteps: 4, blurQuality: 2, blendAmount: 0.4 }
-  }
+export const BLOOM_TIERS: Record<QualityTier, BloomTierSpec> = {
+  low: { enabled: true, ...BLOOM_BASE, blurSteps: 3, blurQuality: 0 },
+  medium: { enabled: true, ...BLOOM_BASE, blurSteps: 4, blurQuality: 1 },
+  high: { enabled: true, ...BLOOM_BASE, blurSteps: 5, blurQuality: 2 }
 };
 
-/** 档位标识集合，与 quality.ts 的 low/medium/high 一一对应。 */
-export type QualityTier = keyof typeof BLOOM_TIERS;
-
 /**
- * 解析出应当实际应用的尺度列表（按应用顺序：先远后近）。
+ * 解析出该档位实际应用的 Bloom 参数。
  *
- * 先远后近是有意的：远层先铺底，近层后叠加。若反过来，近层的紧致光
- * 会被远层的弥散冲淡，灯芯反而失去「聚焦」。
- */
-export function resolveBloomScales(
-  tier: QualityTier,
-  bloomEnabled: boolean
-): BloomScale[] {
-  const spec = BLOOM_TIERS[tier] ?? BLOOM_TIERS.medium;
-  if (!bloomEnabled || !spec.enabled) return [];
-  const out: BloomScale[] = [];
-  if (spec.scales >= 2) out.push(spec.far);
-  out.push(spec.near);
-  return out;
-}
-
-/**
- * Bloom 的相对成本估计（仅用于排序与自检，不是帧时间预测）。
- *
- * 成本 ≈ 尺度数 × 模糊步数 × (模糊半径)^1.5 —— 半径的影响是超线性的，
- * 因为大半径 pass 会触及更多缓存行。这个估计只用来断言「高档确实更贵」。
- */
-export function bloomCost(tier: QualityTier): number {
-  const spec = BLOOM_TIERS[tier];
-  let total = 0;
-  for (const s of resolveBloomScales(tier, true)) {
-    total += s.blurSteps * Math.pow(s.blurRadius, 1.5);
-  }
-  void spec;
-  return total;
-}
-
-/**
- * 把两档尺度合并成**单个** Bloom 参数对象。
- *
- * 一条 chain 内含 threshold / 多个 blur pass / blend，并非一个全屏 pass。
- * 之前“卡死”已定位为未绑定的 RNG 回调，不能将双链成本猜测当作原因。
- *
- * @returns 传给 AddEffectBloom 的单个参数对象；未启用时返回 null
+ * @returns 传给 AddEffectBloom 的参数对象；未启用时返回 null
  */
 export function resolveBloomConfig(
   tier: QualityTier,
@@ -124,16 +72,8 @@ export function resolveBloomConfig(
 ): BloomScale | null {
   const spec = BLOOM_TIERS[tier] ?? BLOOM_TIERS.medium;
   if (!bloomEnabled || !spec.enabled) return null;
-  if (spec.scales < 2) return { ...spec.near };
-  // 单链混合：半径取远层（决定铺开的范围），阈值取近层（决定多亮才发光），
-  // 步数取两者较大值，混合量按远近加权折中。
-  return {
-    threshold: spec.near.threshold,
-    blurRadius: spec.far.blurRadius,
-    blurSteps: Math.max(spec.near.blurSteps, spec.far.blurSteps),
-    blurQuality: Math.max(spec.near.blurQuality, spec.far.blurQuality),
-    blendAmount: (spec.near.blendAmount + spec.far.blendAmount) / 2
-  };
+  const { threshold, blurRadius, blurSteps, blurQuality, blendAmount } = spec;
+  return { threshold, blurRadius, blurSteps, blurQuality, blendAmount };
 }
 
 /**

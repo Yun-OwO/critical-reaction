@@ -93,10 +93,12 @@ import { getSettings } from '../state/SettingsState';
 import { computeFontScale, computeUiScale, currentViewportMetrics, isTouchDevice } from '../ui/uiScale';
 import { RunRng } from '../utils/RunRng';
 import { FxRng, DualClock } from '../visual/visualEvent';
-import { AudioDirector } from '../audio/AudioDirector';
+import { AudioDirector, buildSfxRequest } from '../audio/AudioDirector';
 import { BgmManager } from '../utils/BgmManager';
 import { SfxLimiter } from '../utils/SfxLimiter';
 import { FxPool, FX_TEX } from '../utils/Fx';
+import { DeathResidue } from '../fx/DeathResidue';
+import { CorePulse, planIdleSway } from '../fx/presentation';
 import { VaporField, EMIT_PRESETS, type EmitParams } from '../fx/VaporField';
 import { VaporRenderer, VAPOR_FOG_DEPTH } from '../fx/VaporRenderer';
 import { LoadMonitor } from '../utils/Quality';
@@ -328,6 +330,8 @@ export class GameScene extends Phaser.Scene {
   private orbitSegments = 48;
   private enemyProjectiles: RuntimeEnemyProjectile[] = [];
   private acidPools: AcidPool[] = [];
+  /** 击杀残渣池（搜打撤的「搜」记忆锚点）：撒一次碎屑+焦痕，全部带 TTL 与 FIFO 上限。 */
+  private deathResidue!: DeathResidue;
   private bombs: ThrownBomb[] = [];
   private smokeClouds: SmokeCloud[] = [];
   private reactionPairs: ReactionPair[] = [];
@@ -550,6 +554,8 @@ export class GameScene extends Phaser.Scene {
   private worldPostFx!: WorldPostFx;
   private playerGlowOuter!: Phaser.GameObjects.Arc;
   private playerInnerGlow!: Phaser.GameObjects.Arc;
+  /** 氢核脉冲（独立叠加物，depth 99；与 player.setScale 链完全解耦）。 */
+  private corePulse!: CorePulse;
   private waveIndex = 0;
   private waveTimer = 0;
   private waveSpawnCooldown = 0;
@@ -788,6 +794,8 @@ export class GameScene extends Phaser.Scene {
     this.fx = new FxPool(this);
     // 表现随机接入共享池：粒子形态可复现，且不触碰战斗 RunRng（规格 §D）
     this.fx.setPresentationRng(this.fxRng);
+    // 击杀残渣：地面贴花层（depth <= 13），随机走表现源 fxRng
+    this.deathResidue = new DeathResidue(this, this.fxRng, 12);
     // 逸散光雾渲染层：密度场以房间中心起步，随后每帧跟随玩家重定位
     // （此处 player 尚未创建，故用房间中心初始化）
     this.vaporRenderer = new VaporRenderer(
@@ -820,6 +828,9 @@ export class GameScene extends Phaser.Scene {
       // 不清的话重启 N 次后这张表就是 N 倍悬挂引用，
       // cullOffscreen 每帧遍历的全是已销毁对象（实测 28.8 万条）。
       this.cullables.length = 0;
+      // 残渣/脉冲是场景级常驻对象：场景关闭时必须显式销毁，否则 restart 后悬挂
+      this.deathResidue?.clear();
+      this.corePulse?.destroy();
       // 音频声部与监听必须随场景释放，否则 restart 后旧声部继续占用预算
       this.audio?.destroy();
       this.audio = null;
@@ -869,6 +880,8 @@ export class GameScene extends Phaser.Scene {
     this.projectiles = [];
     this.enemyProjectiles = [];
     this.acidPools = [];
+    // 重开/重进：残留的击杀痕迹必须一起清掉，否则上一局的焦痕会出现在新房间
+    this.deathResidue.clear();
     this.electronDrops = [];
     // 对象池随场景重启重建（旧池内是已销毁对象）
     this.combatTextPool = [];
@@ -892,7 +905,9 @@ export class GameScene extends Phaser.Scene {
     // 音频服务：设备越弱预算越紧（计划 §5.5：移动端 8 / 桌面 12）
     this.audio = new AudioDirector({
       scene: this,
-      maxVoices: this.isTouch ? 8 : 12
+      maxVoices: this.isTouch ? 8 : 12,
+      // 清单音高抖动走表现源（规格 §D）：fxRng 是字段初始化，早于 create() 可用
+      rateRng: this.fxRng
     });
     // 移动端屏幕小、PPI 高：等比缩放后文字会小到不可读，需按实际 CSS 像素密度补偿放大
     const gMetrics = currentViewportMetrics(this.scale.width, this.scale.height, this.isTouch);
@@ -950,6 +965,10 @@ export class GameScene extends Phaser.Scene {
       .setBlendMode(Phaser.BlendModes.ADD).setDepth(99);
     this.playerInnerGlow = this.add.circle(this.player.x, this.player.y, 32, this.orbitColor, playerGlow(0.18))
       .setBlendMode(Phaser.BlendModes.ADD).setDepth(99);
+    // 氢核脉冲：独立叠加物（不参与 player.setScale，正圆主形不被挤成椭圆）
+    this.corePulse = new CorePulse(this, this.fxRng, { depth: 99, blendMode: Phaser.BlendModes.ADD });
+    this.corePulse.setPosition(this.player.x, this.player.y);
+    this.corePulse.setColor(this.orbitColor);
     this.playerGlow = this.add.circle(this.player.x, this.player.y, 56, this.orbitColor, playerGlow(0.12))
       .setBlendMode(Phaser.BlendModes.ADD).setDepth(99);
 
@@ -1078,6 +1097,8 @@ export class GameScene extends Phaser.Scene {
     this.fx.setBudget(profile.maxParticles, profile.particleScale);
     this.fx.setLoadLevel(this.loadMonitor.loadLevel);
     this.fx.update(delta);
+    // 击杀残渣推进：放在早退之前，玩家死亡时地上的痕迹也会按时淡出
+    this.deathResidue.update(delta);
     // 逸散光雾：先播撒常态环境雾，再推进物理，最后把状态画成精灵并累积密度场
     this.pumpAmbientMist(delta);
     this.vapor.update(Math.min(delta / 1000, 1 / 20));
@@ -1368,6 +1389,8 @@ export class GameScene extends Phaser.Scene {
     resetQueuedActions();
     this.updateBoundaryFeedback();
     this.updatePlayerAnimation(dt);
+    // 氢核脉冲：独立对象，只动自己的 alpha/scale（不影响玩家等比形变）
+    this.corePulse.update(delta);
     this.enforceDiamondBounds();
     // 护盾自然衰减（v0.2.2）：停止获取即流失，护盾不再是永久存档
     if (gameState.shieldHp > 0) {
@@ -1498,6 +1521,8 @@ export class GameScene extends Phaser.Scene {
     this.playerLightPool.setColor(this.orbitColor);
     this.playerLightPool.setIntensityScale(profile.glowAlpha * (settings.ambientEnabled ? 1 : 0));
     this.playerInnerGlow.setPosition(this.player.x, this.player.y).setFillStyle(this.orbitColor, playerGlow(0.18)).setDepth(depthFromXZ(this.player.y, 98));
+    // 氢核脉冲跟随玩家与状态色（间隔/脉冲推进在 update 里，走 fxRng）
+    this.corePulse.setPosition(this.player.x, this.player.y).setColor(this.orbitColor);
     this.playerGlowOuter.setPosition(this.player.x, this.player.y).setFillStyle(this.orbitColor, playerGlow(0.06)).setDepth(depthFromXZ(this.player.y, 97));
     this.player.setDepth(depthFromXZ(this.player.y, 100));
     // Glow 滤镜颜色随状态色（氧化/还原/染色）实时同步
@@ -1545,7 +1570,7 @@ export class GameScene extends Phaser.Scene {
    *
    * 随机一律走 `fxRng`（表现源）而非 `rng`（战斗源）：环境雾是纯表现，
    * 吃战斗随机会让「有没有雾」改变同 runSeed 下的战斗序列，违反规格
-   * §D「表现 RNG 与战斗 RNG 分离」。每拍 4 团 × 3 次抽样 = 12 抽、0.95s
+   * §D「表现 RNG 与战斗 RNG 分离」。每拍 2 团 × 3 次抽样 = 6 抽、1.25s
    * 一拍 —— 落在战斗 rng 上是实打实的序列污染。
    */
   private pumpAmbientMist(deltaMs: number): void {
@@ -1555,33 +1580,34 @@ export class GameScene extends Phaser.Scene {
     const vw = cam.worldView.width;
     const vh = cam.worldView.height;
     if (vw <= 0 || vh <= 0) return;
-    // 间隔缩短与「一团团圆斑」是同一条反馈的两面：团块之间要能**叠上**，
-    // 相邻两批的核才会首尾相接成连续的一层，而不是各自独立的一颗颗。
+    // 亮色光雾下每团的视觉权重更高，频率与团数一起减半（4 团/0.95s →
+    // 2 团/1.25s，约 −58%）——**稀疏是避免糊成团块的主要手段**，比压暗雾色
+    // 更有效：团块是「相邻核首尾相接」的结果，拉长间隔就断开它们。
     //
-    // 单团密度保持 rate*0.5（与原值一致）—— 密度提升全部来自**频率**
-    // （3 团/1.1s → 4 团/0.95s，约 1.5×），不靠把单团堆得更浓，
-    // 否则峰值密度会顶到不透明的灰墙。
+    // 单团密度保持 rate*0.5（与原值一致）—— 稀疏靠频率与团数，不靠把单团
+    // 堆得更淡，否则雾会退化成几乎看不见的薄纱。
     this.ambientMistTimer -= deltaMs / 1000;
     if (this.ambientMistTimer > 0) return;
     // 钳位到「一拍」：长帧（卡顿 / 切页回来 / 读图）之后 timer 会深度为负，
-    // 裸 `+= 0.95` 等于留了一笔**负债**，之后每帧补发 4 团直到慢慢追平 ——
-    // 追平期每帧多出约 60 粒，画面直接糊成灰墙。语义不变：错过的时间不
+    // 裸 `+= 1.25` 等于留了一笔**负债**，之后每帧补发 2 团直到慢慢追平 ——
+    // 追平期每帧多出约 30 粒，画面直接糊成灰墙。语义不变：错过的时间不
     // 补发，下一拍从满格重新计时。
-    this.ambientMistTimer = Math.min(this.ambientMistTimer + 0.95, 0.95);
+    this.ambientMistTimer = Math.min(this.ambientMistTimer + 1.25, 1.25);
     const cx = cam.scrollX + cam.width / 2;
     const cy = cam.scrollY + cam.height / 2;
     /*
-     * 四团，错开位置与色调，避免读出「固定路径的规律」。
+     * 两团，错开位置与色调，避免读出「固定路径的规律」。
      *
-     * 色调一律走**冷灰**系（原来的 0x67e8f9 是亮青）——雾层已经是 NORMAL
-     * 遮挡体，再撒亮青微粒只会在灰雾里漂浮一片青色光点，「太亮」照旧。
-     * 色相只留一点点青灰倾向，与雾层本身一致。
+     * 色调一律走**冷灰**系（原来的 0x67e8f9 是亮青）——雾层已是亮色光雾，
+     * 再撒亮青微粒只会在灰雾里漂浮一片青色光点，「太亮」照旧。
+     * 色相只留一点点青灰倾向，与雾层本身一致；亮度由 `mixFogTint` 归一，
+     * 改这些颜色值不影响雾的 luma。
      *
      * 位置/角度取自 `fxRng`（表现源），与 `FxPool` 的表现随机同源：
      * 环境雾是纯表现层，吃战斗 RunRng 会让同 runSeed 的战斗随机序列
      * 随「画面上有没有雾」漂移。
      */
-    for (let k = 0; k < 4; k += 1) {
+    for (let k = 0; k < 2; k += 1) {
       this.emitVapor(
         'GM',
         cx + (this.fxRng.float() - 0.5) * vw * 1.25,
@@ -2214,15 +2240,17 @@ export class GameScene extends Phaser.Scene {
     this.tweens.add({ targets: enemyGlow, alpha: 0.08, duration: 400 });
     this.tweens.add({ targets: innerHalo, alpha: 0.04, duration: 500 });
     this.tweens.add({ targets: outerHalo, alpha: 0.03, duration: 600 });
+    const sway = planIdleSway(this.fxRng, eliteScale);
     this.tweens.add({
       targets: [enemy, aura],
-      scale: { from: 0.94 * eliteScale, to: 1.06 * eliteScale },
-      angle: { from: -6, to: 6 },
-      duration: 900 + this.rng.between(0, 300),
+      scale: { from: sway.scaleFrom, to: sway.scaleTo },
+      angle: { from: sway.angleFrom, to: sway.angleTo },
+      // 相位（delay）/周期（duration）/幅度逐个体打散：同屏多敌不再像节拍器同步摆动
+      duration: sway.durationMs,
       yoyo: true,
       repeat: -1,
       ease: 'Sine.inOut',
-      delay: 400
+      delay: sway.delayMs
     });
     // 多层电子：层数 ≥2 时在怪上方生成可视圆点
     const layerPips: Phaser.GameObjects.Arc[] = [];
@@ -4449,6 +4477,7 @@ export class GameScene extends Phaser.Scene {
     this.enemyProjectiles = [];
     this.acidPools.forEach((p) => p.view.destroy());
     this.acidPools = [];
+    this.deathResidue.clear();
     this.bombs.forEach((p) => p.view.destroy());
     this.bombs = [];
     this.smokeClouds.forEach((p) => p.view.destroy());
@@ -5761,7 +5790,9 @@ export class GameScene extends Phaser.Scene {
    */
   private playSfx(key: string, volume = 1, rate?: number): void {
     if (!this.audio) return;
-    this.audio.play({ event: key, volume, rate });
+    // 只有调用方显式传了 rate 才写进请求（buildSfxRequest 保证缺省时不写字段），
+    // 缺省时由 AudioDirector 用清单里逐事件调过的 rateJitter 抖动。
+    this.audio.play(buildSfxRequest(key, volume, rate));
   }
 
   /**
@@ -6632,6 +6663,9 @@ export class GameScene extends Phaser.Scene {
   private killEnemy(target: RuntimeEnemy, x: number, y: number): void {
     if (target.dead) return;
     target.dead = true;
+    // 死亡残渣：地面留一撮暗色碎屑 + 一块焦痕（搜打撤的「搜」记忆锚点）。
+    // 取敌人光晕色作底，读起来是「这只怪留下的灰」而不是通用白点。
+    this.deathResidue.spawn(x, y, target.glow.fillColor || 0x8a94a6, target.isElite ? 1.16 : 1);
     // 击杀前把窗口内累加的伤害数字吐出来，否则最后一段伤害会随敌人消失而丢失
     this.flushDamageNumber(target);
     // 蓄力被打断：预警圈跟着一起收掉，不能留一个"要打人"的红圈在空地上

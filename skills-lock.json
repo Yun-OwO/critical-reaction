@@ -7,6 +7,30 @@
       "skillPath": "SKILL.md",
       "computedHash": "74aa35d2290dbc6ceaa02e0ad225f9c0c227bf612899f06b566d909281f5f44c"
     },
+    "claude-design-critic": {
+      "source": "onewave-ai/claude-skills",
+      "sourceType": "github",
+      "skillPath": "claude-design-critic/SKILL.md",
+      "computedHash": "0e94f1e9eb6307f21cdb70a6f6d873aef86324d71465b81d191b16ae76b83687"
+    },
+    "game-feel": {
+      "source": "gamedev-skills/awesome-gamedev-agent-skills",
+      "sourceType": "github",
+      "skillPath": "skills/disciplines/game-feel/SKILL.md",
+      "computedHash": "fd8a092926b904a974494ef9e9d123c6a5f872dfaf2ab8f1affd9d015ec95dc3"
+    },
+    "game-juice": {
+      "source": "jayesh-bansal/game-juice",
+      "sourceType": "github",
+      "skillPath": "SKILL.md",
+      "computedHash": "2ed6fe1ea4facd12ef8e26dc2073b7860c36511d02e22dfc430a40e1cc9fdb4c"
+    },
+    "juice-it-or-lose-it": {
+      "source": "leynos/agent-helper-scripts",
+      "sourceType": "github",
+      "skillPath": "skills/juice-it-or-lose-it/SKILL.md",
+      "computedHash": "abd107f49421d42971925f5864779a88dfa240957d3c8b8a61129a896c77d7cf"
+    },
     "phaser-architect": {
       "source": "yakoub-ai/phaser4-gamedev",
       "sourceType": "github",
@@ -36,6 +60,12 @@
       "sourceType": "github",
       "skillPath": "skills/phaser-playtest/SKILL.md",
       "computedHash": "b4effc2622e3e2652f631d3a96ff67e39c04ced42d7fbe9aa5bdd3841aa07c4b"
+    },
+    "phaser4-game-juice": {
+      "source": "weberwang/phaser-skills",
+      "sourceType": "github",
+      "skillPath": "skills/phaser4-game-juice/SKILL.md",
+      "computedHash": "c2c5ca964d18e6c758561d7044344e067cc7250dfc5983a479f1cf06c1f46a73"
     },
     "roguelike": {
       "source": "gamedev-skills/awesome-gamedev-agent-skills",

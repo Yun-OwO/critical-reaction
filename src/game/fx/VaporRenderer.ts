@@ -102,10 +102,47 @@ export const VAPOR_FOG_DEPTH = 96;
  *
  * 冷灰带一点青。真雾是**反散射的灰白**，不是发光色 —— 之前用的
  * `0x67e8f9` 在 ADD 下是「亮」，换成 NORMAL 后仍会把冷色调当成彩光读出来。
+ *
+ * ## 方向转变：从「压暗退出阈值」到「亮色光雾 + 稀疏化」
+ *
+ * 这是用户 m01008 定下的方向（原话「或许可以把雾色改为亮色，直接让它变成
+ * 光雾，然后更稀疏避免成为团块」）。上一轮走的是相反路线：把雾压到 luma
+ * 0.174（`0x29/0x2d/0x30`），靠「远低于 bloom 阈值」躲开辉光链 —— 代价是
+ * 雾与网格背景的对比度只剩 −0.004，在网格上几乎看不见（researcher 实测）。
+ * 现在 bloom 已被用户实机回调到 `threshold 0.4 / blendAmount 1.2`
+ * （`BloomComposer.BLOOM_BASE`），窗口重新打开。
+ *
+ * ## 可读窗口 = (网格 0.185, 阈值 0.4)，取 0.30
+ *
+ * 下界是网格背景的**有效** luma 0.185（菱形填充 `rgba(34,62,86,0.34)`、
+ * 网格描边暗 `rgba(44,96,128,0.95)`、描边亮 `rgba(104,176,214,0.9)` 三层
+ * 叠加后 0.183–0.186）—— 低于它雾就「融进地砖」。上界是 bloom 阈值 0.4。
+ * 取 **0.30**：离阈值留 0.10 余量吸收 3×3 均值模糊与 8bit 截断的抖动，
+ * 同时比网格高 0.115，在网格上读作**亮斑**而不是一块同色板。
+ *
+ * 新值 `0x46/0x4d/0x56`（70/77/86）仍是偏青的冷蓝灰（B > G > R），
+ * 色相家族与原值一致，只是亮度从 0.174 提到 0.299：
+ *
+ *   0.2126·70/255 + 0.7152·77/255 + 0.0722·86/255 = 0.29867
+ *
+ * ## 代价（如实记录）
+ *
+ * 旧值 0.174 的「钉在 0.2 以下」不变量**已被放弃**。若用户日后把 bloom
+ * threshold 回调到 0.30 以下，亮雾会重新进入 bloom 链。`tests/vaporFogLuma.test.ts`
+ * 已改为直接引用 `BLOOM_BASE.threshold` 做上界断言 —— 阈值一回调，测试立刻
+ * 变红提醒重估雾色，而不是像过去那样硬编码一个数字、阈值变了却还在绿。
+ *
+ * 阈值仍是**用户定死的参数**（0.2 → 0.4 都是实机回调的结果），不许因为
+ * 「雾太亮」再反向调高 threshold：那会把本不该发光的暗部一起放过阈值。
+ * 亮度问题治雾色，团块问题治密度（见 `EMIT_PRESETS.gm` 与
+ * `GameScene.pumpAmbientMist`）。
  */
-const FOG_R = 0x9d; // 157
-const FOG_G = 0xa8; // 168
-const FOG_B = 0xb4; // 180
+const FOG_R = 0x46; // 70
+const FOG_G = 0x4d; // 77
+const FOG_B = 0x56; // 86
+
+/** 雾色常量自身的 luma（0–1）。混合来源色相时用它把亮度钉住。 */
+const FOG_LUMA = (0.2126 * FOG_R + 0.7152 * FOG_G + 0.0722 * FOG_B) / 255;
 
 /**
  * 来源色相在雾色里的占比。
@@ -115,6 +152,39 @@ const FOG_B = 0xb4; // 180
  * 0.3 只留下足以辨认倾向的色偏。
  */
 const FOG_TINT_MIX = 0.3;
+
+/**
+ * 把来源色（0–255）归一到雾色亮度后，再按 `FOG_TINT_MIX` 混进雾色。
+ *
+ * ## 为什么不能只压暗 FOG_R/G/B
+ *
+ * `composite()` 的 straight-alpha 语义下，雾格 rgb 是
+ * `雾色 + (来源色 − 雾色)·0.3`，luma 因此是
+ * `0.7·雾luma + 0.3·来源luma`。来源色并不暗：生产 MIST_TINTS
+ * （`0x8f9bb3` 族）luma 0.55–0.65，Boss 橙 `0xff8a4c` 0.66、
+ * 主角青 `0x67e8f9` 0.83。只按固定比例混、不做亮度归一时，雾色 0.30 下
+ * 0.7·0.30 + 0.3·0.83 = **0.459** —— 已经越过 bloom 阈值 0.4，
+ * 而且**越亮的来源色雾越亮**，正好是「发光」的读法。
+ *
+ * 所以这里只借**色相**、不借亮度：先把来源色按比例缩到雾色 luma
+ * （`k = FOG_LUMA·255 / 来源luma`），混合结果的 luma 就恒等于 `FOG_LUMA`，
+ * 与来源色多亮无关。色偏（r/g/b 的相对比例）完全保留。
+ *
+ * 极端饱和色（如纯蓝 `0x0000ff`）缩放后单通道会超过 255，先夹再混；
+ * 夹取只会让结果更暗，不会重新越过阈值。
+ */
+function mixFogTint(sr: number, sg: number, sb: number): [number, number, number] {
+  const l = 0.2126 * sr + 0.7152 * sg + 0.0722 * sb; // 0–255 尺度
+  const k = l > 1e-3 ? (FOG_LUMA * 255) / l : 0;
+  const r = Math.min(255, sr * k);
+  const g = Math.min(255, sg * k);
+  const b = Math.min(255, sb * k);
+  return [
+    FOG_R + (r - FOG_R) * FOG_TINT_MIX,
+    FOG_G + (g - FOG_G) * FOG_TINT_MIX,
+    FOG_B + (b - FOG_B) * FOG_TINT_MIX
+  ];
+}
 
 export class VaporRenderer {
   private readonly sprites: Phaser.GameObjects.Image[] = [];
@@ -307,13 +377,18 @@ export class VaporRenderer {
       sp.scaleY = sp.scaleX;
       // 颗粒也按同一套「雾色 + 少量来源色相」上色。直接用 p.tint 的话，
       // 0x67e8f9 这样的亮青在小尺寸点上会读成火星 —— 正是「太亮」的另一半。
-      const tr = (p.tint >> 16) & 0xff;
-      const tg = (p.tint >> 8) & 0xff;
-      const tb = p.tint & 0xff;
-      const tint =
-        (((FOG_R + (tr - FOG_R) * FOG_TINT_MIX) & 0xff) << 16) |
-        (((FOG_G + (tg - FOG_G) * FOG_TINT_MIX) & 0xff) << 8) |
-        ((FOG_B + (tb - FOG_B) * FOG_TINT_MIX) & 0xff);
+      // 亮度归一与云层共用 `mixFogTint`：颗粒与云是同一层雾的两种表现，
+      // 两处若用不同的亮度口径，颗粒会重新成为超阈亮核。
+      //
+      // 【实机观察项】颗粒亮度现在也随雾色降到 FOG_LUMA（0.174），低于 bloom
+      // 阈值 0.4，因此在暗背景上可能显得偏淡。若实机发现「离散微粒」不可见，
+      // **唯一指定的回补旋钮是 `grainAlpha`**（`src/game/visual/quality.ts` 的
+      // `vaporGrainAlpha`，现 low/medium/high = 1.1 / 0.9 / 0.75，乘在下面
+      // 那个 0.26 上）。**不许**改成提亮 tint —— 提亮会破坏「同一层雾只有
+      // 一种亮度口径」这个不变量（见上方 FOG_LUMA 注释），让颗粒重新成为
+      // bloom 超阈亮核，正是这一轮修掉的问题。
+      const [mr, mg, mb] = mixFogTint((p.tint >> 16) & 0xff, (p.tint >> 8) & 0xff, p.tint & 0xff);
+      const tint = ((mr & 0xff) << 16) | ((mg & 0xff) << 8) | (mb & 0xff);
       sp.tintTopLeft = tint;
       sp.tintTopRight = tint;
       sp.tintBottomLeft = tint;
@@ -444,6 +519,8 @@ export class VaporRenderer {
    * 正好反过来 —— 所以这两处是一个整体，不能只改一边。
    * 这条语义**保持不变**：rgb 只由「来源色相的加权平均」决定，与
    * alpha 的数值无关；alpha 为 0 的格子恒为纯雾色常量（见下面的 d<=1e-4 分支）。
+   * 但**亮度**不跟随来源色：来源色先归一到 `FOG_LUMA` 再混合（见 `mixFogTint`），
+   * 否则亮来源（主角青 / Boss 橙）会把雾顶到 0.3 以上、重新成为超阈亮核。
    *
    * 只在真的有密度时上传：空场保持上一帧纹理并把精灵隐藏，
    * 避免每帧为一张全黑图付一次 130KB 上传。
@@ -516,12 +593,19 @@ export class VaporRenderer {
        */
       const raw = grid[n];
       const invRaw = raw > 1e-4 ? 1 / raw : 0;
-      const sr = invRaw > 0 ? gridRGB[c] * invRaw * 255 : FOG_R;
-      const sg = invRaw > 0 ? gridRGB[c + 1] * invRaw * 255 : FOG_G;
-      const sb = invRaw > 0 ? gridRGB[c + 2] * invRaw * 255 : FOG_B;
-      px[n * 4] = FOG_R + (sr - FOG_R) * FOG_TINT_MIX;
-      px[n * 4 + 1] = FOG_G + (sg - FOG_G) * FOG_TINT_MIX;
-      px[n * 4 + 2] = FOG_B + (sb - FOG_B) * FOG_TINT_MIX;
+      // 溢出格（无来源粒子）直接退回纯雾色；有来源时走 `mixFogTint`，
+      // 亮度钉在 FOG_LUMA、色相跟随来源 —— 理由见该函数的注释。
+      const [pr, pg, pb] =
+        invRaw > 0
+          ? mixFogTint(
+              gridRGB[c] * invRaw * 255,
+              gridRGB[c + 1] * invRaw * 255,
+              gridRGB[c + 2] * invRaw * 255
+            )
+          : [FOG_R, FOG_G, FOG_B];
+      px[n * 4] = pr;
+      px[n * 4 + 1] = pg;
+      px[n * 4 + 2] = pb;
       px[n * 4 + 3] = a * 255;
     }
     if (peak <= 0.004) {

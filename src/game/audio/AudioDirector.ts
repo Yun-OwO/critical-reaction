@@ -35,6 +35,41 @@ export interface SfxPlayRequest {
   local?: boolean;
 }
 
+/** 表现随机源（与 `fx/presentation.ts` 的 PresentationRng 同形状）。 */
+export interface AudioRateRng {
+  float(): number;
+}
+
+/** 缺省随机源：未注入时的回落，保证直接构造处与既有测试不用改。 */
+const DEFAULT_RATE_RNG: AudioRateRng = { float: () => Math.random() };
+
+/**
+ * 清单音高抖动：`1 + (u*2 - 1) * rateJitter`，u 取自注入的表现随机源。
+ *
+ * 幅度逐事件调过（`hit-light` 0.16 / `crit` 0.08 ...），所以调用方**不要**
+ * 自己算一个统一幅度塞进 `req.rate`——那会把清单里的差异全部压平。
+ */
+export function applyRateJitter(rateJitter: number, rng: AudioRateRng): number {
+  if (!(rateJitter > 0)) return 1;
+  const u = rng.float();
+  // 非有限值回落到中心点：宁可不动音高，也不要一个 NaN 速率
+  const c = Number.isFinite(u) ? (u < 0 ? 0 : u > 1 ? 1 : u) : 0.5;
+  return 1 + (c * 2 - 1) * rateJitter;
+}
+
+/**
+ * 构造播放请求：**只有调用方显式传了有限 rate 才写入 `rate` 字段**。
+ *
+ * `AudioDirector.play()` 用 `req.rate ?? 清单抖动` 决策，一旦这里无条件写入
+ * 一个速率（哪怕 `undefined` 之外的计算值），清单里逐事件调过的 `rateJitter`
+ * 就永远走不到，所有事件会塌成同一个幅度。
+ */
+export function buildSfxRequest(event: string, volume = 1, rate?: number): SfxPlayRequest {
+  const req: SfxPlayRequest = { event, volume };
+  if (typeof rate === 'number' && Number.isFinite(rate)) req.rate = rate;
+  return req;
+}
+
 export interface AudioDiagnostics {
   /** 语义解析失败的事件（资产/声明缺失） */
   unresolved: Map<string, number>;
@@ -54,6 +89,8 @@ export interface AudioDirectorOptions {
   maxVoices?: number;
   /** 诊断回调：解析失败时通知（每个 key 只报一次由调用方决定） */
   onUnresolved?: (event: string) => void;
+  /** 表现随机源（缺省 Math.random）：清单 rateJitter 的抖动从这里取 */
+  rateRng?: AudioRateRng;
 }
 
 export class AudioDirector {
@@ -61,6 +98,7 @@ export class AudioDirector {
   private readonly allocator: VoiceAllocator;
   private readonly backend: PhaserAudioBackend;
   private readonly onUnresolved?: (event: string) => void;
+  private readonly rateRng: AudioRateRng;
   private readonly unresolved = new Map<string, number>();
   private readonly throttled = new Map<string, number>();
   private peakVoices = 0;
@@ -75,6 +113,7 @@ export class AudioDirector {
     this.allocator = new VoiceAllocator({ maxVoices: opts.maxVoices });
     this.backend = new PhaserAudioBackend(opts.scene);
     this.onUnresolved = opts.onUnresolved;
+    this.rateRng = opts.rateRng ?? DEFAULT_RATE_RNG;
   }
 
   /** 手势解锁（由真实 pointerdown/keydown 调用）。 */
@@ -106,8 +145,8 @@ export class AudioDirector {
     // 音量合成：设置主音量 × 调用方音量 × 清单音量
     const master = getSettings().volume / 100;
     const volume = Phaser.Math.Clamp(master * (req.volume ?? 1) * resolved.volume, 0, 1);
-    // 速率：显式指定优先；否则用清单抖动（±rateJitter）
-    const rate = req.rate ?? (resolved.rateJitter > 0 ? 1 + (Math.random() * 2 - 1) * resolved.rateJitter : 1);
+    // 速率：显式指定优先；否则用清单抖动（±rateJitter），随机源由调用方注入
+    const rate = req.rate ?? applyRateJitter(resolved.rateJitter, this.rateRng);
 
     const durationMs = estimateDurationMs(this.scene, resolved.soundId);
     const voiceReq: VoiceRequest = {
