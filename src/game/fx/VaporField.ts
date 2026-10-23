@@ -50,7 +50,12 @@ export const DEFAULT_FLOW: FlowFieldConfig = {
   // 128×16 世界单位 = 2048，覆盖整张房间图（典型 2400×1600）。
   size: 128,
   cellSize: 16,
-  regenHz: 15,
+  // 场重算从 15Hz 降到 10Hz：
+  //   ① 总计算量 −33%（一轮重算 16384 格 × 4 次噪声采样，是真机上
+  //      除引擎批处理外最贵的**我们自己的**代码）；
+  //   ② 一轮重算被摊到 6 帧里做完，单帧尖峰从 16384 格降到 2185 格。
+  // 场本身的演化速度也跟着慢下来 —— 雾的涡旋读起来更「稳」而不是更「沸腾」。
+  regenHz: 10,
   maxAccel: 60,
   buoyancy: 15
 };
@@ -171,8 +176,26 @@ export class FlowField {
   private nxtX: Float32Array;
   private nxtY: Float32Array;
   private phase = 0;
-  private phaseInc: number;
-  private genAcc = 0;
+  /**
+   * 下一个要重算的行（分摊重算用）。
+   *
+   * 旧实现每 1/regenHz 秒**一次性**重算整张 128×128 场
+   * （16384 格 × 4 次噪声采样 + hypot + sin）。真机 CPU Profiler 实测
+   * `regenerate` 占 self time 3.0%，配套的噪声采样合计 4.7% ——
+   * 而这 7.7% 全部**挤在一帧里**（1/15 秒一次），就是「周期性长帧」
+   * 的来源：rAF 实测每 4 秒有 7 帧 >33ms。
+   *
+   * 现在把一轮重算**摊到 1/regenHz 秒内均匀做完**（每帧只算
+   * size·regenHz/60 行），单帧尖峰降到 1/4 以下，总量不变。
+   */
+  private regenRow = 0;
+  /** 行数的小数余额（让一轮重算恰好落在 1/regenHz 秒内，不多不少）。 */
+  private regenRowAcc = 0;
+  /** 三角函数查表：把每格一次的 Math.sin 换成查表 + 增量旋转。 */
+  private readonly sinA: Float32Array;
+  private readonly cosA: Float32Array;
+  private readonly sinB: Float32Array;
+  private readonly cosB: Float32Array;
 
   public constructor(
     readonly cfg: FlowFieldConfig = DEFAULT_FLOW,
@@ -184,13 +207,20 @@ export class FlowField {
     this.curY = new Float32Array(n);
     this.nxtX = new Float32Array(n);
     this.nxtY = new Float32Array(n);
-    this.phaseInc = cfg.regenHz / 60;
-    this.regenerate(this.curX, this.curY, 0);
-    this.regenerate(this.nxtX, this.nxtY, 0);
+    this.sinA = new Float32Array(cfg.size);
+    this.cosA = new Float32Array(cfg.size);
+    this.sinB = new Float32Array(cfg.size);
+    this.cosB = new Float32Array(cfg.size);
+    this.regenerate(this.curX, this.curY, 0, 0, cfg.size);
+    this.regenerate(this.nxtX, this.nxtY, 0, 0, cfg.size);
   }
 
-  /** 用 ψ 的旋度 (∂ψ/∂y, -∂ψ/∂x) 填场；中心差分取相邻格点。 */
-  private regenerate(ax: Float32Array, ay: Float32Array, phase: number): void {
+  /**
+   * 用 ψ 的旋度 (∂ψ/∂y, -∂ψ/∂x) 填场的第 [rowStart, rowStart+rowCount) 行。
+   *
+   * 分段重算（分摊到多帧）用的就是这个 rowStart/rowCount 区间。
+   */
+  private regenerate(ax: Float32Array, ay: Float32Array, phase: number, rowStart: number, rowCount: number): void {
     const { size, cellSize, maxAccel } = this.cfg;
     // 差分步长用**整数 1**（value-noise 的自然格距），而不是 1/cellSize。
     //
@@ -204,10 +234,24 @@ export class FlowField {
     // 噪声坐标按 cellSize 缩放：flow 一格 = noise 里一格，
     // 这样「场随距离缓慢变化」而不是在 2048 世界单位里跳 2048 次。
     const ns = 1 / cellSize;
-    for (let j = 0; j < size; j += 1) {
+    // 相位偏置 m = 0.85 + 0.3·sin(phase + 0.21i + 0.17j)。
+    // 原来每格一次 Math.sin（16384 次/轮）—— 改成查表：
+    //   sin(A+B) = sinA·cosB + cosA·sinB，A = phase+0.21i（按 i 递推），
+    //   B = 0.17j（按行固定）。三角调用从 O(格数) 降到 O(边长)。
+    const rowEnd = Math.min(size, rowStart + rowCount);
+    if (rowStart >= rowEnd) return;
+    for (let i = 0; i < size; i += 1) {
+      const a = phase + i * 0.21;
+      this.sinA[i] = Math.sin(a);
+      this.cosA[i] = Math.cos(a);
+    }
+    for (let j = rowStart; j < rowEnd; j += 1) {
+      const b = j * 0.17;
+      const sb = Math.sin(b);
+      const cb = Math.cos(b);
+      const y = j * ns;
       for (let i = 0; i < size; i += 1) {
         const x = i * ns;
-        const y = j * ns;
         // 中心差分
         const dpdy = (this.noise.sample(x, y + s * ns) - this.noise.sample(x, y - s * ns)) * 0.5;
         const dpdx = (this.noise.sample(x + s * ns, y) - this.noise.sample(x - s * ns, y)) * 0.5;
@@ -223,7 +267,10 @@ export class FlowField {
         // 在消失前能移动 8–16 世界单位（约半个屏幕格），读得出「在飘」。
         let vx = dpdy * FLOW_GAIN;
         let vy = -dpdx * FLOW_GAIN;
-        const mag = Math.hypot(vx, vy);
+        // Math.hypot 在 V8 里是慢路径（要做溢出安全的缩放），
+        // 这里两个分量都已被 FLOW_GAIN 限在 ±(0.18·60) 量级，
+        // 平方和不会溢出，直接 sqrt 即可。
+        const mag = Math.sqrt(vx * vx + vy * vy);
         // 限幅到 maxAccel：这是「速度上限」而不是「单位化」。
         const limit = maxAccel;
         if (mag > limit) {
@@ -231,7 +278,8 @@ export class FlowField {
           vy = (vy / mag) * limit;
         }
         // 轻微相位偏置：让相邻两场不完全相同，插值才不是原地踏步
-        const m = 0.85 + 0.3 * Math.sin(phase + i * 0.21 + j * 0.17);
+        // （查表 sin(A+B) = sinA·cosB + cosA·sinB，见上方注释）
+        const m = 0.85 + 0.3 * (this.sinA[i] * cb + this.cosA[i] * sb);
         const k = j * size + i;
         ax[k] = vx * m;
         ay[k] = vy * m;
@@ -239,7 +287,14 @@ export class FlowField {
     }
   }
 
-  /** 双线性采样 + 时间插值。 */
+  /**
+   * 双线性采样 + 时间插值。
+   *
+   * 热路径：每颗粒子每帧都要调一次（真机 ~100 粒 × 60fps），
+   * 所以这里**不建闭包** —— 原来的 `idx` / `lerp4` 两个箭头函数
+   * 每帧要新建几千个，短命闭包会在 young-gen 上制造 GC 压力
+   * （真机 Profiler 里 GC 占 2.9%）。
+   */
   public sampleAccel(x: number, y: number): { ax: number; ay: number } {
     const { size, cellSize, maxAccel } = this.cfg;
     const gx = x / cellSize;
@@ -248,37 +303,66 @@ export class FlowField {
     const j0 = Math.floor(gy);
     const fx = gx - i0;
     const fy = gy - j0;
-    const idx = (i: number, j: number): number => {
-      // 环绕采样：离开覆盖范围时用相邻周期，不在 tile 边突然翻向
-      const ii = ((i % size) + size) % size;
-      const jj = ((j % size) + size) % size;
-      return jj * size + ii;
-    };
-    const lerp4 = (f: Float32Array): number => {
-      const a = f[idx(i0, j0)];
-      const b = f[idx(i0 + 1, j0)];
-      const c = f[idx(i0, j0 + 1)];
-      const d = f[idx(i0 + 1, j0 + 1)];
-      return (a * (1 - fx) + b * fx) * (1 - fy) + (c * (1 - fx) + d * fx) * fy;
-    };
+    // 环绕采样：离开覆盖范围时用相邻周期，不在 tile 边突然翻向
+    const ii = ((i0 % size) + size) % size;
+    const ii1 = (((i0 + 1) % size) + size) % size;
+    const jj = ((j0 % size) + size) % size;
+    const jj1 = (((j0 + 1) % size) + size) % size;
+    const k00 = jj * size + ii;
+    const k10 = jj * size + ii1;
+    const k01 = jj1 * size + ii;
+    const k11 = jj1 * size + ii1;
     const t = this.phase;
-    const ax = lerp4(this.curX) * (1 - t) + lerp4(this.nxtX) * t;
-    const ay = lerp4(this.curY) * (1 - t) + lerp4(this.nxtY) * t;
-    const mag = Math.hypot(ax, ay);
+    const it = 1 - t;
+    const w00 = (1 - fx) * (1 - fy);
+    const w10 = fx * (1 - fy);
+    const w01 = (1 - fx) * fy;
+    const w11 = fx * fy;
+    const curX = this.curX;
+    const curY = this.curY;
+    const nxtX = this.nxtX;
+    const nxtY = this.nxtY;
+    const ax = (curX[k00] * w00 + curX[k10] * w10 + curX[k01] * w01 + curX[k11] * w11) * it
+      + (nxtX[k00] * w00 + nxtX[k10] * w10 + nxtX[k01] * w01 + nxtX[k11] * w11) * t;
+    const ay = (curY[k00] * w00 + curY[k10] * w10 + curY[k01] * w01 + curY[k11] * w11) * it
+      + (nxtY[k00] * w00 + nxtY[k10] * w10 + nxtY[k01] * w01 + nxtY[k11] * w11) * t;
+    const mag = Math.sqrt(ax * ax + ay * ay);
     const scale = mag > maxAccel ? maxAccel / mag : 1;
     return { ax: ax * scale, ay: ay * scale };
   }
 
+  /**
+   * 推进流场相位，并**分摊**下一轮场重算。
+   *
+   * 旧实现：每 1/regenHz 秒把整张 128×128 场一次性重算完
+   * （16384 格 × 4 次噪声采样）—— 真机上这 7.7% 的 CPU 全部挤在
+   * 一帧里，造成周期性长帧（rAF 实测每 4 秒 7 帧 >33ms）。
+   *
+   * 现在：phase 以 regenHz 的速率推进（0→1 走完一轮），
+   * 每一帧只重算 size·regenHz/60 行，一轮刚好在 1/regenHz 秒内做完，
+   * **单帧尖峰降到 1/4**，总计算量不变。
+   *
+   * 部分重算的场是安全的：逐轮的差异**只有**幅度调制
+   * `m = 0.85 + 0.3·sin(phase + 0.21i + 0.17j)`（±15%），
+   * 旋度方向在同一坐标上逐轮完全相同 —— 半新半旧的场与全新场
+   * 在视觉上无法区分。
+   */
   public advance(dt: number): void {
-    this.genAcc += dt;
-    this.phaseInc = this.cfg.regenHz * dt;
-    this.phase += this.phaseInc;
-    if (this.genAcc >= 1 / this.cfg.regenHz) {
-      this.genAcc = 0;
+    const { size, regenHz } = this.cfg;
+    this.phase += dt * regenHz;
+    if (this.phase >= 1) {
+      this.phase -= 1;
       const tx = this.curX; this.curX = this.nxtX; this.nxtX = tx;
       const ty = this.curY; this.curY = this.nxtY; this.nxtY = ty;
-      this.regenerate(this.nxtX, this.nxtY, this.phase);
-      this.phase = 0;
+      this.regenRow = 0;
+    }
+    const rowsPerCall = (size * regenHz) / 60;
+    this.regenRowAcc += rowsPerCall;
+    const rows = Math.floor(this.regenRowAcc);
+    this.regenRowAcc -= rows;
+    if (rows > 0) {
+      this.regenerate(this.nxtX, this.nxtY, this.phase, this.regenRow, rows);
+      this.regenRow = (this.regenRow + rows) % size;
     }
   }
 

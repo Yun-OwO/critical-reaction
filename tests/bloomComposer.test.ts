@@ -34,8 +34,8 @@ describe('T05 三档共用全局基础参数', () => {
 
 describe('T05 档位只影响步数与品质', () => {
   it('模糊步数随档位严格递增，高档为 5', () => {
-    expect(BLOOM_TIERS.low.blurSteps).toBe(3);
-    expect(BLOOM_TIERS.medium.blurSteps).toBe(4);
+    expect(BLOOM_TIERS.low.blurSteps).toBe(1);
+    expect(BLOOM_TIERS.medium.blurSteps).toBe(3);
     expect(BLOOM_TIERS.high.blurSteps).toBe(5);
   });
 

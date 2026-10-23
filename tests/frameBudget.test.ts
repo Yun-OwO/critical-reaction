@@ -80,14 +80,22 @@ describe('网格面积：云雾/AO 都是 O(格数)，必须压住边长', () =>
     // 这正是「云雾效果不明显」的一部分原因。
     //
     // 现在 span = max(worldView.w, worldView.h)/2 × 1.1 = 1056，
-    // 网格 = ceil(2×1056/18) = 118。上界取 128 留一点余量；
-    // 更重要的约束是下面那条：**必须由 worldView 推导，不能写死**。
+    // 网格 = ceil(2×1056/cellSize)。cellSize 18 → 118；真机标定后改 24 → 88
+    // （格数 13924 → 7744，累积/模糊/写像素三处成本同步下降）。
+    // 上界取 128 留一点余量；更重要的约束是下面那条：
+    // **必须由 worldView 推导，不能写死**。
     const game = readFileSync(resolve(ROOT, 'src/game/scenes/GameScene.ts'), 'utf8');
-    expect(game).toMatch(/cellSize:\s*18/);
+    // 只看**每帧那次** resize（构造期 create() 里还有一次，参数不同）。
+    const perFrame = game.slice(game.indexOf('this.vaporRenderer.resize('));
+    const perFrameBody = perFrame.slice(0, perFrame.indexOf('}));'));
+    const cellMatch = perFrameBody.match(/cellSize:\s*(\d+)/);
+    expect(cellMatch, '必须写明 cellSize').not.toBeNull();
+    const cellSize = Number(cellMatch![1]);
+    // span 1056 时网格边长 = ceil(2112 / cellSize)
+    expect(Math.ceil(2112 / cellSize)).toBeLessThanOrEqual(128);
     expect(game).toMatch(/span:\s*Math\.max\([\s\S]*?worldView\.width[\s\S]*?worldView\.height[\s\S]*?\)\s*\/\s*2\s*\*\s*1\.1/);
     // 每帧的 resize 不允许写死 span 数字（构造期那一处不算，
     // 它在 create() 里立刻被第一次 resize 覆盖）。
-    const perFrame = game.slice(game.indexOf('this.vaporRenderer.resize('));
-    expect(perFrame.slice(0, perFrame.indexOf('}));'))).not.toMatch(/span:\s*\d{3,}/);
+    expect(perFrameBody).not.toMatch(/span:\s*\d{3,}/);
   });
 });

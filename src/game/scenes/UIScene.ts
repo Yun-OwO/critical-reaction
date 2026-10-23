@@ -83,6 +83,10 @@ export class UIScene extends Phaser.Scene {
   private hudRightVal = 0;
   /** 开发者调试叠层：右上角 FPS / 敌人数 / 碰撞箱状态（设置面板「开发者」页开关） */
   private devOverlayText!: Phaser.GameObjects.Text;
+  /** 叠层文本上次重画的时刻（毫秒）—— 见 updateDevOverlay 里的节流说明。 */
+  private devOverlayTextAt = 0;
+  /** HUD 连续数值（温度/冷却读秒）上次重画的时刻（毫秒）—— 见 refresh 里的节流说明。 */
+  private hudTextAt = 0;
   private tempLabel!: Phaser.GameObjects.Text;
   private tempStateLabel!: Phaser.GameObjects.Text;
   // ---- EHP 血条 ----
@@ -436,6 +440,13 @@ export class UIScene extends Phaser.Scene {
   }
 
   private refresh(): void {
+    // HUD 文本节流：Phaser 的 Text 每次 setText 都要重画 canvas 并重传纹理，
+    // 真机 CPU profile 里这一项独占主线程 2.1%。温度与冷却读秒是连续变化的，
+    // 每帧重画纯属浪费：10Hz 足够读数，熔毁读秒仍保持 0.1s 粒度。
+    // 事件型数值（血量/电子数/样本数）不在此节流范围内，仍即时更新。
+    const now = this.time.now;
+    const textDue = now - this.hudTextAt >= 100;
+    if (textDue) this.hudTextAt = now;
     const ehpRatio = gameState.ehpMax > 0 ? Phaser.Math.Clamp(gameState.ehp / gameState.ehpMax, 0, 1) : 1;
     // EHP 血条：颜色随比例 青→黄→红（仅在值变化时更新，避免每帧触发渲染状态变更）
     const ehpColor = ehpRatio > 0.55 ? STATE_COLORS.tempCold : ehpRatio > 0.28 ? STATE_COLORS.tempOverheat : STATE_COLORS.tempMeltdown;
@@ -479,16 +490,16 @@ export class UIScene extends Phaser.Scene {
     const tempState = TEMP_STATES.find((s) => gameState.temperature < s.max) ?? TEMP_STATES[TEMP_STATES.length - 1];
     const fillColor = gameState.temperature >= 95 ? STATE_COLORS.tempMeltdown : gameState.temperature >= 80 ? STATE_COLORS.tempCritical : gameState.temperature >= 60 ? STATE_COLORS.tempOverheat : gameState.temperature >= 20 ? STATE_COLORS.tempStable : STATE_COLORS.tempCold;
     if (this.tempFill.fillColor !== fillColor) this.tempFill.fillColor = fillColor;
-    setTextSafe(this.tempLabel, `${Math.round(gameState.temperature)}°`);
+    if (textDue) setTextSafe(this.tempLabel, `${Math.round(gameState.temperature)}°`);
     setColorSafe(this.tempLabel, tempState.color);
     // 熔毁读秒（Hades 复盘 P1-8）：把剩余秒数直接写进状态标签本身，不新建 Text、
     // 不动布局 —— 移动端温度计下方的空间是按「一行状态文字」预留的，多加一行会压到按钮组。
-    setTextSafe(this.tempStateLabel, tempState.label);
+    if (textDue) setTextSafe(this.tempStateLabel, tempState.label);
     let tempStateColor = tempState.color;
     const gsRef = this.scene.get('GameScene') as unknown as GameSceneRef | null;
     const meltdownLeft = gsRef?.meltdownSecondsLeft;
     if (gameState.temperature >= 95 && typeof meltdownLeft === 'number') {
-      setTextSafe(this.tempStateLabel, `${tempState.label} ${Math.max(0, meltdownLeft).toFixed(1)}s`);
+      if (textDue) setTextSafe(this.tempStateLabel, `${tempState.label} ${Math.max(0, meltdownLeft).toFixed(1)}s`);
       // 最后 3s 转白：读作"马上就要炸了"
       if (meltdownLeft <= 3) tempStateColor = '#FFFFFF';
     }
@@ -503,7 +514,7 @@ export class UIScene extends Phaser.Scene {
 
     // §4.3 负载：携带样本 / 背包容量，直接决定移速与冲刺冷却
     const load = describeLoad(gameState.samples, gameState.bagCapacity);
-    setTextSafe(this.dashText, gameState.dashCd > 0 ? `冲刺冷却 ${gameState.dashCd.toFixed(1)}s` : this.isMobile ? '冲刺就绪' : '冲刺就绪 [鼠标右键]');
+    if (textDue) setTextSafe(this.dashText, gameState.dashCd > 0 ? `冲刺冷却 ${gameState.dashCd.toFixed(1)}s` : this.isMobile ? '冲刺就绪' : '冲刺就绪 [鼠标右键]');
     // 哈迪斯式右下数值行更新：样本 ◆ / 负载 ▲ / 催化 ✦（右对齐链）
     setTextSafe(this.sampleValText, `◆ ${gameState.samples}/${gameState.bagCapacity}`);
     setTextSafe(this.loadValText, `▲ ${load.percent}%${gameState.carriedGear.length > 0 ? ` ◇${gameState.carriedGear.length}` : ''}`);
@@ -668,6 +679,14 @@ export class UIScene extends Phaser.Scene {
       }
     }
     if (!on) return;
+    // 文本重画节流：Phaser 的 Text 每次 setText 都要重画 canvas 并重传纹理。
+    // 原来的写法每帧都重画（FPS 数字每帧都变 ⇒ 字符串每帧都变 ⇒
+    // 必然每帧重栅格化 + 重上传）。叠层是排查性能时**开着**的东西，
+    // 也就是说「开着叠层测帧率」测到的是一个被叠层自己拖慢的帧率。
+    // 250ms 一次（4Hz）对读数完全够用。
+    const now = this.time.now;
+    if (now - this.devOverlayTextAt < 250) return;
+    this.devOverlayTextAt = now;
     // chemic 式帧率：引擎平滑值 + 本帧瞬时值
     const afps = +this.game.loop.actualFps.toFixed(1);
     const ufps = +(1000 / Math.max(1, this.game.loop.delta)).toFixed(1);

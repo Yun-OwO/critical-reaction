@@ -52,6 +52,23 @@ const DEFAULT_ALPHA = 0.5;
 const DEFAULT_ABSORB = 0.9;
 
 /**
+ * 生产用的 Beer–Lambert 吸收系数（真机标定，2026-10 真机 Adreno 650）。
+ *
+ * 导出成常量，是为了让测试引用**同一份真值**去跑真实的
+ * `accumulateDensity() → composite()`，而不是把数字抄进测试里变成两份、
+ * 慢慢漂成两套（上一轮「雾看不见」的根因就是两处数字各自漂走）。
+ */
+export const VAPOR_ABSORB = 0.32;
+
+/**
+ * 生产用的密度核半径倍率（真机标定）。
+ *
+ * 3.4 → 4.0：核覆盖半径略放大，让单颗丝缕在 24px 格里铺到 1–3 格，
+ * 密度场不再只靠少数格子承载。
+ */
+export const VAPOR_CORE_SCALE = 4.0;
+
+/**
  * 密度核半径倍率（相对于可见微粒半径）。
  *
  * 规格 §D1 写的是 3 倍，那是「清晰微粒 + 紧贴它的软核」的配比；
@@ -355,6 +372,25 @@ export class VaporRenderer {
       const s = this.scene.add.image(0, 0, FX_TEX.spark).setVisible(false);
       this.layer.add(s);
       this.sprites.push(s);
+    }
+    /*
+     * 精灵池**只增不减**（见上方注释：不做 display list 插拔），
+     * 所以粒子数回落时，多出来的那批精灵必须显式收回。
+     *
+     * 修复前的漏洞：只有「本帧粒子数为 0」的空帧分支会隐藏旧精灵，
+     * 而粒子数从 174 掉到 108 这种**部分回落**没人管 —— 于是
+     * sprites[108..173] 保持着 visible=true 和**冻结的旧坐标**，
+     * 每帧照常提交渲染。真机实测：场里只有 108 颗粒子时，
+     * 池里有 454 个可见精灵 ⇒ 346 个鬼影。
+     *
+     * 代价有两块：① 画面上多出一层不会动的旧雾点（用户看到的是
+     * 「雾糊成一片死点」，且真正的流动雾被稀释）；② 每帧多提交
+     * 346 个 quad 进 WebGL 批处理 —— 那是真机上「帧率与画质档无关」
+     * 的一部分固定成本（批处理占 self time 10.9%、native 24.6%）。
+     */
+    for (let i = need; i < this.visibleCount; i += 1) {
+      const sp = this.sprites[i];
+      if (sp && sp.visible) sp.setVisible(false);
     }
     this.visibleCount = need;
     /*

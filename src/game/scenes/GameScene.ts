@@ -100,7 +100,7 @@ import { FxPool, FX_TEX } from '../utils/Fx';
 import { DeathResidue } from '../fx/DeathResidue';
 import { CorePulse, planIdleSway } from '../fx/presentation';
 import { VaporField, EMIT_PRESETS, type EmitParams } from '../fx/VaporField';
-import { VaporRenderer, VAPOR_FOG_DEPTH } from '../fx/VaporRenderer';
+import { VaporRenderer, VAPOR_FOG_DEPTH, VAPOR_ABSORB, VAPOR_CORE_SCALE } from '../fx/VaporRenderer';
 import { LoadMonitor } from '../utils/Quality';
 import { generateTerrain } from '../world/biomes';
 import { addLayers, claimMilestones, isRunawayCancel, reactionDamageMult } from '../combat/reaction';
@@ -1096,6 +1096,8 @@ export class GameScene extends Phaser.Scene {
     const profile = getVisualProfile();
     this.fx.setBudget(profile.maxParticles, profile.particleScale);
     this.fx.setLoadLevel(this.loadMonitor.loadLevel);
+    // 后处理跟着同一个负载档退让 Bloom 步数（每帧调用，内部只在档位变化时重配）
+    this.worldPostFx?.setLoadLevel(this.loadMonitor.loadLevel);
     this.fx.update(delta);
     // 击杀残渣推进：放在早退之前，玩家死亡时地上的痕迹也会按时淡出
     this.deathResidue.update(delta);
@@ -1103,16 +1105,17 @@ export class GameScene extends Phaser.Scene {
     this.pumpAmbientMist(delta);
     this.vapor.update(Math.min(delta / 1000, 1 / 20));
     this.vaporRenderer.resize({
-      // cellSize 必须与微粒核半径同量级：格比粒子大时密度只会落在少数格上，
-      // 上采样后云层呈块状（实测 24px 格时 72 粒只点亮 5 格）。
       // cellSize 与 span 决定网格**面积**，而累积/模糊/写像素三处的成本都与格数成正比。
-      // cellSize 取 18：再往上 Cloud LIN 上采样后就开始露方格台阶。
+      // 18 → 24：格数 118²→88²（−44%），累积/模糊/写像素三处同步变便宜。
+      // 24px 仍与微粒核半径同量级（格比粒子大时密度只会落在少数格上，
+      // 上采样后云层呈块状），且真机 1:1 截图确认 24/32px 都没有方格台阶
+      // （Cloud LIN 上采样后 2 遍 3×3 模糊足以抹平格边）。
       //
       // span 必须按**相机实际可视尺寸**算，不能写死：内部渲染分辨率是 1920×900，
       // zoom=1 时 worldView 就是 1920×900 世界单位。此前按「960 宽」估算取了 560，
       // 结果云雾只罩住画面中间约 58%，两侧完全没有雾——这也是「效果不明显」的
       // 一部分原因。这里改成按视口半宽/半高 + 10% 余量实时算。
-      cellSize: 18,
+      cellSize: 24,
       span: Math.max(
         this.cameras.main.worldView.width,
         this.cameras.main.worldView.height
@@ -1120,16 +1123,19 @@ export class GameScene extends Phaser.Scene {
       centerX: this.player ? this.player.x : this.diamondCx,
       centerY: this.player ? this.player.y : this.diamondCy,
       alpha: getVisualProfile().vaporCloudAlpha,
-      // Beer–Lambert 的 k。**从 0.5 降到 0.035**：k=0.5 时饱和点
-      // （a=0.99）落在 d≈9，而实测全屏密度是 26–60 —— 整屏一起撞到上限，
-      // alpha 全是 1.0，NORMAL 遮挡体就退化成**一块均匀灰纱**，
-      // 这正是 quality.ts 里说的「不是雾，是白纱」。k 要让饱和点落在
-      // 密度分布的 p95 之上（≈160），把 26→60 这段比值重新摊回可见梯度。
-      absorb: 0.035,
-      // 4.6 → 3.4：核修好单位 bug 后真实覆盖半径是 r·aspect（gm 粒
-      // size 9–26 × aspect 1.5–2.6 → 最长 275 世界单位）。再乘 4.6 会让
-      // 单颗丝缕横跨 1/6 屏幕，几百颗互相铺满 → 又是均匀灰纱。
-      coreScale: 3.4,
+      // Beer–Lambert 的 k。**0.035 → 0.32**（真机标定）。
+      // 原来 0.035 是按「饱和点落在密度 p95≈160 之上」推的，但真机实测
+      // 118² 网格里**非零格的典型密度只有 2.26**（gmax 12.9 / 1040 个非零格），
+      // 于是 a = 1-exp(-0.035×2.26) = 0.076，再乘 alphaScale 0.44 → 有效不透明度
+      // 0.033，相对背景 luma 0.185 只有约 1 个色阶 —— 屏幕上一片干净，
+      // 调试叠层却报「雾粒 ~100」：雾确实在画，只是弱到看不见。
+      // 0.32 让同一批密度的有效不透明度到 0.31，真机上读得出柔和亮雾，
+      // 且不回到「白纱」：云层是 NORMAL 遮挡体，抬的是**不透明度**不是亮度，
+      // 雾色 luma 仍钉在 FOG_LUMA(0.299) < bloom 阈值 0.4，不会被 bloom 提成砖墙。
+      absorb: VAPOR_ABSORB,
+      // 3.4 → 4.0：核覆盖半径略放大，让单颗丝缕在 24px 格里铺到 1–3 格，
+      // 密度场不再只靠少数格子承载（真实覆盖半径 = size·aspect·coreScale）。
+      coreScale: VAPOR_CORE_SCALE,
       grainAlpha: getVisualProfile().vaporGrainAlpha
     });
     this.vaporRenderer.sync(this.cameras.main.zoom);

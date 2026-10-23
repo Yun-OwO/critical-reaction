@@ -270,23 +270,39 @@ export class OcclusionComposer {
     //    （初版反着来——拿静态网格的 i/j 直接写 this.grid[j*gw+i]，
     //     窗口比房间小得多时索引完全对不上，整层 AO 恒为 0。）
     if (this.staticGrid.length > 0) {
+      const sGw = this.staticGw;
+      const sGh = this.staticGh;
+      const sGrid = this.staticGrid;
       for (let j = 0; j < this.gh; j += 1) {
         const wz = this.originY + (j + 0.5) * this.cell;
         const gz = (wz - this.staticOriginY) / this.staticCell - 0.5;
         const jj = Math.floor(gz);
         const fz = gz - jj;
         if (jj < 0 && jj + 1 < 0) continue;
-        if (jj >= this.staticGh) continue;
+        if (jj >= sGh) continue;
+        // 行内的两个静态格点（jj / jj+1）只随 j 变，提到循环外取一次。
+        const row0 = jj * sGw;
+        const row1 = (jj + 1) * sGw;
+        const r0ok = jj >= 0;
+        const r1ok = jj + 1 >= 0 && jj + 1 < sGh;
         for (let i = 0; i < this.gw; i += 1) {
           const wx = this.originX + (i + 0.5) * this.cell;
           const gx = (wx - this.staticOriginX) / this.staticCell - 0.5;
           const ii = Math.floor(gx);
           const fx = gx - ii;
-          if (ii + 1 < 0 || ii >= this.staticGw) continue;
-          const at = (a: number, b: number): number =>
-            (a < 0 || b < 0 || a >= this.staticGw || b >= this.staticGh) ? 0 : this.staticGrid[b * this.staticGw + a];
-          const v = (at(ii, jj) * (1 - fx) + at(ii + 1, jj) * fx) * (1 - fz)
-            + (at(ii, jj + 1) * (1 - fx) + at(ii + 1, jj + 1) * fx) * fz;
+          if (ii + 1 < 0 || ii >= sGw) continue;
+          const c0ok = ii >= 0;
+          const c1ok = ii + 1 < sGw;
+          // 原来这里是 `const at = (a,b) => ...` —— 箭头函数在**每个格子里**
+          // 新建一次（1920×900 视口、cell 22 ⇒ 100×54 = 5400 次/帧），
+          // 短命闭包是 young-gen GC 的主要来源（真机 Profiler：GC 占 2.9%）。
+          // 现在直接把四个角点的取值内联展开。
+          const v00 = c0ok && r0ok ? sGrid[row0 + ii] : 0;
+          const v10 = c1ok && r0ok ? sGrid[row0 + ii + 1] : 0;
+          const v01 = c0ok && r1ok ? sGrid[row1 + ii] : 0;
+          const v11 = c1ok && r1ok ? sGrid[row1 + ii + 1] : 0;
+          const v = (v00 * (1 - fx) + v10 * fx) * (1 - fz)
+            + (v01 * (1 - fx) + v11 * fx) * fz;
           this.grid[j * this.gw + i] = v;
         }
       }

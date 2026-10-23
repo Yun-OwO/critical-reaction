@@ -23,12 +23,23 @@ export interface VisualProfile {
    * 不能因为密度堆叠就盖住玩家与危险区。分档而不是一刀切，
    * 是为了让低档设备仍能看到云（只是更淡），而不是退回旧的固定贴图特效。
    *
-   * ## 取值随混合模式下调（0.46/0.58/0.7 → 0.34/0.44/0.54）
+   * ## 取值随混合模式下调后又随实测回补（0.46/0.58/0.7 → 0.34/0.44/0.54 → 0.46/0.60/0.72）
    *
    * 云层从 ADD 改成 NORMAL 遮挡体之后，同一个数字的含义完全变了：
    * ADD 下它乘的是「屏幕要加亮多少」，NORMAL 下它乘的是
    * **「要盖住背景多少」**。0.7 的遮挡度足以把地砖的贴花与 AO 一起抹平，
    * 那不是雾，是一层白纱。
+   *
+   * ## 为什么 0.72 现在是安全的（真机标定）
+   *
+   * 「0.7 = 白纱」那条结论是在 **absorb 0.5**（密度一撞上就整屏 a≈1.0）时得到的：
+   * 整层 alpha 全是 1.0，再乘 0.7 就是一片均匀遮挡。
+   * 现在 absorb 是 0.32，真机实测非零格的典型密度只有 2.26 ⇒
+   * a = 1-exp(-0.32×2.26) = 0.51，×0.72 = **0.37**；
+   * 只有最密的几格（d≈12.9 → a≈0.98）才接近 0.72 的上限。
+   * 也就是说这层雾是**有梯度的稀疏遮挡**，不是均匀纱：
+   * 真机截图上读得出柔和亮雾，同时地砖贴花与 AO 仍然透得出来。
+   * 这条边界依赖 GameScene 里 absorb 与本值的配合，改其中一个必须重测。
    */
   vaporCloudAlpha: number;
   /**
@@ -40,6 +51,13 @@ export interface VisualProfile {
    *
    * 基准倍率已从 0.45 降到 0.26（颗粒本身也从发光青改成冷灰），
    * 所以这里的数字维持原档位即可，不必再降。
+   *
+   * ## 1.1/0.9/0.75 → 1.9/1.8/1.6（真机标定）
+   *
+   * 颗粒不透明度 = 0.26 × 本值，真机实测上限原本只有 0.23（medium），
+   * 合成后相对背景 luma 0.185 只差约 1 个色阶 —— 同样「在画但看不见」。
+   * 抬到 1.8 后上限 0.47，颗粒 luma 合成后 ≈ 0.238，仍低于 bloom 阈值 0.4，
+   * 不会被 bloom 提成砖墙；这与「提亮 tint」是两条路：亮度恒定，只加不透明度。
    */
   vaporGrainAlpha: number;
   /** 常态环境雾：每次播撒的微粒数倍率（0 = 关掉环境雾）。 */
@@ -79,9 +97,9 @@ const STORAGE_KEY = 'critical-reaction-visual-quality';
 
 const PROFILES: Record<Exclude<VisualQuality, 'auto'>, VisualProfile> = {
   // 低档减采样/数量，不删除画风；Bloom 只由用户开关关闭。
-  low: { glowLayers: 1, glowAlpha: 0.4, shadowAlpha: 0.18, particleScale: 0.55, ambientAlpha: 0.10, bloomEnabled: true, shadowsEnabled: true, fogParticlesPerSpot: 12, fogParticlesPerBand: 5, fogParticlesPerMist: 6, orbitSegments: 24, maxParticles: 360, vaporCloudAlpha: 0.34, vaporGrainAlpha: 1.1, vaporAmbientRate: 0.5, aoStrength: 2.6, aoRadiusScale: 1.5 },
-  medium: { glowLayers: 3, glowAlpha: 0.7, shadowAlpha: 0.32, particleScale: 0.8, ambientAlpha: 0.14, bloomEnabled: true, shadowsEnabled: true, fogParticlesPerSpot: 24, fogParticlesPerBand: 9, fogParticlesPerMist: 10, orbitSegments: 36, maxParticles: 800, vaporCloudAlpha: 0.44, vaporGrainAlpha: 0.9, vaporAmbientRate: 1, aoStrength: 3.0, aoRadiusScale: 1.6 },
-  high: { glowLayers: 4, glowAlpha: 1, shadowAlpha: 0.42, particleScale: 1, ambientAlpha: 0.18, bloomEnabled: true, shadowsEnabled: true, fogParticlesPerSpot: 38, fogParticlesPerBand: 14, fogParticlesPerMist: 16, orbitSegments: 48, maxParticles: 1400, vaporCloudAlpha: 0.54, vaporGrainAlpha: 0.75, vaporAmbientRate: 1.5, aoStrength: 3.4, aoRadiusScale: 1.7 }
+  low: { glowLayers: 1, glowAlpha: 0.4, shadowAlpha: 0.18, particleScale: 0.55, ambientAlpha: 0.10, bloomEnabled: true, shadowsEnabled: true, fogParticlesPerSpot: 12, fogParticlesPerBand: 5, fogParticlesPerMist: 6, orbitSegments: 24, maxParticles: 360, vaporCloudAlpha: 0.46, vaporGrainAlpha: 1.9, vaporAmbientRate: 0.5, aoStrength: 2.6, aoRadiusScale: 1.5 },
+  medium: { glowLayers: 3, glowAlpha: 0.7, shadowAlpha: 0.32, particleScale: 0.8, ambientAlpha: 0.14, bloomEnabled: true, shadowsEnabled: true, fogParticlesPerSpot: 24, fogParticlesPerBand: 9, fogParticlesPerMist: 10, orbitSegments: 36, maxParticles: 800, vaporCloudAlpha: 0.60, vaporGrainAlpha: 1.8, vaporAmbientRate: 1, aoStrength: 3.0, aoRadiusScale: 1.6 },
+  high: { glowLayers: 4, glowAlpha: 1, shadowAlpha: 0.42, particleScale: 1, ambientAlpha: 0.18, bloomEnabled: true, shadowsEnabled: true, fogParticlesPerSpot: 38, fogParticlesPerBand: 14, fogParticlesPerMist: 16, orbitSegments: 48, maxParticles: 1400, vaporCloudAlpha: 0.72, vaporGrainAlpha: 1.6, vaporAmbientRate: 1.5, aoStrength: 3.4, aoRadiusScale: 1.7 }
 };
 
 let selectedQuality: VisualQuality = 'auto';

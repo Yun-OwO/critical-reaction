@@ -50,6 +50,25 @@ const gameConfig: Phaser.Types.Core.GameConfig = {
   scene: [BootScene, LabScene, LobbyScene, GameScene, UIScene]
 };
 
+/**
+ * 真机诊断口开关。
+ *
+ * 真机（手机 WebView）里拿不到 `import.meta.env.DEV`，生产包默认不暴露游戏实例，
+ * 于是「帧率到底被什么吃掉」「雾到底画没画出来」这两类问题在真机上无法测量，
+ * 只能靠桌面浏览器猜——而桌面浏览器走软件光栅，帧时间完全不代表手机。
+ *
+ * 这里开一个显式开关：把 `critical-reaction-diag` 设为 `on` 后，
+ * `window.__game` 会被暴露，可用于在真机上切场景、读 `loop.actualFps`、
+ * 临时关掉某个子系统做 A/B。默认关闭，产品行为不变。
+ */
+function diagEnabled(): boolean {
+  try {
+    return window.localStorage.getItem('critical-reaction-diag') === 'on';
+  } catch {
+    return false;
+  }
+}
+
 // 等待开始界面点击后再创建游戏（触发 preload）
 function initGame(): void {
   // 内部分辨率在此刻按当前视口重算：开始菜单里可能已切全屏，
@@ -63,8 +82,9 @@ function initGame(): void {
   }
   const game = new Phaser.Game(gameConfig);
   mountMenuUi(game);
-  if (import.meta.env.DEV) {
-    // 仅开发环境：暴露实例供调试/自动化测试手动推进游戏循环
+  if (import.meta.env.DEV || diagEnabled()) {
+    // 开发环境必暴露；真机（生产包）需显式打开诊断开关才暴露，
+    // 用途是在手机上读 loop.actualFps、切场景、逐个关子系统做 A/B
     (window as unknown as { __game: Phaser.Game }).__game = game;
   }
 }

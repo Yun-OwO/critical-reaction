@@ -73,4 +73,37 @@ describe('场景后处理的真实设置订阅和生命周期', () => {
     expect(list.list).toHaveLength(2);
     fx.destroy();
   });
+
+  it('负载档升高只退让模糊步数，阈值/半径/混合量不动，且最低留 1 步', () => {
+    setVisualQuality('high');
+    const { fx, bloom } = fixture();
+    expect(bloom.blur).toMatchObject({ x: 1, y: 1, steps: 5, quality: 2 });
+
+    fx.setLoadLevel(1);
+    expect(bloom.blur.steps).toBe(3);
+    fx.setLoadLevel(2);
+    expect(bloom.blur.steps).toBe(2);
+    fx.setLoadLevel(3);
+    expect(bloom.blur.steps).toBe(1);
+    // 再高的负载档也是 1 步：辉光收窄但不消失
+    fx.setLoadLevel(9);
+    expect(bloom.blur.steps).toBe(1);
+
+    fx.setLoadLevel(0);
+    expect(bloom.blur.steps).toBe(5);
+    // 三档共用参数全程未被负载档改写
+    expect(bloom.blur.x).toBe(1);
+    expect(bloom.blur.y).toBe(1);
+    expect(bloom.blur.quality).toBe(2);
+    fx.destroy();
+  });
+
+  it('低档在负载档 1 时退到 1 步（不会因扣减变负数）', () => {
+    setVisualQuality('low');
+    const { fx, bloom } = fixture();
+    expect(bloom.blur.steps).toBe(1);
+    fx.setLoadLevel(1);
+    expect(bloom.blur.steps).toBe(1);
+    fx.destroy();
+  });
 });

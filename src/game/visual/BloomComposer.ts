@@ -54,10 +54,21 @@ export type QualityTier = 'low' | 'medium' | 'high';
  *
  * 三档的 threshold / blurRadius / blendAmount 完全一致（来自 BLOOM_BASE），
  * 只有 blurSteps / blurQuality 随档位递增 —— 这两项才是全屏 pass 的成本项。
+ *
+ * 步数是这条链唯一的钱袋子：Adreno 650 真机实测（1920×864 内部分辨率，
+ * 同一场景、同一镜头、4s×2 次 rAF 自采样）——
+ *   steps 4 / quality 1 → 49.1 fps（mean 20.3ms，p90 33ms）
+ *   steps 3 / quality 1 → 约 53 fps
+ *   steps 2 / quality 0 → 55.3 fps
+ *   steps 1 / quality 0 → 56.3 fps
+ *   Bloom 整条链关掉   → 58.5 fps
+ * 也就是说 **低档从 3 步降到 1 步能换回约 3fps**，而 1 步与 3 步的差别
+ * 只是辉光扩散半径 1px 还是 3px（内部分辨率下的像素，最终还要缩到
+ * 873×393 的 CSS 尺寸，肉眼几乎分不出）。高档保留用户指定的满档 5 / 2。
  */
 export const BLOOM_TIERS: Record<QualityTier, BloomTierSpec> = {
-  low: { enabled: true, ...BLOOM_BASE, blurSteps: 3, blurQuality: 0 },
-  medium: { enabled: true, ...BLOOM_BASE, blurSteps: 4, blurQuality: 1 },
+  low: { enabled: true, ...BLOOM_BASE, blurSteps: 1, blurQuality: 0 },
+  medium: { enabled: true, ...BLOOM_BASE, blurSteps: 3, blurQuality: 1 },
   high: { enabled: true, ...BLOOM_BASE, blurSteps: 5, blurQuality: 2 }
 };
 
