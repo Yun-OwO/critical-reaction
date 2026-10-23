@@ -4,106 +4,90 @@ import { WorldPostFx } from '../src/game/visual/WorldPostFx';
 import { setVisualQuality } from '../src/game/visual/quality';
 import { notifySettingsChanged, toggleSetting } from '../src/game/state/SettingsState';
 
+/**
+ * 后处理现在是「只有暗角」。
+ *
+ * 用户 m03170 定下「只做预烘焙」之后，全屏 Bloom 链（threshold → 多次模糊 →
+ * 加色）整条从渲染路径里移除 —— 真机实测它是全场景最大单项成本
+ * （关掉它 40.5Hz → 52.5Hz，p90 24.8ms → 16.6ms）。这几条用例锁的是
+ * **移除这件事本身**：防止哪天有人顺手把 Bloom 加回来。
+ */
 function fixture() {
-  const parallel = {
-    active: true, top: { clear: vi.fn() }, bottom: { clear: vi.fn() },
-    blend: { amount: 0, destroy: vi.fn() }
-  };
-  const bloom = { parallelFilters: parallel, threshold: { setEdge: vi.fn() }, blur: {} };
   const vignette = { active: true };
   const filters: unknown[] = [];
-  const list = { list: filters, addVignette: vi.fn(() => { filters.push(vignette); return vignette; }), remove: vi.fn() };
-  vi.spyOn(Phaser.Actions, 'AddEffectBloom').mockImplementation(() => {
-    filters.push(parallel);
-    return [bloom] as unknown as Phaser.Types.Actions.AddEffectBloomReturn[];
-  });
+  const list = {
+    list: filters,
+    addVignette: vi.fn(() => { filters.push(vignette); return vignette; }),
+    remove: vi.fn()
+  };
+  const bloomSpy = vi.spyOn(Phaser.Actions, 'AddEffectBloom').mockImplementation(
+    () => [] as unknown as Phaser.Types.Actions.AddEffectBloomReturn[]
+  );
   const events = { once: vi.fn(), off: vi.fn() };
-  const scene = { game: { renderer: { type: Phaser.WEBGL } },
-    cameras: { main: { filters: { external: list } } }, events } as unknown as Phaser.Scene;
+  const scene = {
+    game: { renderer: { type: Phaser.WEBGL } },
+    cameras: { main: { filters: { external: list } } },
+    events
+  } as unknown as Phaser.Scene;
   const changed = vi.fn();
   const fx = new WorldPostFx(scene, changed);
-  return { fx, bloom, parallel, list, changed };
+  return { fx, vignette, list, changed, bloomSpy };
 }
 
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
-describe('场景后处理的真实设置订阅和生命周期', () => {
-  it('低档也保留 Bloom；切换档位不叠加 chain', () => {
+describe('场景后处理：只保留暗角，不再有全屏 Bloom', () => {
+  it('任何画质档都不会创建 Bloom 链', () => {
+    for (const tier of ['low', 'medium', 'high'] as const) {
+      setVisualQuality(tier);
+      const { fx, bloomSpy } = fixture();
+      expect(bloomSpy).not.toHaveBeenCalled();
+      fx.destroy();
+    }
+    setVisualQuality('auto');
+  });
+
+  it('切换画质档不会新增任何滤镜（只剩一张暗角）', () => {
     setVisualQuality('low');
-    const { fx, bloom } = fixture();
-    expect(bloom.parallelFilters.active).toBe(true);
+    const { fx, list, vignette } = fixture();
+    expect(list.addVignette).toHaveBeenCalledTimes(1);
     setVisualQuality('high');
-    expect(Phaser.Actions.AddEffectBloom).toHaveBeenCalledOnce();
-    expect(bloom.blur).toMatchObject({ x: 1, y: 1, steps: 5, quality: 2 });
+    setVisualQuality('medium');
+    expect(list.addVignette).toHaveBeenCalledTimes(1);
+    expect(list.list).toEqual([vignette]);
     fx.destroy();
+    setVisualQuality('auto');
   });
 
-  it('通过真实设置入口关闭和恢复存活 Bloom（无需 update / 换房）', () => {
+  it('暗角跟随「氛围特效」开关，不经 Bloom 中转', () => {
     const store = new Map<string, string>();
-    vi.stubGlobal('localStorage', { getItem: (k: string) => store.get(k) ?? null,
-      setItem: (k: string, v: string) => store.set(k, v) });
-    const { fx, parallel } = fixture();
-    toggleSetting('bloom');
-    expect(parallel.active).toBe(false);
-    toggleSetting('bloom');
-    expect(parallel.active).toBe(true);
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => store.set(k, v)
+    });
+    const { fx, vignette } = fixture();
+    expect(vignette.active).toBe(true);
+    toggleSetting('ambient');
+    expect(vignette.active).toBe(false);
+    toggleSetting('ambient');
+    expect(vignette.active).toBe(true);
     fx.destroy();
   });
 
-  it('销毁后不再响应设置，只移除自己的两项滤镜；重复销毁安全', () => {
-    const { fx, parallel, list, changed } = fixture();
+  it('setLoadLevel 是空实现：删掉 Bloom 后没有可退让的分级项', () => {
+    const { fx, vignette } = fixture();
+    expect(() => { fx.setLoadLevel(3); fx.setLoadLevel(0); }).not.toThrow();
+    expect(vignette.active).toBe(true);
+    fx.destroy();
+  });
+
+  it('销毁后不再响应设置，只移除自己的那一项滤镜；重复销毁安全', () => {
+    const { fx, list, changed } = fixture();
     fx.destroy();
     fx.destroy();
     const calls = changed.mock.calls.length;
     notifySettingsChanged();
     expect(changed).toHaveBeenCalledTimes(calls);
-    expect(list.remove).toHaveBeenCalledTimes(2);
-    expect(parallel.top.clear).toHaveBeenCalledOnce();
-    expect(parallel.blend.destroy).toHaveBeenCalledOnce();
-  });
-
-  it('从关闭状态启用 Bloom，合成顺序仍是 Bloom → vignette', () => {
-    const store = new Map([['critical-reaction-setting-bloom', 'off']]);
-    vi.stubGlobal('localStorage', { getItem: (k: string) => store.get(k) ?? null,
-      setItem: (k: string, v: string) => store.set(k, v) });
-    const { fx, parallel, list } = fixture();
-    expect(Phaser.Actions.AddEffectBloom).not.toHaveBeenCalled();
-    toggleSetting('bloom');
-    expect(list.list[0]).toBe(parallel);
-    expect(list.list).toHaveLength(2);
-    fx.destroy();
-  });
-
-  it('负载档升高只退让模糊步数，阈值/半径/混合量不动，且最低留 1 步', () => {
-    setVisualQuality('high');
-    const { fx, bloom } = fixture();
-    expect(bloom.blur).toMatchObject({ x: 1, y: 1, steps: 5, quality: 2 });
-
-    fx.setLoadLevel(1);
-    expect(bloom.blur.steps).toBe(3);
-    fx.setLoadLevel(2);
-    expect(bloom.blur.steps).toBe(2);
-    fx.setLoadLevel(3);
-    expect(bloom.blur.steps).toBe(1);
-    // 再高的负载档也是 1 步：辉光收窄但不消失
-    fx.setLoadLevel(9);
-    expect(bloom.blur.steps).toBe(1);
-
-    fx.setLoadLevel(0);
-    expect(bloom.blur.steps).toBe(5);
-    // 三档共用参数全程未被负载档改写
-    expect(bloom.blur.x).toBe(1);
-    expect(bloom.blur.y).toBe(1);
-    expect(bloom.blur.quality).toBe(2);
-    fx.destroy();
-  });
-
-  it('低档在负载档 1 时退到 1 步（不会因扣减变负数）', () => {
-    setVisualQuality('low');
-    const { fx, bloom } = fixture();
-    expect(bloom.blur.steps).toBe(1);
-    fx.setLoadLevel(1);
-    expect(bloom.blur.steps).toBe(1);
-    fx.destroy();
+    expect(list.remove).toHaveBeenCalledTimes(1);
   });
 });

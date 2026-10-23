@@ -1,21 +1,34 @@
 import Phaser from 'phaser';
 import { getSettings, subscribeSettingsChanged } from '../state/SettingsState';
-import { getEffectiveVisualQuality, getVisualProfile } from './quality';
-import { resolveBloomConfig, shouldApplyCameraBloom } from './BloomComposer';
 
 /**
  * 场景拥有的后处理。大厅 / 战斗共用；菜单意图即时生效，包括世界暂停时。
- * 一条原生 Bloom 链 + 边缘暗角，不冒称双尺度合成。
+ *
+ * ## 只剩暗角（vignette），全屏 Bloom 链已按用户指令移除
+ *
+ * 用户 m03170：「只做预烘焙」。真机（Adreno 650 / 1920×864 / 120Hz）实测
+ * 全屏 Bloom 链是全场景**最大单项成本**，而且是周期性长帧的主因：
+ *
+ *   | 配置                | 帧率   | p90    |
+ *   |---------------------|--------|--------|
+ *   | high（blurSteps 5） | 36–41  | 49.6ms |
+ *   | 关 Bloom + vignette | 52.5   | 16.6ms |
+ *
+ * 也就是说一条 bloom 换掉 2.5ms 以上、并把每 5 帧左右打出一个 33–50ms 的长帧。
+ * 作为动作游戏要到 120fps（用户 m03072 明确目标），8.33ms 的预算里放不下它。
+ *
+ * 于是所有「发光」改由**烘焙贴图**承担：`fx-glow` / `fog-cluster-*` 本身带
+ * 亮度衰减与形状，`ADD` 混合叠出来的就是预烘焙的辉光，不需要运行时做
+ * threshold → 多次全屏模糊 → 加色合成。
+ *
+ * 暗角保留：它是**一次**全屏着色器 pass（不是多 pass 模糊链），成本约 0.5ms，
+ * 而且它承担「镜头边缘」的空间暗示，去掉会让画面读作平铺贴图。
  */
 export class WorldPostFx {
-  private bloom: Phaser.Types.Actions.AddEffectBloomReturn | null = null;
   private vignette: Phaser.Filters.Vignette | null = null;
   private readonly unsubscribe: () => void;
   private destroyed = false;
   private diagnosticEnabled = true;
-  /** 运行时负载档 0-3（来自 LoadMonitor）。只影响 Bloom 模糊步数，不碰阈值/半径/混合量。 */
-  private loadLevel = 0;
-  private appliedSteps = -1;
 
   public constructor(private readonly scene: Phaser.Scene, private readonly onChange: () => void) {
     this.unsubscribe = subscribeSettingsChanged(() => this.sync());
@@ -24,64 +37,20 @@ export class WorldPostFx {
   }
 
   /**
-   * 运行时负载档 → Bloom 步数退让。
+   * 兼容旧接线点：Bloom 已移除，负载档没有可退让的东西。
    *
-   * 起因：真机（Adreno 650 / 1920×864）实测同一场景同一镜头，
-   * blurSteps 5 → 37fps、3 → 47fps、1 → 57fps，p90 从 49.6ms 降到 16.6ms。
-   * 也就是说**光影质量档的「最高」在移动端 GPU 上换不回 60fps**，
-   * 而「最高」是玩家明确选中的档位，不该被偷偷改掉。
-   *
-   * 于是把退让交给既有的 `LoadMonitor`：它已经在按实测帧率升降
-   * `fx` 的粒子上限（升档要连续 2s 低于 40fps，降档要连续 10s 高于 55fps），
-   * 这里复用同一套滞回，只退让**最贵且最不显眼**的模糊步数。
-   * 阈值 / 半径 / 混合量全程不动 —— 辉光形态保持玩家选定的样子，
-   * 只有扩散半径随帧率收放。
+   * 保留这个空实现是为了让 `GameScene` 的每帧调用点不必分叉 —— 若日后
+   * 重新引入任何可分级退让的后处理，这里就是唯一的插入点。
    */
-  public setLoadLevel(level: number): void {
-    const next = Math.max(0, Math.min(3, Math.floor(level) || 0));
-    if (next === this.loadLevel) return;
-    this.loadLevel = next;
-    this.sync();
-  }
-
-  /** 负载档对模糊步数的扣减：0/2/3/4 —— 最低档永远留 1 步，辉光不会完全消失。 */
-  private stepsPenalty(): number {
-    return [0, 2, 3, 4][this.loadLevel] ?? 0;
+  public setLoadLevel(_level: number): void {
+    void _level;
   }
 
   public sync(): void {
     if (this.destroyed) return;
     const settings = getSettings();
-    const tier = getEffectiveVisualQuality();
     const camera = this.scene.cameras.main;
     const webgl = this.scene.game.renderer.type === Phaser.WEBGL;
-    const enabled = this.diagnosticEnabled && shouldApplyCameraBloom(tier, getVisualProfile(), settings.bloomEnabled, webgl);
-    if (enabled && !this.bloom) {
-      const config = resolveBloomConfig(tier, true)!;
-      this.bloom = Phaser.Actions.AddEffectBloom(camera, config)[0];
-      // 初始关闭后再开启时，仍须先 Bloom 后 vignette，不让启用顺序改变画面。
-      if (this.vignette) {
-        const filters = camera.filters.external.list;
-        const index = filters.indexOf(this.bloom.parallelFilters);
-        filters.splice(index, 1);
-        filters.splice(filters.indexOf(this.vignette), 0, this.bloom.parallelFilters);
-      }
-    }
-    if (this.bloom) {
-      this.bloom.parallelFilters.active = enabled;
-      const config = resolveBloomConfig(tier, true)!;
-      const steps = Math.max(1, config.blurSteps - this.stepsPenalty());
-      this.bloom.threshold.setEdge(config.threshold, 1);
-      this.bloom.blur.x = config.blurRadius;
-      this.bloom.blur.y = config.blurRadius;
-      // 只在真的变时才写：过滤器的 steps 会重算采样循环，每帧重写没有意义。
-      if (steps !== this.appliedSteps) {
-        this.bloom.blur.steps = steps;
-        this.appliedSteps = steps;
-      }
-      this.bloom.blur.quality = config.blurQuality;
-      this.bloom.parallelFilters.blend.amount = config.blendAmount;
-    }
     if (webgl && !this.vignette) {
       // 中心保持清楚；UI / 触控在 UIScene 和 DOM，均不经过世界滤镜。
       // 参数：(x, y, radius, strength, color)。
@@ -106,13 +75,6 @@ export class WorldPostFx {
     this.unsubscribe();
     this.scene.events.off(Phaser.Scenes.Events.SHUTDOWN, this.destroy, this);
     const list = this.scene.cameras.main?.filters?.external;
-    if (this.bloom) {
-      this.bloom.parallelFilters.top.clear();
-      this.bloom.parallelFilters.bottom.clear();
-      this.bloom.parallelFilters.blend.destroy();
-      list?.remove(this.bloom.parallelFilters);
-      this.bloom = null;
-    }
     if (this.vignette) {
       list?.remove(this.vignette);
       this.vignette = null;

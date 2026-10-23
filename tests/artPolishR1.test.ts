@@ -12,7 +12,6 @@ import {
   CORE_PULSE_INTERVAL_MAX_MS,
   CORE_PULSE_INTERVAL_MIN_MS,
   CORE_PULSE_MS,
-  CorePulse,
   createCorePulseState,
   planIdleSway,
   stepCorePulse
@@ -26,7 +25,7 @@ import { applyRateJitter, buildSfxRequest } from '../src/game/audio/AudioDirecto
  * 音效速率/脉冲/摆动直接调被测纯函数——不在测试里重算公式，
  * 否则源码回归一条都抓不到（本项目 vaporKernel 的旧教训）。
  *
- * 渲染用最小假场景桩：DeathResidue/CorePulse 只调 `scene.add.circle()`，
+ * 渲染用最小假场景桩：DeathResidue 只调 `scene.add.image()/add.circle()`，
  * 桩记录创建/销毁与深度，因此「上限/回收/深度」都能被真实断言。
  */
 
@@ -409,26 +408,21 @@ describe('W3 氢核脉冲', () => {
     expect(new Set(intervals).size).toBeGreaterThan(3);
   });
 
-  it('核心脉冲是独立对象：只改自己的 alpha/scale，不动玩家', () => {
-    const { scene, created } = makeFakeScene();
-    // 固定 float=0.5 → 首次间隔恒为 4000ms，脉冲可精确踩点
-    const pulse = new CorePulse(scene, { float: () => 0.5 }, { depth: 99 });
-    expect(created.length).toBe(1);
-    const view = created[0];
-    expect(view.depth).toBeLessThanOrEqual(100);
-    const baseAlpha = view.alpha;
-    const baseScale = view.scale;
-    pulse.update(3999);
-    expect(view.alpha).toBeCloseTo(baseAlpha, 6);
-    // 跨过 4000ms 阈值并走入脉冲窗口 51ms：alpha/scale 都抬升
-    pulse.update(150);
-    expect(view.alpha).toBeGreaterThan(baseAlpha);
-    expect(view.scale).toBeGreaterThan(baseScale);
-    pulse.setPosition(10, 20);
-    expect(view.x).toBe(10);
-    expect(view.y).toBe(20);
-    pulse.destroy();
-    expect(view.destroyed).toBe(true);
+  it('脉冲的「渲染物」已移除：现在只在脉冲窗口内驱动一次撒雾（见 GameScene）', () => {
+    // 用户 m03170：「不保留单纯圆形环的缩放、平移类特效」。
+    // CorePulse 那个会 scale 的圆已整个删除，presentation.ts 只保留**时间结构**
+    // （2–6s 一次、0.2s 单峰），由 GameScene 在脉冲窗口内撒一小团雾。
+    // 所以这里断言时间结构本身仍然成立，而不再断言任何显示对象。
+    const rng = { float: () => 0.5 };
+    const state = createCorePulseState(rng);
+    expect(state.nextInMs).toBe(4000);
+    expect(stepCorePulse(state, 3999, rng)).toBe(0);
+    // 推过等待阈值（脉冲在触发瞬间强度≈0），再走半个窗口到峰值
+    stepCorePulse(state, state.nextInMs, rng);
+    const pulse = stepCorePulse(state, CORE_PULSE_MS / 2, rng);
+    expect(pulse).toBeGreaterThan(0.9);
+    // 脉冲只在该窗口内为真 —— GameScene 用「>0 且未撒过」做边沿触发，保证一团/次
+    expect(stepCorePulse(state, CORE_PULSE_MS, rng)).toBe(0);
   });
 });
 

@@ -73,69 +73,6 @@ export function stepCorePulse(state: CorePulseState, deltaMs: number, rng: Prese
   return Math.sin(clamp01(t) * Math.PI);
 }
 
-/** 氢核脉冲的显示参数（基准值集中在这里，便于审阅时一眼对照）。 */
-const CORE_PULSE_RADIUS = 26;
-const CORE_PULSE_BASE_ALPHA = 0.05;
-const CORE_PULSE_PEAK_ALPHA = 0.24;
-const CORE_PULSE_BASE_SCALE = 0.9;
-const CORE_PULSE_PEAK_SCALE = 1.12;
-
-/**
- * 玩家「氢核脉冲」叠加物：独立 GameObject，跟随玩家但不参与 `player.setScale()`。
- *
- * 玩家主形靠 `updatePlayerAnimation()` 的等差呼吸（breathe * recoil * impactUniform）
- * 取值 —— 那条链是等比合成，一旦把脉冲塞进去就会把正圆主形挤成椭圆。
- * 所以脉冲只动**自己**的 alpha/scale，几何主体完全不受影响。
- */
-export interface CorePulseOptions {
-  /** 深度：默认 99，构造时夹到 ≤100（玩家实体在 100）。 */
-  depth?: number;
-  /** 混合模式：由接线方传 `Phaser.BlendModes.ADD`。 */
-  blendMode?: number;
-}
-
-export class CorePulse {
-  private readonly view: Phaser.GameObjects.Arc;
-  private readonly rng: PresentationRng;
-  private readonly state: CorePulseState;
-
-  public constructor(scene: Phaser.Scene, rng: PresentationRng, options: CorePulseOptions = {}) {
-    this.rng = rng;
-    this.state = createCorePulseState(rng);
-    // 深度锁在玩家实体（100）之下：脉冲是「体内亮起来」，不该盖住本体
-    this.view = scene.add
-      .circle(0, 0, CORE_PULSE_RADIUS, 0xffffff, 1)
-      .setDepth(Math.min(100, options.depth ?? 99))
-      .setBlendMode(options.blendMode ?? 0)
-      .setAlpha(CORE_PULSE_BASE_ALPHA)
-      .setScale(CORE_PULSE_BASE_SCALE);
-  }
-
-  /** 跟随玩家（每帧与 playerInnerGlow 同批 setPosition 调用）。 */
-  public setPosition(x: number, y: number): this {
-    this.view.setPosition(x, y);
-    return this;
-  }
-
-  /** 跟随状态色（氧化/还原/染色）。填充 α 恒为 1，脉冲亮度只由对象 alpha 承担。 */
-  public setColor(color: number): this {
-    this.view.setFillStyle(color, 1);
-    return this;
-  }
-
-  /** 每帧推进：脉冲窗口内 alpha/scale 短促波动，窗口外回到静息值。 */
-  public update(deltaMs: number): void {
-    const pulse = stepCorePulse(this.state, deltaMs, this.rng);
-    const alpha = CORE_PULSE_BASE_ALPHA + (CORE_PULSE_PEAK_ALPHA - CORE_PULSE_BASE_ALPHA) * pulse;
-    const scale = CORE_PULSE_BASE_SCALE + (CORE_PULSE_PEAK_SCALE - CORE_PULSE_BASE_SCALE) * pulse;
-    this.view.setAlpha(alpha);
-    this.view.setScale(scale);
-  }
-
-  public destroy(): void {
-    this.view.destroy();
-  }
-}
 
 // ---- W4 · 敌人闲置摆动 ------------------------------------------------------------
 

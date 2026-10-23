@@ -98,7 +98,7 @@ import { BgmManager } from '../utils/BgmManager';
 import { SfxLimiter } from '../utils/SfxLimiter';
 import { FxPool, FX_TEX } from '../utils/Fx';
 import { DeathResidue } from '../fx/DeathResidue';
-import { CorePulse, planIdleSway } from '../fx/presentation';
+import { createCorePulseState, stepCorePulse, planIdleSway, type CorePulseState } from '../fx/presentation';
 import { VaporField, EMIT_PRESETS, type EmitParams } from '../fx/VaporField';
 import { VaporRenderer, VAPOR_FOG_DEPTH, VAPOR_ABSORB, VAPOR_CORE_SCALE } from '../fx/VaporRenderer';
 import { LoadMonitor } from '../utils/Quality';
@@ -202,12 +202,22 @@ interface ReactionPair {
   theirs: Phaser.GameObjects.Arc;
 }
 
+/**
+ * 酸池 / 毒雾。
+ *
+ * 旧实现是「两个 ADD 圆 + 一个描边环」——正是用户 m03170 明确不要的
+ * 「单纯圆形环的缩放、平移类特效」，而且 ADD 圆会把地面点亮，读作「发光的地毯」。
+ * 现在它改成**雾气**：落点撒一团绿雾，存活期间持续补撒，伤害判定仍按
+ * `radius` 走（雾是表现，判定不变）。
+ */
 interface AcidPool {
-  view: Phaser.GameObjects.Arc;
-  halo: Phaser.GameObjects.Arc;
+  x: number;
+  y: number;
   radius: number;
   ttl: number;
   tick: number;
+  /** 下一次补撒雾的时间（秒），与 `tick`（伤害结算）分开计。 */
+  puffIn: number;
 }
 
 /** 击杀掉落的自由电子：接触拾取 +1，是特殊攻击的强化资源（可囤积在地面）。 */
@@ -275,15 +285,11 @@ const FISSION_RADIUS = 200;
 /** 毒雾 / 酸池的持续结算间隔（秒），与描述「每秒」一致。 */
 const POOL_TICK_SEC = 1.0;
 
-/**
- * 常态环境雾的色调表（冷灰，带一点青）。
- *
- * 全部落在 `0x8f9bb3` 这一族的明度带里。之前 k=0 用 `0x67e8f9`（亮青）
- * 是 ADD 时代的遗留：加色混合下「亮」= 好看，改成 NORMAL 遮挡体之后
- * 同一个颜色会变成「灰雾里漂着一片青色的发光点」——「太亮」的一半就是它。
- * 保留色相差异只是为了让相邻雾团不至于读成同一块死板的灰。
- */
-const MIST_TINTS = [0x8f9bb3, 0x9aa8b8, 0x7f8ea3, 0x8a97a6];
+/** 酸池 / 毒雾的雾色：酸绿。亮度由 `mixFogTint` 归一到雾层亮度，所以这里是**色相**而非亮度。 */
+const ACID_TINT = 0x5cffb1;
+
+/** 高温逸散雾的色相（红）：同样是色相，不是亮度。 */
+const HEAT_TINT = 0xff4d6d;
 
 interface OrbitRing {
   radius: number;
@@ -554,8 +560,17 @@ export class GameScene extends Phaser.Scene {
   private worldPostFx!: WorldPostFx;
   private playerGlowOuter!: Phaser.GameObjects.Arc;
   private playerInnerGlow!: Phaser.GameObjects.Arc;
-  /** 氢核脉冲（独立叠加物，depth 99；与 player.setScale 链完全解耦）。 */
-  private corePulse!: CorePulse;
+  /**
+   * 氢核脉冲计时（纯状态机，2–6 s 一次）。
+   *
+   * 原本由 `CorePulse` 渲染成一个圆的 alpha/scale 脉冲；用户 m03170 明确
+   * 「不保留单纯圆形环的缩放、平移类特效」，于是渲染物整个去掉，脉冲改成
+   * **从核心逸散一小团雾** —— 时间结构不变（仍是短促的一「跳」），
+   * 但形体从圆变成了雾，与「雾 = 事件产物」的新语言一致。
+   */
+  private corePulseState: CorePulseState = createCorePulseState({ float: () => 0.5 });
+  /** 本次脉冲是否已经撒过雾（保证一次脉冲只撒一团）。 */
+  private corePulseFired = false;
   private waveIndex = 0;
   private waveTimer = 0;
   private waveSpawnCooldown = 0;
@@ -777,7 +792,15 @@ export class GameScene extends Phaser.Scene {
   /** 过载警告去重（本次过载episode只提示一次）。 */
   private overloadWasActive = false;
   /** 高温危险脉冲（单一常驻对象，程序化脉动，不逐帧创建）。 */
-  private heatPulseViz!: Phaser.GameObjects.Arc;
+  /**
+   * 高温逸散的下一次撒雾倒计时（秒）。0 = 现在就可以撒。
+   *
+   * 旧实现是 `heatPulseViz` —— 一个跟着玩家走、`setScale(1 + 0.8·sin)` 的圆。
+   * 用户 m03170 明确「不保留单纯圆形环的缩放、平移类特效」，于是它被换成
+   * **从核心往外逸散的热气雾团**（红雾）：温度越高撒得越密。雾会自己漂走、
+   * 自己衰减，读起来是「机体在过热排气」，而不是「身上套了个会呼吸的圈」。
+   */
+  private heatPuffTimer = 0;
   /** 离屏裁剪登记表：装饰/雾气等与世界无关观感的对象，出视野后跳过渲染提交。 */
   private cullables: { obj: Phaser.GameObjects.GameObject; factor: number; pad: number }[] = [];
   /** 命中定格期间的输入缓冲（攻击/冲刺各一条，定格结束立即执行）。 */
@@ -830,7 +853,6 @@ export class GameScene extends Phaser.Scene {
       this.cullables.length = 0;
       // 残渣/脉冲是场景级常驻对象：场景关闭时必须显式销毁，否则 restart 后悬挂
       this.deathResidue?.clear();
-      this.corePulse?.destroy();
       // 音频声部与监听必须随场景释放，否则 restart 后旧声部继续占用预算
       this.audio?.destroy();
       this.audio = null;
@@ -882,6 +904,8 @@ export class GameScene extends Phaser.Scene {
     this.acidPools = [];
     // 重开/重进：残留的击杀痕迹必须一起清掉，否则上一局的焦痕会出现在新房间
     this.deathResidue.clear();
+    this.corePulseState = createCorePulseState(this.fxRng);
+    this.corePulseFired = false;
     this.electronDrops = [];
     // 对象池随场景重启重建（旧池内是已销毁对象）
     this.combatTextPool = [];
@@ -965,10 +989,6 @@ export class GameScene extends Phaser.Scene {
       .setBlendMode(Phaser.BlendModes.ADD).setDepth(99);
     this.playerInnerGlow = this.add.circle(this.player.x, this.player.y, 32, this.orbitColor, playerGlow(0.18))
       .setBlendMode(Phaser.BlendModes.ADD).setDepth(99);
-    // 氢核脉冲：独立叠加物（不参与 player.setScale，正圆主形不被挤成椭圆）
-    this.corePulse = new CorePulse(this, this.fxRng, { depth: 99, blendMode: Phaser.BlendModes.ADD });
-    this.corePulse.setPosition(this.player.x, this.player.y);
-    this.corePulse.setColor(this.orbitColor);
     this.playerGlow = this.add.circle(this.player.x, this.player.y, 56, this.orbitColor, playerGlow(0.12))
       .setBlendMode(Phaser.BlendModes.ADD).setDepth(99);
 
@@ -1060,9 +1080,6 @@ export class GameScene extends Phaser.Scene {
     this.input.on('pointerupoutside', () => { this.mouseAttackHeld = false; });
     this.roomTintRect = this.add.rectangle(this.diamondCx, this.diamondCy, this.worldWidth, this.worldHeight, 0x67e8f9, 0.05)
       .setDepth(-2).setBlendMode(Phaser.BlendModes.ADD);
-    // 高温危险脉冲：常驻单对象
-    this.heatPulseViz = this.add.circle(this.player.x, this.player.y, 100, 0xff4d6d, 0)
-      .setBlendMode(Phaser.BlendModes.ADD).setDepth(98).setVisible(false);
     // 常驻操作说明（与 4271574^ 一致）
     const _showHints = getSettings().hintsEnabled;
     if (_showHints) {
@@ -1101,8 +1118,12 @@ export class GameScene extends Phaser.Scene {
     this.fx.update(delta);
     // 击杀残渣推进：放在早退之前，玩家死亡时地上的痕迹也会按时淡出
     this.deathResidue.update(delta);
-    // 逸散光雾：先播撒常态环境雾，再推进物理，最后把状态画成精灵并累积密度场
-    this.pumpAmbientMist(delta);
+    // 逸散光雾：推进物理，再把状态画成精灵并累积密度场。
+    //
+    // 【已移除】常态环境雾（原 pumpAmbientMist）：用户 m03170 要求「移除自然
+    // 生成的环境雾」。雾只由真实事件产生（命中/冲刺/受击/毒雾/酸池），空闲
+    // 画面是干净的地砖 —— 这同时省掉了每 1.25s 一次、每次 2 团 × 26 粒的常态
+    // 发射，以及它们带来的累积与合成成本。
     this.vapor.update(Math.min(delta / 1000, 1 / 20));
     this.vaporRenderer.resize({
       // cellSize 与 span 决定网格**面积**，而累积/模糊/写像素三处的成本都与格数成正比。
@@ -1395,8 +1416,23 @@ export class GameScene extends Phaser.Scene {
     resetQueuedActions();
     this.updateBoundaryFeedback();
     this.updatePlayerAnimation(dt);
-    // 氢核脉冲：独立对象，只动自己的 alpha/scale（不影响玩家等比形变）
-    this.corePulse.update(delta);
+    // 氢核脉冲：不再画圆，改为在脉冲峰值撒一小团雾（见 corePulseState 注释）
+    const corePulse = stepCorePulse(this.corePulseState, delta, this.fxRng);
+    if (corePulse > 0) {
+      if (!this.corePulseFired) {
+        this.corePulseFired = true;
+        this.emitVapor(
+          'GM',
+          this.player.x,
+          this.player.y,
+          this.fxRng.float() * Math.PI * 2,
+          this.orbitColor,
+          0.3
+        );
+      }
+    } else if (this.corePulseFired) {
+      this.corePulseFired = false;
+    }
     this.enforceDiamondBounds();
     // 护盾自然衰减（v0.2.2）：停止获取即流失，护盾不再是永久存档
     if (gameState.shieldHp > 0) {
@@ -1414,15 +1450,23 @@ export class GameScene extends Phaser.Scene {
         * (1 - heatBoon / 100) * this.weaponMods.heatMult * this.evolutionStats.heatMult;
       gameState.temperature = Math.min(100, gameState.temperature + rise);
     } // 自然散热已移除（v0.2.2）：温度只升不降——还原注入/里程碑/水池是唯一降温手段
-    // 高温危险脉冲：单一常驻圆做程序化脉动（此前每帧新建圆+补间，60 个/秒叠加成红色残影涂抹）
+    // 高温危险表现：从核心逸散红雾（旧版是一个跟着玩家缩放的圆，见 heatPuffTimer 注释）。
+    // 温度越高越密：>50% 开始冒，100% 时约 0.3s 一团；低于阈值立刻停。
     if (heatRatio > 0.5) {
-      const pulse = (Math.sin(this.time.now * 0.006) + 1) / 2;
-      this.heatPulseViz.setVisible(true)
-        .setPosition(this.player.x, this.player.y)
-        .setFillStyle(0xff4d6d, (heatRatio - 0.5) * 0.07)
-        .setScale(1 + 0.8 * pulse);
-    } else if (this.heatPulseViz.visible) {
-      this.heatPulseViz.setVisible(false);
+      this.heatPuffTimer -= delta / 1000;
+      if (this.heatPuffTimer <= 0) {
+        this.heatPuffTimer = 0.6 - (heatRatio - 0.5) * 0.6;
+        this.emitVapor(
+          'GM',
+          this.player.x,
+          this.player.y,
+          this.fxRng.float() * Math.PI * 2,
+          HEAT_TINT,
+          0.4 + (heatRatio - 0.5) * 0.6
+        );
+      }
+    } else {
+      this.heatPuffTimer = 0;
     }
     // 温度分级机制（设计文档 §6.1）：临界震屏预警 / 熔毁倒计时重创
     if (gameState.temperature >= 95) {
@@ -1527,8 +1571,6 @@ export class GameScene extends Phaser.Scene {
     this.playerLightPool.setColor(this.orbitColor);
     this.playerLightPool.setIntensityScale(profile.glowAlpha * (settings.ambientEnabled ? 1 : 0));
     this.playerInnerGlow.setPosition(this.player.x, this.player.y).setFillStyle(this.orbitColor, playerGlow(0.18)).setDepth(depthFromXZ(this.player.y, 98));
-    // 氢核脉冲跟随玩家与状态色（间隔/脉冲推进在 update 里，走 fxRng）
-    this.corePulse.setPosition(this.player.x, this.player.y).setColor(this.orbitColor);
     this.playerGlowOuter.setPosition(this.player.x, this.player.y).setFillStyle(this.orbitColor, playerGlow(0.06)).setDepth(depthFromXZ(this.player.y, 97));
     this.player.setDepth(depthFromXZ(this.player.y, 100));
     // Glow 滤镜颜色随状态色（氧化/还原/染色）实时同步
@@ -1560,71 +1602,17 @@ export class GameScene extends Phaser.Scene {
    * （既不是固定路径，也不是逐帧白噪声）。
    *
    * `tier` 只影响数量与余韵，不减少真实攻击范围与判定。
+   *
+   * 【已移除：常态环境雾】原 `pumpAmbientMist()` 每 1.25s 在相机内随机撒 2 团
+   * GM 微粒，让空闲画面也有薄雾。用户 m03170 要求「移除自然生成的环境雾」，
+   * 于是连同 `MIST_TINTS` 色调表、`ambientMistTimer` 字段与 quality 里的
+   * `vaporAmbientRate` 档位参数一起删除。理由三条：
+   *   1. 它是「自然生成」的雾，与新方向（雾只作为事件的产物）直接冲突；
+   *   2. 它是纯成本：这些粒子大多落在画面边缘、肉眼无从辨认，却照样进
+   *      累积与合成；
+   *   3. 它污染了「雾 = 发生了什么」的读法 —— 玩家分不清一团雾是环境还是
+   *      自己刚打出的效果。
    */
-  /** 常态环境雾的下一跳倒计时（秒）。0 = 现在就撒。 */
-  private ambientMistTimer = 0;
-
-  /**
-   * 常态环境雾播撒（用户指令 2026-10-17）。
-   *
-   * 此前雾只在命中 / 冲刺 / 受击这些事件里冒出来，平时画面是干净的地砖，
-   * 于是「云雾粒子效果未见」。这里在相机可视范围内随机撒 GM 档微粒：
-   * 速度极低、寿命长、数量少，单次看不出来，摊开后整屏始终有薄雾。
-   *
-   * 用累加器而不是 setInterval：暂停 / 读卡 / 帧率骤降时不会补发，
-   * 恢复后也只会撒一次，不会攒出一串爆发。
-   *
-   * 随机一律走 `fxRng`（表现源）而非 `rng`（战斗源）：环境雾是纯表现，
-   * 吃战斗随机会让「有没有雾」改变同 runSeed 下的战斗序列，违反规格
-   * §D「表现 RNG 与战斗 RNG 分离」。每拍 2 团 × 3 次抽样 = 6 抽、1.25s
-   * 一拍 —— 落在战斗 rng 上是实打实的序列污染。
-   */
-  private pumpAmbientMist(deltaMs: number): void {
-    const rate = getVisualProfile().vaporAmbientRate;
-    if (rate <= 0) return;
-    const cam = this.cameras.main;
-    const vw = cam.worldView.width;
-    const vh = cam.worldView.height;
-    if (vw <= 0 || vh <= 0) return;
-    // 亮色光雾下每团的视觉权重更高，频率与团数一起减半（4 团/0.95s →
-    // 2 团/1.25s，约 −58%）——**稀疏是避免糊成团块的主要手段**，比压暗雾色
-    // 更有效：团块是「相邻核首尾相接」的结果，拉长间隔就断开它们。
-    //
-    // 单团密度保持 rate*0.5（与原值一致）—— 稀疏靠频率与团数，不靠把单团
-    // 堆得更淡，否则雾会退化成几乎看不见的薄纱。
-    this.ambientMistTimer -= deltaMs / 1000;
-    if (this.ambientMistTimer > 0) return;
-    // 钳位到「一拍」：长帧（卡顿 / 切页回来 / 读图）之后 timer 会深度为负，
-    // 裸 `+= 1.25` 等于留了一笔**负债**，之后每帧补发 2 团直到慢慢追平 ——
-    // 追平期每帧多出约 30 粒，画面直接糊成灰墙。语义不变：错过的时间不
-    // 补发，下一拍从满格重新计时。
-    this.ambientMistTimer = Math.min(this.ambientMistTimer + 1.25, 1.25);
-    const cx = cam.scrollX + cam.width / 2;
-    const cy = cam.scrollY + cam.height / 2;
-    /*
-     * 两团，错开位置与色调，避免读出「固定路径的规律」。
-     *
-     * 色调一律走**冷灰**系（原来的 0x67e8f9 是亮青）——雾层已是亮色光雾，
-     * 再撒亮青微粒只会在灰雾里漂浮一片青色光点，「太亮」照旧。
-     * 色相只留一点点青灰倾向，与雾层本身一致；亮度由 `mixFogTint` 归一，
-     * 改这些颜色值不影响雾的 luma。
-     *
-     * 位置/角度取自 `fxRng`（表现源），与 `FxPool` 的表现随机同源：
-     * 环境雾是纯表现层，吃战斗 RunRng 会让同 runSeed 的战斗随机序列
-     * 随「画面上有没有雾」漂移。
-     */
-    for (let k = 0; k < 2; k += 1) {
-      this.emitVapor(
-        'GM',
-        cx + (this.fxRng.float() - 0.5) * vw * 1.25,
-        cy + (this.fxRng.float() - 0.5) * vh * 1.25,
-        this.fxRng.float() * Math.PI * 2,
-        MIST_TINTS[k],
-        rate * 0.5
-      );
-    }
-  }
-
   private emitVapor(
     tier: 'G0' | 'G1' | 'G2' | 'G3' | 'GM',
     x: number,
@@ -2000,23 +1988,9 @@ export class GameScene extends Phaser.Scene {
       targets: gridTile, alpha: { from: 0.64, to: 0.8 },
       duration: 6500, yoyo: true, repeat: -1, ease: 'Sine.inOut'
     });
-    // Grid glow highlights at intersections
-    for (let i = 0; i < 8; i += 1) {
-      const gx = this.rng.between(200, this.worldWidth - 200);
-      const gy = this.rng.between(200, this.worldHeight - 200);
-      const glow = this.add.circle(gx, gy, 60, 0x06b6d4, 0.03)
-        .setBlendMode(Phaser.BlendModes.ADD)
-        .setDepth(-1);
-      this.tweens.add({
-        targets: glow,
-        alpha: { from: 0.015, to: 0.06 },
-        scale: { from: 0.8, to: 1.6 },
-        duration: this.rng.between(2000, 4000),
-        yoyo: true,
-        repeat: -1,
-        ease: 'Sine.inOut'
-      });
-    }
+    // 交点辉光已移除：原来是 8 个 ADD 圆 + scale 0.8→1.6 的无限 tween。
+    // 用户 m03170 明确「不保留单纯圆形环的缩放、平移类特效」，而且这 8 个
+    // 永久对象在 alpha 0.015–0.06 的区间里几乎读不出来，纯粹是每帧的批处理成本。
   }
 
   private createOrbitSystem(): void {
@@ -4481,7 +4455,6 @@ export class GameScene extends Phaser.Scene {
     this.projectiles = [];
     this.enemyProjectiles.forEach((p) => p.view.destroy());
     this.enemyProjectiles = [];
-    this.acidPools.forEach((p) => p.view.destroy());
     this.acidPools = [];
     this.deathResidue.clear();
     this.bombs.forEach((p) => p.view.destroy());
@@ -7076,26 +7049,31 @@ export class GameScene extends Phaser.Scene {
   }
 
   private spawnAcidPool(x: number, y: number): void {
-    const halo = this.add.circle(x, y, 110, 0x5cffb1, 0.04)
-      .setBlendMode(Phaser.BlendModes.ADD);
-    const view = this.add.circle(x, y, 90, 0x5cffb1, 0.16)
-      .setStrokeStyle(3, 0x5cffb1, 0.6)
-      .setBlendMode(Phaser.BlendModes.ADD);
-    this.acidPools.push({ view, halo, radius: 90, ttl: 6, tick: 0 });
+    // 落点先炸开一团（G1 档：数量中等、余韵长），之后每 0.45s 补一小团，
+    // 让雾在整个 6s 存活期内都「还在」而不是开局一团然后散尽。
+    this.emitVapor('G1', x, y, this.fxRng.float() * Math.PI * 2, ACID_TINT, 1.1);
+    this.acidPools.push({ x, y, radius: 90, ttl: 6, tick: 0, puffIn: 0.45 });
   }
 
   private updateAcidPools(delta: number): void {
     this.acidPools = this.acidPools.filter((pool) => {
       pool.ttl -= delta;
-      pool.halo.setPosition(pool.view.x, pool.view.y);
-      pool.view.setAlpha(0.08 + Math.min(0.4, (pool.ttl / 6) * 0.4));
-      pool.halo.setAlpha(0.02 + Math.min(0.03, (pool.ttl / 6) * 0.03));
-      if (pool.ttl <= 0) {
-        pool.halo.destroy();
-        pool.view.destroy();
-        return false;
+      if (pool.ttl <= 0) return false;
+      // 持续补撒：雾本身会漂移/衰减，不补的话 2s 后就只剩一团淡影，
+      // 而伤害判定整整持续 6s —— 玩家会「看不见却一直在掉血」。
+      pool.puffIn -= delta / 1000;
+      if (pool.puffIn <= 0) {
+        pool.puffIn = 0.45;
+        this.emitVapor(
+          'GM',
+          pool.x + (this.fxRng.float() - 0.5) * pool.radius,
+          pool.y + (this.fxRng.float() - 0.5) * pool.radius * 0.6,
+          this.fxRng.float() * Math.PI * 2,
+          ACID_TINT,
+          0.7
+        );
       }
-      if (Phaser.Math.Distance.Between(this.player.x, this.player.y, pool.view.x, pool.view.y) < pool.radius) {
+      if (Phaser.Math.Distance.Between(this.player.x, this.player.y, pool.x, pool.y) < pool.radius) {
         pool.tick -= delta;
         if (pool.tick <= 0) {
           pool.tick = 1.2;
@@ -8241,6 +8219,28 @@ export class GameScene extends Phaser.Scene {
       gx.lineTo(x + w / 2, y);
       gx.closePath();
       gx.fillPath();
+      // 垂直化（v0.2.4，用户 m03170「房间看起来太扁，改成垂直的正常样式」）：
+      // 侧壁此前是两块纯色梯形，除了整体色差没有任何「竖直方向」的信息，
+      // 于是整块读作一张压扁的贴图。这里补两样只在竖直面上成立的东西——
+      // ① 两条水平层理线（沿侧壁等距横切，像岩层/货架层板，只在立面上成立）；
+      // ② 前棱的高光竖线（把左右两个面的交界读成一条真实的角）。
+      // 两者都随 lift 等比分布，所以块越高越像墙，矮台自然什么都不会画。
+      if (lift > 0) {
+        gx.lineStyle(1, rim, 0.16);
+        for (let step = 1; step <= 2; step += 1) {
+          const yy = y + h / 2 - (lift * step) / 3;
+          gx.beginPath();
+          gx.moveTo(x - w / 2, y - (lift * step) / 3);
+          gx.lineTo(x, yy);
+          gx.lineTo(x + w / 2, y - (lift * step) / 3);
+          gx.strokePath();
+        }
+        gx.lineStyle(1.4, rim, 0.3);
+        gx.beginPath();
+        gx.moveTo(x, y + h / 2 - lift);
+        gx.lineTo(x, y + h / 2);
+        gx.strokePath();
+      }
       // 斜纹警示（仅不可通过的块）：顶面画两条低透明度斜线，与地面的"网格通透"
       // 形成对比。Hades 对不可走区域的惯用做法也是纹理密度差而非颜色突变——
       // 颜色突变会被误读成"另一种地面"，密度差才读作"这里不能走"。

@@ -79,8 +79,8 @@ describe('体积化地形与实物瓦片（v0.2.3）', () => {
     expect(gen.blocks.length).toBeGreaterThan(10);
     const biomeById = new Map(BIOMES.map((b) => [b.id, b]));
     for (const blk of gen.blocks.slice(0, 30)) {
-      expect(blk.height).toBeGreaterThanOrEqual(12);
-      expect(blk.height).toBeLessThanOrEqual(28);
+      // 三档：12（可走上的浅台）/ 34 / 48（v0.2.4 加高，用户要求「改成垂直的正常样式」）
+      expect([12, 34, 48]).toContain(blk.height);
       // 顶面色属于该格群系 accent（查 tint 同色的群系）
       const biome = biomeById.get(blk.biomeId);
       expect(biome).toBeDefined();

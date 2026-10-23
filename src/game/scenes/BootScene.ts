@@ -3,6 +3,7 @@ import { loadGameAssets } from '../utils/AssetLoader';
 import { loadProfileFromStorage } from '../state/ProfileState';
 import { bakeIconTextures, type IconBakeReport } from '../visual/IconBaker';
 import { ensureFallbackTextures, TERRAIN_TEXTURE_KEYS } from '../utils/TextureGuard';
+import { bakeFogClusters } from '../fx/fogClusters';
 
 /**
  * 加载泵兜底（v0.2.3.1）：Loader 的推进完全依赖 SceneEvents.UPDATE（由 RAF 驱动）。
@@ -154,5 +155,9 @@ export class BootScene extends Phaser.Scene {
       ctx.fill();
       ctx.filter = 'none';
     });
+
+    // 雾团簇纹理（4 个变体）：一颗粒子 = 一张多团合并的贴图。
+    // 与上面几张一样是**预烘焙**——运行时只做位置/缩放的字段直写。
+    bakeFogClusters(this);
   }
 }
