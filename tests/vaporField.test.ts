@@ -362,3 +362,68 @@ describe('T08 演出档参数', () => {
     expect(DEFAULT_FLOW.regenHz).toBeGreaterThan(0);
   });
 });
+describe('实体穿过雾气要「挥散」', () => {
+  const gm = (x: number, y: number): EmitParams => ({
+    count: 24,
+    x,
+    y,
+    angle: 0,
+    spread: Math.PI * 2,
+    speedMin: 2,
+    speedMax: 6,
+    lifeMin: 3,
+    lifeMax: 4,
+    sizeMin: 10,
+    sizeMax: 20,
+    tint: 0xffffff,
+    cosmetic: false
+  });
+
+  /** 造一片静止的雾：速度极小，流场对它的位移可忽略。 */
+  const settle = (fx: VaporField): void => {
+    fx.emit(gm(0, 0));
+    for (let i = 0; i < 12; i += 1) fx.update(1 / 60);
+  };
+
+  it('没有扰动源时，粒子不会被推开', () => {
+    const fx = new VaporField(undefined, 1234);
+    settle(fx);
+    const before = fx.particles.map((p) => ({ x: p.x, y: p.y }));
+    fx.update(1 / 60);
+    const moved = fx.particles.map((p, i) => Math.hypot(p.x - before[i].x, p.y - before[i].y));
+    // 只受流场与初速：单帧位移应是「小」的量级
+    expect(Math.max(...moved)).toBeLessThan(1.5);
+  });
+
+  it('移动的实体把附近的雾向外推开（挥散）', () => {
+    const fx = new VaporField(undefined, 4321);
+    settle(fx);
+    const near = fx.particles.filter((p) => Math.hypot(p.x, p.y) < 60);
+    expect(near.length).toBeGreaterThan(0);
+
+    fx.pushers.push({ x: 0, y: 0, vx: 320, vy: 0, r: 130, strength: 0.9 });
+    const before = fx.particles.map((p) => ({ x: p.x, y: p.y }));
+    fx.update(1 / 60);
+
+    // 每个粒子都应**远离**扰动源中心（径向距离变大），而不是被吸过去
+    let outward = 0;
+    fx.particles.forEach((p, i) => {
+      const d0 = Math.hypot(before[i].x, before[i].y);
+      const d1 = Math.hypot(p.x, p.y);
+      if (d1 > d0) outward += 1;
+    });
+    expect(outward).toBe(fx.particles.length);
+  });
+
+  it('扰动源清空后立刻停止影响（场景每帧重填列表）', () => {
+    const fx = new VaporField(undefined, 99);
+    settle(fx);
+    fx.pushers.push({ x: 0, y: 0, vx: 320, vy: 0, r: 130, strength: 0.9 });
+    fx.update(1 / 60);
+    const kicked = fx.particles.map((p) => Math.hypot(p.vx, p.vy));
+    fx.pushers.length = 0;
+    for (let i = 0; i < 30; i += 1) fx.update(1 / 60);
+    const after = fx.particles.map((p) => Math.hypot(p.vx, p.vy));
+    expect(Math.max(...after)).toBeLessThan(Math.max(...kicked));
+  });
+});

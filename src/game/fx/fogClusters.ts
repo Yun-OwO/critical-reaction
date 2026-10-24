@@ -30,8 +30,17 @@ import Phaser from 'phaser';
  * 不规则的，不会读成一个圆。
  */
 
-/** 簇纹理的边长（像素）。粒子缩放按它换算，改这里必须同步 `VaporRenderer.sync()` 的除数。 */
-export const FOG_CLUSTER_PX = 64;
+/**
+ * 簇纹理的边长（像素）。
+ *
+ * 32 是**故意压低的分辨率**（用户：「雾粒可进一步粗糙，使用极低分辨率渲染」）：
+ * 贴图烘焙得越小，放大到屏幕尺寸时每颗子像素块越大，雾看起来越粗粝；配合
+ * `bakeFogClusters()` 里的 `NEAREST` 采样，边缘会出现硬边阶跃，读起来就是
+ * 「低分辨率渲染出来的颗粒」，而不是被插值抹平的软圆斑。
+ * 粒子在屏幕上的尺寸由 `VaporRenderer.sync()` 用 `p.size × 1.7` 直接给定，
+ * 与这个常量无关 —— 它只决定**采样精度**，不决定显示大小。
+ */
+export const FOG_CLUSTER_PX = 32;
 
 /** 四种变体：3 / 4 / 5 / 6 团。粒子按池内序号轮转，保证同屏分布均匀且**可复现**。 */
 export const FOG_CLUSTER_KEYS = [
@@ -93,6 +102,10 @@ export function bakeFogClusters(scene: Phaser.Scene): void {
       ctx.fill();
     }
     ctx.globalAlpha = 1;
+    // NEAREST：把 32px 的贴图放大到 15–44px 时不插值，硬边阶跃直接可见 ——
+    // 这正是「粗糙 + 极低分辨率」要的效果（LINEAR 会把方角抹成软圆斑，
+    // 反而回到「太规整」）。
+    tex.setFilter(Phaser.Textures.FilterMode.NEAREST);
     tex.refresh();
   });
 }

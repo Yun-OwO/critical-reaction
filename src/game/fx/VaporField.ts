@@ -398,6 +398,29 @@ export interface VaporParticle {
   phase: number;
 }
 
+/**
+ * 扰动源：正在穿过雾的实体（玩家 / 会动的敌人 / Boss）。
+ *
+ * 用户 m03170 之后的追加要求：「雾气目前使用太规整，不符合物体穿过会
+ * 『挥散』雾气、使其变形的效果」。原本雾只受自身流场驱动，任何实体穿过
+ * 它都是「穿过去、雾纹丝不动」——本接口就是补上这个缺失的耦合。
+ *
+ * 每帧由场景填一次（`GameScene.collectVaporPushers()`），**只放正在移动的
+ * 实体**（速度低于阈值的不放）：站定不动的怪不该在雾里凿出一个洞，
+ * 那会读成「雾有个固定的洞」而不是「被撞开又合拢」。
+ */
+export interface VaporPusher {
+  x: number;
+  y: number;
+  /** 世界坐标下的速度（单位/秒），来自实体上一帧的位移。 */
+  vx: number;
+  vy: number;
+  /** 影响半径（世界单位）。 */
+  r: number;
+  /** 0..1，越大推得越狠。 */
+  strength: number;
+}
+
 /** 发射参数（对应规格 §D1 的分区 INIT 值）。 */
 export interface EmitParams {
   count: number;
@@ -485,6 +508,11 @@ export const EMIT_PRESETS = {
  */
 export class VaporField {
   public readonly particles: VaporParticle[] = [];
+  /**
+   * 本帧的扰动源（由场景每帧重填，见 `VaporPusher`）。
+   * 用调用方复用的数组而不是每帧新建：这里只读，不持有所有权。
+   */
+  public readonly pushers: VaporPusher[] = [];
   private readonly free: VaporParticle[] = [];
   private rng: FxRng;
   private baseCap = 800;
@@ -580,6 +608,31 @@ export class VaporField {
       const a = this.flow.sampleAccel(q.x, q.y);
       q.vx += a.ax * dt;
       q.vy += a.ay * dt;
+      // 实体扰动（「穿过要挥散」）：按「粒子相对实体的方位」推开，力度 = 基础挤压
+      // + 实体沿该方向的速度分量 —— 所以站着不动的实体几乎不推，快速掠过时推得最狠，
+      // 雾被撞开一个缺口、再被流场与浮升慢慢填回，读作「挥散后合拢」。
+      // 衰减用 1 - d²/r²（免 sqrt），方向分量才做一次 sqrt。
+      const np = this.pushers.length;
+      for (let k = 0; k < np; k += 1) {
+        const u = this.pushers[k];
+        const dx = q.x - u.x;
+        const dy = q.y - u.y;
+        const r2 = u.r * u.r;
+        const d2 = dx * dx + dy * dy;
+        if (d2 >= r2 || d2 < 1e-4) continue;
+        const f = 1 - d2 / r2;
+        const inv = 1 / Math.sqrt(d2);
+        const nx = dx * inv;
+        const ny = dy * inv;
+        const along = u.vx * nx + u.vy * ny;
+        const push = u.strength * f * (26 + (along > 0 ? along : 0) * 2.4);
+        q.vx += nx * push * dt;
+        q.vy += ny * push * dt;
+        // 除速度冲量外再做一点点**即时位移**：只给冲量时，粒子要过几帧才离开，
+        // 视觉上像「慢慢让开」；直接挪一点才有「被撞开」的瞬时感。
+        q.x += nx * f * 1.6;
+        q.y += ny * f * 1.6;
+      }
       q.vy -= buoy * dt; // 浮升：负 y 为向上
       q.vx *= decay;
       q.vy *= decay;

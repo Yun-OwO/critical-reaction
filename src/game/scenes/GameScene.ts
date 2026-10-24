@@ -112,6 +112,9 @@ interface RuntimeEnemy {
   view: Phaser.GameObjects.Image;
   aura: Phaser.GameObjects.Image;
   glow: Phaser.GameObjects.Arc;
+  /** 上一帧位置：用来给雾算实体速度（`collectVaporPushers`）。 */
+  prevX: number;
+  prevY: number;
   hp: number;
   maxHp: number;
   speed: number;
@@ -257,6 +260,9 @@ interface RuntimeBoss {
   view: Phaser.GameObjects.Image;
   aura: Phaser.GameObjects.Image;
   glow: Phaser.GameObjects.Arc;
+  /** 上一帧位置：用来给雾算实体速度（`collectVaporPushers`）。 */
+  prevX: number;
+  prevY: number;
   config: import('../data/bosses').BossConfig;
   phase: 1 | 2 | 3;
   slamTimer: number;
@@ -300,6 +306,18 @@ const HEAT_TINT = 0xff4d6d;
 /** 通往下一个房间的门：竖立拱门的宽高（px）。见 `RoomDoor.platform` 注释。 */
 const GATE_W = 132;
 const GATE_H = 196;
+
+/**
+ * 破碎粒子的整体范围倍率。
+ *
+ * 用户追加要求：「破碎粒子效果太小，需改成单粒面积和整体范围 +100%」。
+ * - 整体范围 = `shatterAt` 的 `size`（散布半径）→ **×2**；
+ * - 单粒面积 → **×2**，故线性尺寸 ×√2 ≈ 1.414（0.9 → 1.27，见 `SHATTER_PARTICLE_SCALE`）。
+ * 两处都集中在 `shatterAt` 里，所有调用点自动跟着变，不必逐个改数字。
+ */
+const SHATTER_SPREAD_SCALE = 2;
+/** 单粒子的线性缩放（面积 +100% ⇒ 线性 ×√2）。 */
+const SHATTER_PARTICLE_SCALE = 0.9 * Math.SQRT2;
 
 interface OrbitRing {
   radius: number;
@@ -1128,19 +1146,25 @@ export class GameScene extends Phaser.Scene {
     // 生成的环境雾」。雾只由真实事件产生（命中/冲刺/受击/毒雾/酸池），空闲
     // 画面是干净的地砖 —— 这同时省掉了每 1.25s 一次、每次 2 团 × 26 粒的常态
     // 发射，以及它们带来的累积与合成成本。
+    // 把「正在移动的实体」交给雾场做扰动：雾会被撞开、随后合拢（用户要求
+    // 「物体穿过要挥散、变形」）。只收速度超过阈值的实体 —— 站定不动的不收，
+    // 否则雾里会出现一个不动的洞。放在 vapor.update 之前，因此用的是上一帧位置，
+    // 正好用于求「上一帧位移 / 帧时长 = 速度」。
+    this.collectVaporPushers(delta / 1000);
     this.vapor.update(Math.min(delta / 1000, 1 / 20));
     this.vaporRenderer.resize({
       // cellSize 与 span 决定网格**面积**，而累积/模糊/写像素三处的成本都与格数成正比。
-      // 18 → 24：格数 118²→88²（−44%），累积/模糊/写像素三处同步变便宜。
-      // 24px 仍与微粒核半径同量级（格比粒子大时密度只会落在少数格上，
-      // 上采样后云层呈块状），且真机 1:1 截图确认 24/32px 都没有方格台阶
-      // （Cloud LIN 上采样后 2 遍 3×3 模糊足以抹平格边）。
+      // 18 → 24 → 40：格数 118²→88²→53²（比 18 时 −80%），累积/模糊/写像素同步变便宜。
+      // 40px 已明显大于微粒核半径，云层上采样后是「大块雾」——用户要求「雾粒可进一步
+      // 粗糙，使用极低分辨率渲染」，这里的取舍正对着那条指令：**密度场允许更粗**，
+      // 细节交给颗粒层的 32px NEAREST 簇贴图。真机 1:1 截图确认 24/32px 都没有方格
+      // 台阶（Cloud LIN 上采样 + 2 遍 3×3 模糊足以抹平格边），40px 需要复测确认。
+      cellSize: 40,
       //
       // span 必须按**相机实际可视尺寸**算，不能写死：内部渲染分辨率是 1920×900，
       // zoom=1 时 worldView 就是 1920×900 世界单位。此前按「960 宽」估算取了 560，
       // 结果云雾只罩住画面中间约 58%，两侧完全没有雾——这也是「效果不明显」的
       // 一部分原因。这里改成按视口半宽/半高 + 10% 余量实时算。
-      cellSize: 24,
       span: Math.max(
         this.cameras.main.worldView.width,
         this.cameras.main.worldView.height
@@ -1896,6 +1920,52 @@ export class GameScene extends Phaser.Scene {
     return this.vapor.particles.length;
   }
 
+  /**
+   * 每帧把「正在移动的实体」填进雾场的扰动源列表。
+   *
+   * 速度用**上一帧位移 / 帧时长**求（敌人不是物理体，没有现成的 velocity），
+   * 因此调用点必须在位置更新之后、且每帧都调一次 —— 本方法自己负责在算完
+   * 之后把 `prevX/prevY` 刷新成当前位置。
+   *
+   * 阈值 26 单位/秒：玩家 400、冲刺更高，敌人 speed 通常 90–220，都远高于它；
+   * 被击退/僵直的高速位移也会进列表，正好也能推雾。
+   */
+  private collectVaporPushers(dt: number): void {
+    const list = this.vapor.pushers;
+    list.length = 0;
+    if (!(dt > 0)) return;
+    const inv = 1 / dt;
+    const minSpeed = 26;
+    const playerBody = this.player?.body as Phaser.Physics.Arcade.Body | undefined;
+    if (playerBody) {
+      const vx = playerBody.velocity.x;
+      const vy = playerBody.velocity.y;
+      if (Math.hypot(vx, vy) >= minSpeed) {
+        list.push({ x: this.player.x, y: this.player.y, vx, vy, r: 130, strength: 0.9 });
+      }
+    }
+    for (let i = 0; i < this.enemies.length; i += 1) {
+      const e = this.enemies[i];
+      if (!e.view.visible) continue;
+      const vx = (e.view.x - e.prevX) * inv;
+      const vy = (e.view.y - e.prevY) * inv;
+      e.prevX = e.view.x;
+      e.prevY = e.view.y;
+      if (Math.hypot(vx, vy) < minSpeed * 2) continue;
+      list.push({ x: e.view.x, y: e.view.y, vx, vy, r: 78, strength: 0.75 });
+    }
+    const boss = this.boss;
+    if (boss && boss.view.visible) {
+      const vx = (boss.view.x - boss.prevX) * inv;
+      const vy = (boss.view.y - boss.prevY) * inv;
+      boss.prevX = boss.view.x;
+      boss.prevY = boss.view.y;
+      if (Math.hypot(vx, vy) >= minSpeed) {
+        list.push({ x: boss.view.x, y: boss.view.y, vx, vy, r: 260, strength: 1 });
+      }
+    }
+  }
+
   /** 播放一次玩家挤压（攻击/受击）或拉伸（冲刺），给动作加上重量感。 */
   private playPlayerSquash(strength: number, duration: number, stretch = false): void {
     // 已在播放时不打断更强烈的形变
@@ -2276,6 +2346,8 @@ export class GameScene extends Phaser.Scene {
       view: enemy,
       aura,
       glow: enemyGlow,
+      prevX: pos.x,
+      prevY: pos.y,
       hp,
       maxHp: hp,
       electronLayers: layers,
@@ -6568,15 +6640,15 @@ export class GameScene extends Phaser.Scene {
       const arc = target.orbitArcs[index];
       if (!arc.visible) continue;
       for (let shard = 0; shard < 4; shard += 1) {
-        const particle = this.add.circle(arc.x, arc.y, 3, shard % 2 === 0 ? 0xff5c7a : 0xfde047)
+        const particle = this.add.circle(arc.x, arc.y, 5, shard % 2 === 0 ? 0xff5c7a : 0xfde047)
           .setBlendMode(Phaser.BlendModes.ADD);
         this.tweens.add({
           targets: particle,
-          x: arc.x + this.rng.between(-46, 46),
-          y: arc.y + this.rng.between(-46, 46),
+          x: arc.x + this.rng.between(-92, 92),
+          y: arc.y + this.rng.between(-92, 92),
           alpha: 0,
-          scale: 0.2,
-          duration: 260,
+          scale: 0.25,
+          duration: 300,
           onComplete: () => particle.destroy()
         });
       }
@@ -6642,13 +6714,13 @@ export class GameScene extends Phaser.Scene {
     n = 14,
     o: { size?: number; speed?: number; life?: number; up?: number } = {}
   ): void {
-    this.fx.burst(x, y, o.size ?? 84, n, tint, {
+    this.fx.burst(x, y, (o.size ?? 84) * SHATTER_SPREAD_SCALE, n, tint, {
       tex: FX_TEX.shard,
       speed: o.speed ?? 2.6,
       up: o.up ?? 0.45,
       g: 900,
       life: o.life ?? 0.5,
-      size: 0.9,
+      size: SHATTER_PARTICLE_SCALE,
       a0: 1,
       a1: 0
     });
@@ -6715,13 +6787,13 @@ export class GameScene extends Phaser.Scene {
       const shardColor = target.glow.fillColor || 0x8a94a6;
       this.shatterAt(x, y, shardColor, target.isElite ? 26 : 16, { size: 96, life: 0.55, up: 0.5 });
       // 少数几片亮色晶体在碎屑里闪一下，避免整批碎屑色发闷（仍不是圆环）
-      this.fx.burst(x, y, 64, target.isElite ? 6 : 4, 0xd8f4ff, {
+      this.fx.burst(x, y, 64 * SHATTER_SPREAD_SCALE, target.isElite ? 6 : 4, 0xd8f4ff, {
         tex: FX_TEX.shard,
         speed: 3.1,
         up: 0.8,
         g: 700,
         life: 0.32,
-        size: 0.6,
+        size: 0.6 * Math.SQRT2,
         a0: 0.95,
         a1: 0
       });
@@ -7360,6 +7432,7 @@ export class GameScene extends Phaser.Scene {
       .setDepth(1));
     const boss: RuntimeBoss = {
       view, aura, glow: bossGlow,
+      prevX: pos.x, prevY: pos.y,
       config: bossConfig, phase: 1, slamTimer: 2.5, slamTelegraph: null,
       orbits, orbitArcs, orbitRings, orbitAngle: 0, shotTimer: 3,
       aoeTimer: 6, splitTimer: 10, meltdownTimer: 60, stunTimer: 0, specialtyTimer: 5, layer
