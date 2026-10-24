@@ -17,6 +17,7 @@ import { resolveIconName } from '../visual/iconPaths';
 import { BALANCE } from '../data/balance';
 import { getSettings } from '../state/SettingsState';
 import { describeLoad } from '../combat/load';
+import { HUD_FONT } from '../visual/bitmapFont';
 import {
   computeGeometryScale,
   computeTouchControlLayout,
@@ -32,12 +33,21 @@ import {
 
 let persistentTouchEnabled = false;
 
-/** 仅在文本变化时才 setText（Phaser Text.setText 会无条件重光栅化画布，每帧调用是严重 CPU 浪费）。 */
-function setTextSafe(text: Phaser.GameObjects.Text, value: string): void {
+/** 仅是值变化时才 setText（Phaser Text.setText 会无条件重光栅化画布，每帧调用是严重 CPU 浪费）。 */
+function setTextSafe(text: Phaser.GameObjects.Text | Phaser.GameObjects.BitmapText, value: string): void {
   if (text.text !== value) text.setText(value);
 }
 
-function setColorSafe(text: Phaser.GameObjects.Text, value: string): void {
+/**
+ * 颜色写入。`Text` 走 `style.color`，`BitmapText` 走 tint —— 后者只能整体染色，
+ * 正好覆盖 HUD 读数「单一颜色」的用法（见 visual/bitmapFont.ts 的说明）。
+ */
+function setColorSafe(text: Phaser.GameObjects.Text | Phaser.GameObjects.BitmapText, value: string): void {
+  if (text instanceof Phaser.GameObjects.BitmapText) {
+    const tint = parseInt(value.replace('#', ''), 16);
+    if (text.tintTopLeft !== tint) text.setTint(tint);
+    return;
+  }
   if (text.style.color !== value) text.setColor(value);
 }
 
@@ -64,18 +74,18 @@ export class UIScene extends Phaser.Scene {
   private freeElectronText!: Phaser.GameObjects.Text;
   private dashText!: Phaser.GameObjects.Text;
   private eventText!: Phaser.GameObjects.Text;
-  private electronDeltaText!: Phaser.GameObjects.Text;
+  private electronDeltaText!: Phaser.GameObjects.BitmapText;
   private bossNameText!: Phaser.GameObjects.Text;
   private weaponText!: Phaser.GameObjects.Text;
   /** 哈迪斯式紧凑数值：条右血量 / 电子数 / 模式芯片 / 右下样本负载催化 */
-  private hpValText!: Phaser.GameObjects.Text;
-  private electronValText!: Phaser.GameObjects.Text;
+  private hpValText!: Phaser.GameObjects.BitmapText;
+  private electronValText!: Phaser.GameObjects.BitmapText;
   private modeChipText!: Phaser.GameObjects.Text;
   /** 局内样本读数（常驻）。 */
-  private couponText!: Phaser.GameObjects.Text;
-  private sampleValText!: Phaser.GameObjects.Text;
-  private loadValText!: Phaser.GameObjects.Text;
-  private catalValText!: Phaser.GameObjects.Text;
+  private couponText!: Phaser.GameObjects.BitmapText;
+  private sampleValText!: Phaser.GameObjects.BitmapText;
+  private loadValText!: Phaser.GameObjects.BitmapText;
+  private catalValText!: Phaser.GameObjects.BitmapText;
   /** 祝福图标芯片列（左缘）：菱形底 + 图标 + 等级徽标 */
   private boonChipLayer!: Phaser.GameObjects.Container;
   private boonChipKey = '';
@@ -86,7 +96,7 @@ export class UIScene extends Phaser.Scene {
   private devOverlayTextAt = 0;
   /** HUD 连续数值（温度/冷却读秒）上次重画的时刻（毫秒）—— 见 refresh 里的节流说明。 */
   private hudTextAt = 0;
-  private tempLabel!: Phaser.GameObjects.Text;
+  private tempLabel!: Phaser.GameObjects.BitmapText;
   private tempStateLabel!: Phaser.GameObjects.Text;
   // ---- EHP 血条 ----
   private ehpBarFill!: Phaser.GameObjects.Rectangle;
@@ -203,9 +213,10 @@ export class UIScene extends Phaser.Scene {
     this.shieldBarFill = this.add.rectangle(barX + 1, barY - 6 * s, this.ehpBarW - 2, 5 * s, STATE_COLORS.shield, 0.95)
       .setOrigin(0, 0).setDepth(11);
     // 哈迪斯式血量：条右侧纯数值（护盾以 +N 追加），不再写句子
-    this.hpValText = this.add.text(barX + this.ehpBarW + 14 * s, barY + 10 * s, '', {
-      color: '#FFFFFF', fontFamily: 'monospace', fontSize: `${Math.round(15 * fs)}px`
-    }).setOrigin(0, 0.5).setDepth(12);
+    // 位图字体：同一张图集，多个读数共用一张纹理，不再逐字段中断批处理。
+    // 字号与位置与改造前完全一致（UI 基线冻结），只是渲染方式换了。
+    this.hpValText = this.add.bitmapText(barX + this.ehpBarW + 14 * s, barY + 10 * s, HUD_FONT, '', Math.round(15 * fs))
+      .setOrigin(0, 0.5).setDepth(12).setTint(0xffffff);
 
     // ---- 电子轨道生命核心（§14.3）：置于血条左上方，成为左下角的视觉锚点 ----
     const coreX = barX + coreR + 4 * s;
@@ -213,18 +224,16 @@ export class UIScene extends Phaser.Scene {
     this.electronCore = new ElectronCoreWidget(this, coreX, coreY, coreR);
 
     // 哈迪斯式紧凑数值：图标+数值（细节全部收进状态面板 ☰）
-    this.electronValText = this.add.text(coreX + coreR + 12 * s, coreY, '', {
-      color: '#FFFFFF', fontFamily: 'monospace', fontSize: `${Math.round(16 * fs)}px`, fontStyle: 'bold'
-    }).setOrigin(0, 0.5).setDepth(12);
+    this.electronValText = this.add.bitmapText(coreX + coreR + 12 * s, coreY, HUD_FONT, '', Math.round(16 * fs))
+      .setOrigin(0, 0.5).setDepth(12).setTint(0xffffff);
     this.modeChipText = this.add.text(coreX + coreR + 84 * s, coreY, '', {
       color: '#FF8A4C', fontFamily: 'monospace', fontSize: `${Math.round(14 * fs)}px`, fontStyle: 'bold'
     }).setOrigin(0, 0.5).setDepth(12);
 
     // 样本读数（局内货币）：必须常驻可见，否则整个投资闭环玩家算不清账。
     // 放在模式芯片正下方，不挤占温度计那一列。
-    this.couponText = this.add.text(coreX + coreR + 84 * s, coreY + 20 * s, '', {
-      color: '#67E8F9', fontFamily: 'monospace', fontSize: `${Math.round(13 * fs)}px`
-    }).setOrigin(0, 0.5).setDepth(12);
+    this.couponText = this.add.bitmapText(coreX + coreR + 84 * s, coreY + 20 * s, HUD_FONT, '', Math.round(13 * fs))
+      .setOrigin(0, 0.5).setDepth(12).setTint(0x67e8f9);
 
     // dashText 跟着血条底缘走：直接写 barY + 34*s 在 20:9（H=864）上会
     // 距底仅 27px，触屏端再被摇杆/按钮区吃掉就直接出屏。
@@ -262,9 +271,9 @@ export class UIScene extends Phaser.Scene {
       this.tempTicks.lineTo(thermoX + 18 * s + (major ? 8 : 4) * s, ty);
       this.tempTicks.strokePath();
     }
-    this.tempLabel = this.add.text(thermoX + 9 * s, thermoTop - 26 * s, '', {
-      color: '#67E8F9', fontFamily: 'monospace', fontSize: `${Math.round(14 * fs)}px`
-    }).setOrigin(0.5).setDepth(12);
+    // 温度读数用位图字体（纯数字 + °）；状态标签含中文，仍走 Text。
+    this.tempLabel = this.add.bitmapText(thermoX + 9 * s, thermoTop - 26 * s, HUD_FONT, '', Math.round(14 * fs))
+      .setOrigin(0.5).setDepth(12).setTint(0x67e8f9);
     this.tempStateLabel = this.add.text(thermoX + 9 * s, thermoBottom + 8 * s, '', {
       color: '#5CFFB1', fontFamily: 'monospace', fontSize: `${Math.round(12 * fs)}px`
     }).setOrigin(0.5).setDepth(12);
@@ -289,9 +298,8 @@ export class UIScene extends Phaser.Scene {
     this.eventText = this.add.text(W / 2, 140 * s, '', {
       color: '#FDE047', fontFamily: 'monospace', fontSize: `${Math.round(22 * fs)}px`
     }).setOrigin(0.5).setAlpha(0).setDepth(12);
-    this.electronDeltaText = this.add.text(barX + this.ehpBarW + 14 * s, barY - 30 * s, '', {
-      color: '#67E8F9', fontFamily: 'monospace', fontSize: `${Math.round(20 * fs)}px`, fontStyle: 'bold'
-    }).setOrigin(0, 0.5).setAlpha(0).setDepth(12);
+    this.electronDeltaText = this.add.bitmapText(barX + this.ehpBarW + 14 * s, barY - 30 * s, HUD_FONT, '', Math.round(20 * fs))
+      .setOrigin(0, 0.5).setAlpha(0).setDepth(12).setTint(0x67e8f9);
     this.weaponText = this.add.text(W / 2, H - 34 * s, '', {
       color: '#A0A0A0', fontFamily: 'monospace', fontSize: `${Math.round(14 * fs)}px`
     }).setOrigin(0.5, 1).setAlpha(0).setDepth(12);
@@ -299,15 +307,12 @@ export class UIScene extends Phaser.Scene {
     this.boonChipLayer = this.add.container(0, 0).setDepth(12);
     this.boonChipKey = '';
     // 哈迪斯式右下数值行：样本 ◆ / 负载 ▲ / 催化 ✦（右对齐链，图标+数值）
-    this.sampleValText = this.add.text(this.hudRightVal, H - 22 * s, '', {
-      color: '#FDE047', fontFamily: 'monospace', fontSize: `${Math.round(14 * fs)}px`
-    }).setOrigin(1, 1).setDepth(12);
-    this.loadValText = this.add.text(this.hudRightVal, H - 22 * s, '', {
-      color: '#D4E8EE', fontFamily: 'monospace', fontSize: `${Math.round(14 * fs)}px`
-    }).setOrigin(1, 1).setDepth(12);
-    this.catalValText = this.add.text(this.hudRightVal, H - 22 * s, '', {
-      color: '#5CFFB1', fontFamily: 'monospace', fontSize: `${Math.round(14 * fs)}px`
-    }).setOrigin(1, 1).setDepth(12);
+    this.sampleValText = this.add.bitmapText(this.hudRightVal, H - 22 * s, HUD_FONT, '', Math.round(14 * fs))
+      .setOrigin(1, 1).setDepth(12).setTint(0xfde047);
+    this.loadValText = this.add.bitmapText(this.hudRightVal, H - 22 * s, HUD_FONT, '', Math.round(14 * fs))
+      .setOrigin(1, 1).setDepth(12).setTint(0xd4e8ee);
+    this.catalValText = this.add.bitmapText(this.hudRightVal, H - 22 * s, HUD_FONT, '', Math.round(14 * fs))
+      .setOrigin(1, 1).setDepth(12).setTint(0x5cffb1);
     this.hudRightVal = this.hudRightEdge(W, s);
     this.sampleValText.setPosition(this.hudRightVal, H - 22 * s);
     // 开发者调试叠层：右上角小字（FPS / 敌人数 / 碰撞箱），默认隐藏
@@ -787,11 +792,9 @@ export class UIScene extends Phaser.Scene {
 
   private showElectronDelta(delta: number, color: string): void {
     this.tweens.killTweensOf(this.electronDeltaText);
-    this.electronDeltaText
-      .setText(`${delta > 0 ? '+' : ''}${delta} e\u207B`)
-      .setColor(color)
-      .setAlpha(1)
-      .setScale(1.6);
+    // BitmapText 没有 setColor：先写文本，再用 setColorSafe 走 tint 分支。
+    this.electronDeltaText.setText(`${delta > 0 ? '+' : ''}${delta} e\u207B`).setAlpha(1).setScale(1.6);
+    setColorSafe(this.electronDeltaText, color);
     this.tweens.add({ targets: this.electronDeltaText, scale: 1, duration: 200, ease: 'Cubic.out' });
     this.tweens.add({ targets: this.electronDeltaText, alpha: 0, delay: 650, duration: 450 });
   }

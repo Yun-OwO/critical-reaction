@@ -3,6 +3,7 @@ import { loadGameAssets } from '../utils/AssetLoader';
 import { loadProfileFromStorage } from '../state/ProfileState';
 import { bakeIconTextures, type IconBakeReport } from '../visual/IconBaker';
 import { ensureFallbackTextures, TERRAIN_TEXTURE_KEYS } from '../utils/TextureGuard';
+import { bakeHudBitmapFont } from '../visual/bitmapFont';
 
 /**
  * 加载泵兜底（v0.2.3.1）：Loader 的推进完全依赖 SceneEvents.UPDATE（由 RAF 驱动）。
@@ -62,6 +63,8 @@ export class BootScene extends Phaser.Scene {
 
   public create(): void {
     this.createFxTextures();
+    // HUD 读数的位图字体（同一张图集的 BitmapText，避免每个 Text 一张独立纹理）
+    bakeHudBitmapFont(this);
     // 降级渲染兜底：任何一张地物/角色纹理没加载成功时，用 canvas 生成同尺寸的
     // 描边占位块顶替。缺了纹理至少还是「一块该在位置上的几何体」，
     // 而不是 Phaser 那张绿/洋红棋盘格（在暗背景下特别扎眼，且尺寸也未对齐）。
@@ -88,24 +91,35 @@ export class BootScene extends Phaser.Scene {
   }
 
   /**
-   * 粒子纹理：全部用 canvas 渐变烘焙柔边，尺寸刻意做小（10~48px）。
-   * 相比硬色块几何体，柔边在 ADD 混合下叠加不会出现方块接缝，
-   * 小尺寸则保证高密度爆发时单颗粒子不糊成一片。
-   * 纯白烘焙 —— 颜色由 FxPool 按调用 setTint，一套纹理覆盖全部配色。
+   * 粒子图集：四张柔边形状烘进**一张** 64×128 的 canvas 纹理，再按帧切出来。
+   *
+   * 为什么必须是一张图（2026-10-22 性能返修）：粒子改用 `SpriteGPULayer` 渲染后，
+   * 整层只能绑一张纹理 —— 引擎文档明确写「It can only use one texture, and that
+   * texture must be a single image」。一张图 + 4 个 frame ⇒ 所有粒子一次 draw call，
+   * 而改造前是每颗粒子一个 Image，真机实测 48 个可见对象就到 89 draw/frame。
+   *
+   * 尺寸刻意做小（10~48px）：柔边在 ADD 混合下叠加不会出现方块接缝，小尺寸则保证
+   * 高密度爆发时单颗粒子不糊成一片。纯白烘焙 —— 颜色由 FxPool 按调用 setTint，
+   * 一套纹理覆盖全部配色。
+   *
+   * 布局（64×128，两个维度都是 2 的幂，避免 GPU 采样坐标精度导致的接缝）：
+   *   (0,0)   12×12 fx-spark
+   *   (14,0)  10×10 fx-shard
+   *   (26,0)  24×24 fx-glow
+   *   (0,26)  48×48 fx-ring
    */
   private createFxTextures(): void {
-    const bake = (key: string, w: number, h: number, draw: (ctx: CanvasRenderingContext2D) => void): void => {
-      if (this.textures.exists(key)) return;
-      const tex = this.textures.createCanvas(key, w, h);
-      if (!tex) return;
-      const ctx = tex.getContext();
-      ctx.clearRect(0, 0, w, h);
-      draw(ctx);
-      tex.refresh();
-    };
+    const ATLAS = 'fx-atlas';
+    if (this.textures.exists(ATLAS)) return;
+    const tex = this.textures.createCanvas(ATLAS, 64, 128);
+    if (!tex) return;
+    const ctx = tex.getContext();
+    ctx.clearRect(0, 0, 64, 128);
 
     // 主力形状：核心亮、外围三段渐隐的软光点
-    bake('fx-spark', 12, 12, (ctx) => {
+    ctx.save();
+    ctx.translate(0, 0);
+    {
       const grd = ctx.createRadialGradient(6, 6, 0, 6, 6, 6);
       grd.addColorStop(0, 'rgba(255,255,255,1)');
       grd.addColorStop(0.3, 'rgba(255,255,255,0.9)');
@@ -113,41 +127,55 @@ export class BootScene extends Phaser.Scene {
       grd.addColorStop(1, 'rgba(255,255,255,0)');
       ctx.fillStyle = grd;
       ctx.fillRect(0, 0, 12, 12);
-    });
+    }
+    ctx.restore();
+
+    // 碎屑：带软边的小菱形，配合自旋读作"碎片飞溅"
+    ctx.save();
+    ctx.translate(14, 0);
+    ctx.filter = 'blur(0.5px)';
+    ctx.fillStyle = 'rgba(255,255,255,1)';
+    ctx.beginPath();
+    ctx.moveTo(5, 0.6);
+    ctx.lineTo(9.4, 5);
+    ctx.lineTo(5, 9.4);
+    ctx.lineTo(0.6, 5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.filter = 'none';
+    ctx.restore();
 
     // 更宽更淡的辉光：用于枪口、命中光晕等"照亮周围"的效果
-    bake('fx-glow', 24, 24, (ctx) => {
+    ctx.save();
+    ctx.translate(26, 0);
+    {
       const grd = ctx.createRadialGradient(12, 12, 0, 12, 12, 12);
       grd.addColorStop(0, 'rgba(255,255,255,0.85)');
       grd.addColorStop(0.45, 'rgba(255,255,255,0.3)');
       grd.addColorStop(1, 'rgba(255,255,255,0)');
       ctx.fillStyle = grd;
       ctx.fillRect(0, 0, 24, 24);
-    });
+    }
+    ctx.restore();
 
     // 冲击环：细描边圆，放大淡出即成冲击波
-    bake('fx-ring', 48, 48, (ctx) => {
-      ctx.filter = 'blur(0.6px)';
-      ctx.strokeStyle = 'rgba(255,255,255,1)';
-      ctx.lineWidth = 2.2;
-      ctx.beginPath();
-      ctx.arc(24, 24, 21, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.filter = 'none';
-    });
+    ctx.save();
+    ctx.translate(0, 26);
+    ctx.filter = 'blur(0.6px)';
+    ctx.strokeStyle = 'rgba(255,255,255,1)';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.arc(24, 24, 21, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.filter = 'none';
+    ctx.restore();
 
-    // 碎屑：带软边的小菱形，配合自旋读作"碎片飞溅"
-    bake('fx-shard', 10, 10, (ctx) => {
-      ctx.filter = 'blur(0.5px)';
-      ctx.fillStyle = 'rgba(255,255,255,1)';
-      ctx.beginPath();
-      ctx.moveTo(5, 0.6);
-      ctx.lineTo(9.4, 5);
-      ctx.lineTo(5, 9.4);
-      ctx.lineTo(0.6, 5);
-      ctx.closePath();
-      ctx.fill();
-      ctx.filter = 'none';
-    });
+    tex.refresh();
+
+    // 帧名与 FX_TEX 的键一一对应：FxPool 传进来的就是这些名字（见 utils/Fx.ts）。
+    if (!tex.has('fx-spark')) tex.add('fx-spark', 0, 0, 0, 12, 12);
+    if (!tex.has('fx-shard')) tex.add('fx-shard', 0, 14, 0, 10, 10);
+    if (!tex.has('fx-glow')) tex.add('fx-glow', 0, 26, 0, 24, 24);
+    if (!tex.has('fx-ring')) tex.add('fx-ring', 0, 0, 26, 48, 48);
   }
 }

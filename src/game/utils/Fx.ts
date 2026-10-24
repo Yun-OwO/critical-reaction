@@ -10,12 +10,27 @@ import { LOAD_PARTICLES } from './Quality';
  * 这里按参考项目的成熟方案自建：结构简单、逐粒子可控、且没有任何运行时分配。
  *
  * 三条性能约定（对应参考项目的做法）：
- *  1. **永不 destroy**：粒子精灵建一次就留在容器里，释放只是缩小到 0 并置为透明，
- *     下次从空闲链表取出复用 —— display list 不再反复插拔。
+ *  1. **永不 destroy**：粒子槽位建一次就一直复用，释放只是把它写成 alpha 0 / 缩放 0，
+ *     下次直接覆盖 —— display list 与 GPU 缓冲都不再反复插拔。
  *  2. **硬上限 + FIFO 逐出**：超过 maxParticles 就淘汰最老的那颗，粒子数在任何
  *     设备上都有确定上界，不会因为连锁反应把帧率打穿。
  *  3. **共享 options 对象**：particle() 不持有传入的选项，调用方通过 opts() 拿到
  *     同一个可变对象、填完即用 —— 每次爆发零对象分配。
+ *
+ * ## 渲染方式改为 SpriteGPULayer（2026-10-22 性能返修）
+ *
+ * 改造前每颗粒子是一个独立 `Image`（在 105 深的 Layer 里），真机实测**一个可见
+ * 显示对象约 0.07–0.28ms**，48 个可见对象就把帧时间顶到 19~20ms。粒子数是这套
+ * 效果里最容易暴涨的（爆发一次 20~30 颗，连锁反应能到几百），所以整层改走
+ * `SpriteGPULayer`：一张图集（4 个 frame）+ 一次 instanced draw call，无论几百颗
+ * 粒子都只占 **1 个显示对象**。
+ *
+ * 代价与约束（引擎文档写明，不能违反）：
+ *  - 整层只能绑**一张**纹理 ⇒ 四张形状烘成一张 `fx-atlas`（见 BootScene.createFxTextures）；
+ *  - 成员缓冲的更新很贵 ⇒ 槽位在构造时一次铺满，之后只改数据（`editMember` 只标记
+ *    所在分段），绝不 add/remove 成员；
+ *  - 「移除」一个粒子 = 把 scaleX/scaleY/alpha 写成 0（引擎推荐做法），它仍然参与实例化，
+ *    但铺不出任何像素。
  *
  * 装饰性粒子（拖尾、光尘、碎屑）走软上限 SOFT_CAP，只占配额的 75%，
  * 剩下的留给命中/爆发这类玩家真正会盯着看的效果。
@@ -23,6 +38,18 @@ import { LOAD_PARTICLES } from './Quality';
 
 /** 装饰性粒子最多占用配额的比例，余量留给命中与爆发。 */
 const SOFT_CAP = 0.75;
+
+/**
+ * 粒子图集的纹理键。四个 `FX_TEX` 名字是它的**帧名**，不是独立纹理键 ——
+ * 所以 `textures.exists('fx-spark')` 为 false 是正常的，别拿它去 `add.image`。
+ */
+export const FX_ATLAS = 'fx-atlas';
+
+/**
+ * 预留的成员槽数 = 最高画质档的粒子硬上限（VisualProfile.maxParticles = 1400）。
+ * 装不下时宁可丢粒子也不扩容：`resize()` 会整块重传缓冲，是明确的昂贵操作。
+ */
+const MAX_MEMBERS = 1400;
 
 export interface FxOpts {
   tint?: number;
@@ -62,7 +89,6 @@ export interface FxOpts {
 }
 
 interface FxParticle {
-  sp: Phaser.GameObjects.Image;
   x: number;
   y: number;
   vx: number;
@@ -78,9 +104,15 @@ interface FxParticle {
   a1: number;
   spin: number;
   fadeIn: number;
+  /** 当前朝向（弧度）。改造前存在精灵的 angle 属性上，现在由池自己累计。 */
+  ang: number;
+  /** 当前使用的帧名（FX_TEX 之一），写入成员缓冲时用 */
+  frame: string;
+  /** 当前颜色 */
+  tint: number;
 }
 
-/** 粒子纹理键（在 BootScene 里用 canvas 渐变生成，柔边、小尺寸）。 */
+/** 粒子纹理帧名（在 BootScene 里烘进 fx-atlas 这一张图，柔边、小尺寸）。 */
 export const FX_TEX = {
   spark: 'fx-spark',
   glow: 'fx-glow',
@@ -93,10 +125,18 @@ const RING_BASE_R = 21;
 
 export class FxPool {
   private readonly scene: Phaser.Scene;
-  private readonly layer: Phaser.GameObjects.Layer;
+  /** 整层粒子的唯一渲染对象：一张图集 + 一次 instanced draw call */
+  private readonly layer: Phaser.GameObjects.SpriteGPULayer;
   /** 活跃粒子（紧致数组，释放时用末位覆盖，保持无空洞） */
   private readonly parts: FxParticle[] = [];
   private readonly free: FxParticle[] = [];
+  /**
+   * 复用的成员描述对象。`editMember` 只在调用瞬间同步读取它，因此可以安全复用；
+   * 千万不要把它存下来（每次写之前都会被改写）。
+   */
+  private readonly member: Partial<Phaser.Types.GameObjects.SpriteGPULayer.Member> = {};
+  /** 上一帧实际写了多少槽（= 上帧的 parts.length），用于把缩水后的尾巴清成空 */
+  private written = 0;
   /** 共享选项对象：particle() 读完即弃，调用方复用同一个 */
   private readonly po: Required<Omit<FxOpts, 'cosmetic' | 'speed' | 'up' | 'size' | 'tex'>> & { cosmetic: boolean };
   /** 光影质量档的粒子基数（来自 visual/quality.ts 的 maxParticles） */
@@ -109,7 +149,15 @@ export class FxPool {
 
   public constructor(scene: Phaser.Scene, depth = 105) {
     this.scene = scene;
-    this.layer = scene.add.layer().setDepth(depth);
+    this.layer = scene.add.spriteGPULayer(FX_ATLAS, MAX_MEMBERS)
+      .setDepth(depth)
+      .setBlendMode(Phaser.BlendModes.ADD);
+    // 成员必须在初始化时一次性铺满：之后的所有变化都走 editMember（只标记分段），
+    // 因为 addMember / removeMembers 会让整块缓冲重传。空槽写成 alpha 0 + 缩放 0。
+    const blank: Partial<Phaser.Types.GameObjects.SpriteGPULayer.Member> = {
+      frame: FX_TEX.spark, alpha: 0, scaleX: 0, scaleY: 0
+    };
+    for (let i = 0; i < MAX_MEMBERS; i += 1) this.layer.addMember(blank);
     this.po = {
       tint: 0xffffff, vx: 0, vy: 0, g: 0, drag: 0, life: 0.5,
       s0: 1, s1: 1, sx: 1, a0: 1, a1: 0, spin: 0, fadeIn: 0, rot: 0, cosmetic: false
@@ -170,21 +218,15 @@ export class FxPool {
     if (this.parts.length >= cap) this.freeOne(this.parts.shift());
     let p = this.free.pop();
     if (!p) {
-      const sp = this.scene.add.image(0, 0, tex).setVisible(false);
-      this.layer.add(sp);
       p = {
-        sp, x: 0, y: 0, vx: 0, vy: 0, g: 0, drag: 0, life: 0, max: 1,
-        s0: 1, s1: 1, sx: 1, a0: 1, a1: 0, spin: 0, fadeIn: 0
+        x: 0, y: 0, vx: 0, vy: 0, g: 0, drag: 0, life: 0, max: 1,
+        s0: 1, s1: 1, sx: 1, a0: 1, a1: 0, spin: 0, fadeIn: 0, ang: 0,
+        frame: FX_TEX.spark, tint: 0xffffff
       };
     }
-    const sp = p.sp;
-    if (sp.texture.key !== tex) sp.setTexture(tex);
-    sp.setVisible(true);
-    sp.setPosition(x, y);
-    sp.setTint(o.tint ?? 0xffffff);
-    sp.setAlpha(o.fadeIn ? 0 : (o.a0 ?? 1));
-    sp.setBlendMode(Phaser.BlendModes.ADD);
-    sp.setAngle(((o.rot ?? 0) * 180) / Math.PI);
+    p.frame = tex;
+    p.tint = o.tint ?? 0xffffff;
+    p.ang = o.rot ?? 0;
 
     p.x = x; p.y = y;
     p.vx = o.vx ?? 0; p.vy = o.vy ?? 0;
@@ -196,15 +238,13 @@ export class FxPool {
     p.a0 = o.a0 ?? 1; p.a1 = o.a1 ?? 0;
     p.spin = o.spin ?? 0; p.fadeIn = o.fadeIn ?? 0;
 
-    const s0 = p.s0;
-    sp.setScale(s0 * p.sx, s0);
     this.parts.push(p);
+    // 当帧立即落一个成员，避免新粒子比已有粒子晚一帧出现（爆发时会被看到）
+    this.writeMember(this.parts.length - 1, p, p.s0, p.fadeIn ? 0 : p.a0);
   }
 
   private freeOne(p: FxParticle | undefined): void {
     if (!p) return;
-    const sp = p.sp;
-    sp.setVisible(false).setAlpha(0).setScale(0, 0);
     this.free.push(p);
   }
 
@@ -313,6 +353,51 @@ export class FxPool {
     this.particle(FX_TEX.ring, x, y, po);
   }
 
+  // ---- 成员缓冲写入 -----------------------------------------------------------------
+
+  /**
+   * 把一个粒子写进指定槽位。
+   *
+   * 用 `editMember`：它只标记成员所在的分段（缓冲被切成 24 段），比整块上传便宜得多。
+   * 代价是**未提供的字段会被复位成默认值**（origin 0.5、tintMode MULTIPLY、
+   * scrollFactor 1、四角 tint 白），所以这里每次都把要用的字段写全。
+   */
+  private writeMember(index: number, p: FxParticle, s: number, a: number): void {
+    if (index < 0 || index >= MAX_MEMBERS) return;
+    const m = this.member;
+    m.x = p.x;
+    m.y = p.y;
+    m.rotation = p.ang;
+    m.scaleX = s * p.sx;
+    m.scaleY = s;
+    m.alpha = a < 0 ? 0 : a > 1 ? 1 : a;
+    m.frame = p.frame;
+    m.tintBottomLeft = p.tint;
+    m.tintTopLeft = p.tint;
+    m.tintBottomRight = p.tint;
+    m.tintTopRight = p.tint;
+    this.layer.editMember(index, m);
+  }
+
+  /** 把 [from, to) 的槽位清成「不铺任何像素」。 */
+  private blankMembers(from: number, to: number): void {
+    if (to <= from) return;
+    const limit = Math.min(to, MAX_MEMBERS);
+    const m = this.member;
+    m.x = 0;
+    m.y = 0;
+    m.rotation = 0;
+    m.scaleX = 0;
+    m.scaleY = 0;
+    m.alpha = 0;
+    m.frame = FX_TEX.spark;
+    m.tintBottomLeft = 0xffffff;
+    m.tintTopLeft = 0xffffff;
+    m.tintBottomRight = 0xffffff;
+    m.tintTopRight = 0xffffff;
+    for (let i = from; i < limit; i += 1) this.layer.editMember(i, m);
+  }
+
   // ---- 积分 -------------------------------------------------------------------------
 
   /** 每帧调用。deltaMs 来自场景 update 的 delta。 */
@@ -334,23 +419,25 @@ export class FxPool {
       p.x += p.vx * dt;
       p.y += p.vy * dt;
       const k = p.life / p.max;
-      const sp = p.sp;
-      sp.setPosition(p.x, p.y);
       const s = p.s0 + (p.s1 - p.s0) * k;
-      sp.setScale(s * p.sx, s);
-      if (p.spin !== 0) sp.setAngle(sp.angle + (p.spin * 180 * dt) / Math.PI);
+      if (p.spin !== 0) p.ang += p.spin * dt;
       let a = p.a0 + (p.a1 - p.a0) * k;
       if (p.fadeIn > 0 && p.life < p.fadeIn) a *= p.life / p.fadeIn;
-      sp.setAlpha(a < 0 ? 0 : a > 1 ? 1 : a);
+      this.writeMember(w, p, s, a);
       list[w] = p;
       w += 1;
     }
     list.length = w;
+    // 粒子数回落时把尾巴清空：否则它们会以最后一帧的数据留在屏幕上
+    this.blankMembers(w, this.written);
+    this.written = w;
   }
 
-  /** 场景结束时清空（精灵由 Layer 随场景销毁，这里只断开引用）。 */
+  /** 场景结束时清空（成员缓冲随 GameObject 一起销毁，这里只断开引用并把画面擦干净）。 */
   public clear(): void {
     this.parts.length = 0;
     this.free.length = 0;
+    this.blankMembers(0, this.written);
+    this.written = 0;
   }
 }

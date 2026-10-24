@@ -68,6 +68,8 @@ export class ElectronCoreWidget {
   private readonly maxText: Phaser.GameObjects.Text;
   private readonly freeLabel: Phaser.GameObjects.Text;
   private phase = 0;
+  /** 护盾弧上次绘制时的比例（-1 = 还没画过）；只在变化时重画，理由见 update()。 */
+  private shieldDrawn = -1;
   private freePhase = 0;
 
   public constructor(scene: Phaser.Scene, cx: number, cy: number, radius: number) {
@@ -163,20 +165,26 @@ export class ElectronCoreWidget {
       }
     });
 
-    // 护盾弧
-    this.shieldArc.clear();
+    // 护盾弧：只在比例变化时重画
+    // —— Graphics 的 clear + 重描会让整块顶点缓冲重建（真机实测一个 Graphics
+    // 约 0.28ms/帧，是所有显示对象里最贵的），而护盾值只在中弹/回充时变。
     const ratio = shieldArcRatio(state.shieldHp);
-    if (ratio > 0) {
-      const arcR = this.r + 7;
-      this.shieldArc.lineStyle(3, 0xfde047, 0.9);
-      this.shieldArc.beginPath();
-      this.shieldArc.arc(this.cx, this.cy, arcR, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * ratio, false);
-      this.shieldArc.strokePath();
+    if (ratio !== this.shieldDrawn) {
+      this.shieldDrawn = ratio;
+      this.shieldArc.clear();
+      if (ratio > 0) {
+        const arcR = this.r + 7;
+        this.shieldArc.lineStyle(3, 0xfde047, 0.9);
+        this.shieldArc.beginPath();
+        this.shieldArc.arc(this.cx, this.cy, arcR, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * ratio, false);
+        this.shieldArc.strokePath();
+      }
     }
 
-    // 原子核与数字
+    // 原子核与数字（Text.setText 会重光栅化，值没变就别碰）
     this.nucleus.setFillStyle(state.coreColor, 0.9);
-    this.countText.setText(String(Math.max(0, Math.round(state.valence))));
+    const countLabel = String(Math.max(0, Math.round(state.valence)));
+    if (this.countText.text !== countLabel) this.countText.setText(countLabel);
     const label = `${Math.max(0, Math.round(state.maxValence))}`;
     if (this.maxText.text !== `/${label}`) this.maxText.setText(`/${label}`);
     this.maxText.setColor(`#${state.ringColor.toString(16).padStart(6, '0')}`);
