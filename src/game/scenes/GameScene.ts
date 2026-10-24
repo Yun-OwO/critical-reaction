@@ -99,6 +99,7 @@ import { SfxLimiter } from '../utils/SfxLimiter';
 import { FxPool, FX_TEX } from '../utils/Fx';
 import { ArcBatch } from '../fx/ArcBatch';
 import { DeathResidue } from '../fx/DeathResidue';
+import { WorldLayer, bakeWorldAtlas, WL_TEX, MemberSprite } from '../fx/WorldLayer';
 import { planIdleSway } from '../fx/presentation';
 import { LoadMonitor } from '../utils/Quality';
 import { generateTerrain } from '../world/biomes';
@@ -226,8 +227,8 @@ interface AcidPool {
 
 /** 击杀掉落的自由电子：接触拾取 +1，是特殊攻击的强化资源（可囤积在地面）。 */
 interface ElectronDrop {
-  view: Phaser.GameObjects.Arc;
-  halo: Phaser.GameObjects.Arc;
+  view: MemberSprite;
+  halo: MemberSprite;
   /** 电子已满时提示的冷却（秒）。 */
   fullHintCd: number;
 }
@@ -340,6 +341,12 @@ export class GameScene extends Phaser.Scene {
    * 它们现在全部不进显示列表，由这 2 个 Graphics 每帧画完（见 `fx/ArcBatch.ts`）。
    */
   private arcBatch: ArcBatch | null = null;
+  /**
+   * 世界实体批处理层（渲染重构方案-01 M1，路线 B）：自由电子掉落与击杀残渣
+   * 收进 SpriteGPULayer 成员位——每带 1 个显示对象，替代「一个实体一个对象」。
+   * 详见 `fx/WorldLayer.ts`；路线 A（敌人搬入）时在这里追加敌人带。
+   */
+  private world: WorldLayer | null = null;
   /** 环绕卫星池：长度 = 自由电子上限（商店扩容后 5），显示数量 = 当前自由电子数 */
   private orbitElectrons: OrbitSatellite[] = [];
   private static readonly ORBIT_ELECTRON_SLOTS = 6;
@@ -815,8 +822,12 @@ export class GameScene extends Phaser.Scene {
     this.fx = new FxPool(this);
     // 表现随机接入共享池：粒子形态可复现，且不触碰战斗 RunRng（规格 §D）
     this.fx.setPresentationRng(this.fxRng);
-    // 击杀残渣：地面贴花层（depth <= 13），随机走表现源 fxRng
-    this.deathResidue = new DeathResidue(this, this.fxRng, 12);
+    // 击杀残渣：地面贴花层（depth <= 13），随机走表现源 fxRng。
+    // 圆盘渲染走 WorldLayer 地面带（成员位），这里只注入接缝。
+    this.deathResidue = new DeathResidue({
+      createDisc: (x, y, radius, tint, alpha, depth) =>
+        (this.world ?? null)?.spawnDisc('ground', x, y, radius, tint, alpha, depth) ?? MemberSprite.DEAD
+    }, this.fxRng, 12);
     const fxProfile = getVisualProfile();
     this.fx.setBudget(fxProfile.maxParticles, fxProfile.particleScale);
     // 共享 AO 合成层（T07）。地面材质默认走 §C3 的「地面金属」参数。
@@ -1848,6 +1859,17 @@ export class GameScene extends Phaser.Scene {
     // 每个显示对象约 0.066 ms，42 个圆就是 2.8 ms，而它们合起来只需要 2 个对象。
     this.arcBatch?.destroy();
     this.arcBatch = new ArcBatch(this, -4, 7, 119);
+    // 世界实体批处理层（M1 路线 B）：掉落物/贴花收进 SpriteGPULayer。
+    // 必须在 drawGrid 之后创建：掉落带深度 0，靠创建序压在网格之上。
+    // 场景重启会重跑 create：先销毁上一轮的层再重建，避免对象翻倍累积。
+    bakeWorldAtlas(this);
+    this.world?.destroy();
+    this.world = new WorldLayer(this, [
+      // 残渣贴花（焦痕 11 < 碎屑 12，带内按 depth 排序）：上限 = ResidueBuffer 60 + 余量
+      { key: 'ground', depth: 12, blend: Phaser.BlendModes.NORMAL, capacity: 64 },
+      // 自由电子掉落（view+halo 同带，ADD 顺序可交换）：每颗 2 成员，囤积上限内富余
+      { key: 'drops', depth: 0, blend: Phaser.BlendModes.ADD, capacity: 240 }
+    ]);
     for (let i = 0; i < GameScene.ORBIT_ELECTRON_SLOTS; i += 1) {
       const glow = this.dataCircle(18, this.orbitColor, profile.glowAlpha * 0.35)
         .setBlendMode(Phaser.BlendModes.ADD)
@@ -7010,11 +7032,16 @@ export class GameScene extends Phaser.Scene {
   /** 击杀掉落自由电子（40% 概率）：接触拾取 +1，可囤积在地面作为特殊攻击资源。 */
   private spawnElectronDrop(x: number, y: number): void {
     if (this.rng.float() > 0.4) return;
-    const halo = this.add.circle(x, y, 22, 0x67e8f9, 0.1)
-      .setBlendMode(Phaser.BlendModes.ADD);
-    const view = this.add.circle(x, y, 13, 0x67e8f9, 0.35)
-      .setStrokeStyle(3, 0xe0f2fe, 1)
-      .setBlendMode(Phaser.BlendModes.ADD);
+    const world = this.world;
+    if (!world) return;
+    // 成员位（M1 路线 B）：光晕 + 主体各占 world-atlas 一个帧槽，两个带成员
+    // 而不是两个显示对象；浮动 tween 写的是 MemberSprite 的 y/scale 访问器。
+    // 光晕帧整框 48px 内 r22、主体帧 32px 内 r13——scale 1 即原 Arc 半径，
+    // 原样保留 from 1 → to 1.15 的浮动补间参数。
+    const halo = world.spawn('drops', WL_TEX.halo, x, y)
+      .setTint(0x67e8f9)
+      .setAlpha(0.1);
+    const view = world.spawn('drops', WL_TEX.electron, x, y);
     this.tweens.add({
       targets: [view, halo],
       y: y - 10,

@@ -1,5 +1,3 @@
-import type Phaser from 'phaser';
-
 /**
  * 击杀残渣池（搜打撤的「搜」视觉记忆锚点）。
  *
@@ -13,9 +11,27 @@ import type Phaser from 'phaser';
  *   - `ResidueBuffer`   ：TTL 递减 + FIFO 硬上限（渲染层只做哑执行）
  * 这样 node 测试能真正执行到上限/TTL 逻辑，而不是在测试里把公式重算一遍。
  *
- * 深度纪律：地面贴花层（`depth <= 13`）。雾层是 96、实体 >= 100，
- * 残渣一旦跑到 96 以上就会挡住雾气与实体，必须锁死在地面。
+ * 渲染不直接持有 `Phaser.Scene`，而是走 `ResidueViewHost` 接缝（2026-10-25
+ * 渲染重构 M1）：残渣的圆盘由 GameScene 注入的 WorldLayer 成员位实现
+ * （见 `fx/WorldLayer.ts`），测试注入记录型假盘。DeathResidue 自己只管
+ * 决策（形状/寿命/回收），不知道也不关心圆盘是谁画的。
+ *
+ * 深度纪律：地面贴花层（`depth <= 13`）。实体 >= 100，
+ * 残渣一旦跑到 96 以上就会挡住实体，必须锁死在地面。
  */
+
+/** 一次残渣圆盘（原 `scene.add.circle(...).setDepth(d)` 的替身）。 */
+export interface ResidueView {
+  x: number;
+  y: number;
+  setAlpha(alpha: number): unknown;
+  destroy(): void;
+}
+
+/** DeathResidue 的渲染接缝：圆盘在哪画（真实实现 = WorldLayer 地面带）。 */
+export interface ResidueViewHost {
+  createDisc(x: number, y: number, radius: number, tint: number, alpha: number, depth: number): ResidueView;
+}
 
 export interface ResidueRng {
   float(): number;
@@ -141,7 +157,7 @@ export class ResidueBuffer<T extends ResidueLifetime> {
 }
 
 interface ResidueNode extends ResidueLifetime {
-  view: Phaser.GameObjects.Arc;
+  view: ResidueView;
   kind: 'debris' | 'scorch';
   vx: number;
   vy: number;
@@ -160,16 +176,16 @@ const SCORCH_FADE_RATIO = 1;
  * 只做哑执行——所有形状/寿命决策来自 `planResidue()` 与 `ResidueBuffer`。
  */
 export class DeathResidue {
-  private readonly scene: Phaser.Scene;
+  private readonly host: ResidueViewHost;
   private readonly rng: ResidueRng;
-  /** 地面贴花深度（雾层 96 / 实体 >=100，这里必须留在地面层）。 */
+  /** 地面贴花深度（实体 >=100，这里必须留在地面层）。 */
   private readonly depth: number;
   private readonly buffer = new ResidueBuffer<ResidueNode>(RESIDUE_MAX_ACTIVE);
 
-  public constructor(scene: Phaser.Scene, rng: ResidueRng, depth = 12) {
-    this.scene = scene;
+  public constructor(host: ResidueViewHost, rng: ResidueRng, depth = 12) {
+    this.host = host;
     this.rng = rng;
-    // 夹在贴花层内：即使调用方传了更大的值也不许越过雾层/实体层
+    // 夹在贴花层内：即使调用方传了更大的值也不许越过实体层
     this.depth = Math.min(13, Math.max(0, Math.floor(depth)));
   }
 
@@ -187,9 +203,7 @@ export class DeathResidue {
     // 所以焦痕（「这里死过东西」的主记忆点）反而比同批碎屑更晚被回收。
     for (let i = 0; i < plan.debrisCount; i++) {
       const radius = (1.6 + this.rng.float() * 2.4) * s;
-      const view = this.scene.add
-        .circle(x, y, radius, plan.debrisTint, 0.85)
-        .setDepth(this.depth);
+      const view = this.host.createDisc(x, y, radius, plan.debrisTint, 0.85, this.depth);
       const angle = this.rng.float() * Math.PI * 2;
       const speed = (24 + this.rng.float() * 46) * s;
       this.retire(this.buffer.push({
@@ -206,9 +220,7 @@ export class DeathResidue {
     }
 
     // 焦痕最后入池（FIFO 下最后被回收）；参数与碎屑互不影响，planResidue 只调一次
-    const scorch = this.scene.add
-      .circle(x, y + 6 * s, plan.scorchRadius, darkenTint(tint, 0.14), 0.4)
-      .setDepth(Math.max(0, this.depth - 1));
+    const scorch = this.host.createDisc(x, y + 6 * s, plan.scorchRadius, darkenTint(tint, 0.14), 0.4, Math.max(0, this.depth - 1));
     this.retire(this.buffer.push({
       view: scorch,
       kind: 'scorch',

@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import type Phaser from 'phaser';
 import {
   DeathResidue,
   RESIDUE_MAX_ACTIVE,
@@ -22,7 +21,9 @@ import { applyRateJitter, buildSfxRequest } from '../src/game/audio/AudioDirecto
  * 桩记录创建/销毁与深度，因此「上限/回收/深度」都能被真实断言。
  */
 
-/** 确定性 LCG，模拟 FxRng 的 float() 接口。 */
+/**
+ * 确定性 LCG，模拟 FxRng 的 float() 接口。
+ */
 function seeded(seed: number): { float(): number } {
   let s = seed >>> 0;
   return {
@@ -50,18 +51,22 @@ interface FakeArc {
   destroy(): void;
 }
 
-function makeFakeScene(): { scene: Phaser.Scene; created: FakeArc[]; destructions: FakeArc[] } {
+/**
+ * DeathResidue 的记录型假渲染接缝（生产实现 = WorldLayer.spawnDisc）：
+ * createDisc 的每个参数都被如实记录，「上限/回收/深度/淡出」全部可断言。
+ */
+function makeFakeHost(): { host: { createDisc(x: number, y: number, radius: number, tint: number, alpha: number, depth: number): FakeArc }; created: FakeArc[]; destructions: FakeArc[] } {
   const created: FakeArc[] = [];
   /** 销毁顺序（FIFO 回收顺序的可观察投影）。 */
   const destructions: FakeArc[] = [];
-  const makeArc = (x: number, y: number, color: number): FakeArc => {
+  const makeArc = (x: number, y: number, tint: number, alpha: number, depth: number): FakeArc => {
     const arc: FakeArc = {
       x,
       y,
-      alpha: 1,
+      alpha,
       scale: 1,
-      depth: 0,
-      fillColor: color,
+      depth,
+      fillColor: tint,
       destroyed: false,
       setDepth(d: number) {
         arc.depth = d;
@@ -95,12 +100,11 @@ function makeFakeScene(): { scene: Phaser.Scene; created: FakeArc[]; destruction
     created.push(arc);
     return arc;
   };
-  const scene = {
-    add: {
-      circle: (x: number, y: number, _r: number, color: number, _alpha?: number) => makeArc(x, y, color)
-    }
-  } as unknown as Phaser.Scene;
-  return { scene, created, destructions };
+  const host = {
+    createDisc: (x: number, y: number, _radius: number, tint: number, alpha: number, depth: number) =>
+      makeArc(x, y, tint, alpha, depth)
+  };
+  return { host, created, destructions };
 }
 
 describe('W1 planResidue（纯函数）', () => {
@@ -172,8 +176,8 @@ describe('W1 planResidue（纯函数）', () => {
 
 describe('W1 残渣池（真实执行 spawn/update/clear）', () => {
   it('一次击杀 = 3–5 颗碎屑 + 1 块焦痕，深度全部落在地面层', () => {
-    const { scene, created } = makeFakeScene();
-    const pool = new DeathResidue(scene, seeded(11), 12);
+    const { host, created } = makeFakeHost();
+    const pool = new DeathResidue(host, seeded(11), 12);
     pool.spawn(100, 100, 0xff5c7a, 1);
     expect(created.length).toBeGreaterThanOrEqual(4);
     expect(created.length).toBeLessThanOrEqual(6);
@@ -185,16 +189,16 @@ describe('W1 残渣池（真实执行 spawn/update/clear）', () => {
   });
 
   it('深度即使传入越界值也不会越过贴花层（<=13）', () => {
-    const { scene, created } = makeFakeScene();
-    const pool = new DeathResidue(scene, seeded(3), 999);
+    const { host, created } = makeFakeHost();
+    const pool = new DeathResidue(host, seeded(3), 999);
     pool.spawn(0, 0, 0x88aaff, 1);
     for (const arc of created) expect(arc.depth).toBeLessThanOrEqual(13);
     pool.clear();
   });
 
   it('碎屑落地后淡出，焦痕在 3–5 s 后到期消失', () => {
-    const { scene, created } = makeFakeScene();
-    const pool = new DeathResidue(scene, seeded(21), 12);
+    const { host, created } = makeFakeHost();
+    const pool = new DeathResidue(host, seeded(21), 12);
     pool.spawn(50, 50, 0x5cffb1, 1);
     const debris = created.filter((a) => a.depth === 12);
     const startX = debris.map((a) => a.x);
@@ -209,8 +213,8 @@ describe('W1 残渣池（真实执行 spawn/update/clear）', () => {
   });
 
   it('连杀 200 次 activeCount 不超过硬上限，且最旧的先被回收（FIFO）', () => {
-    const { scene, created } = makeFakeScene();
-    const pool = new DeathResidue(scene, seeded(99), 12);
+    const { host, created } = makeFakeHost();
+    const pool = new DeathResidue(host, seeded(99), 12);
     const first = [] as FakeArc[];
     for (let i = 0; i < 200; i++) pool.spawn(i, i, 0xff8a4c, 1);
     expect(pool.activeCount).toBe(RESIDUE_MAX_ACTIVE);
@@ -226,8 +230,8 @@ describe('W1 残渣池（真实执行 spawn/update/clear）', () => {
   });
 
   it('超上限时焦痕比同批碎屑更晚被回收（焦痕最后入池 → FIFO 后出）', () => {
-    const { scene, created, destructions } = makeFakeScene();
-    const pool = new DeathResidue(scene, seeded(77), 12);
+    const { host, created, destructions } = makeFakeHost();
+    const pool = new DeathResidue(host, seeded(77), 12);
     const batches: FakeArc[][] = [];
     for (let i = 0; i < 200; i++) {
       const start = created.length;
@@ -262,8 +266,8 @@ describe('W1 残渣池（真实执行 spawn/update/clear）', () => {
   });
 
   it('clear() 清空并销毁全部显示对象（换房/重开路径）', () => {
-    const { scene, created } = makeFakeScene();
-    const pool = new DeathResidue(scene, seeded(5), 12);
+    const { host, created } = makeFakeHost();
+    const pool = new DeathResidue(host, seeded(5), 12);
     pool.spawn(1, 1, 0x67e8f9, 1);
     pool.spawn(2, 2, 0x67e8f9, 1);
     expect(pool.activeCount).toBeGreaterThan(0);
