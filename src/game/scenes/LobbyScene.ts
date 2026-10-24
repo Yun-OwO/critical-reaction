@@ -4,6 +4,7 @@ import { equipDye, profileState } from '../state/ProfileState';
 import { getSettings } from '../state/SettingsState';
 import { getVisualProfile } from '../visual/quality';
 import { projectXZ, depthFromXZ } from '../utils/projection';
+import { isometricLatticeSegments } from '../world/lattice';
 import { mobileInput, resetQueuedActions } from '../input/mobileInput';
 import { computeUiScale, currentViewportMetrics, isTouchDevice } from '../ui/uiScale';
 import { TutorialController } from '../tutorial/TutorialController';
@@ -120,7 +121,8 @@ export class LobbyScene extends Phaser.Scene {
     }).setDepth(9999).setScrollFactor(0);
     this.cameras.main.fadeIn(1000, 7, 21, 34);
     this.worldPostFx = new WorldPostFx(this, () => this.syncLighting());
-    this.createParallaxFog();
+    // 环境雾（视差雾层）已整体移除（用户 m03170 第 1 条）：原本是 3 层共 24 个
+    // ADD 大圆（半径 40–110）各自挂一条无限补间，是「地图上仍生成雾气」的来源。
   }
 
   private onResize(gameSize: Phaser.Structs.Size): void {
@@ -178,20 +180,21 @@ export class LobbyScene extends Phaser.Scene {
 
   private drawIsometricGrid(): void {
     const g = this.add.graphics().setAlpha(0.46);
-    g.lineStyle(1.5, 0x245778, 0.7);
-    for (let row = -this.tileN / 2; row <= this.tileN / 2; row += 1) {
-      for (let col = -this.tileN / 2; col <= this.tileN / 2; col += 1) {
-        const x = this.cx + (col - row) * this.halfTileW;
-        const y = this.cy + (col + row) * this.halfTileH;
-        g.beginPath();
-        g.moveTo(x, y - this.halfTileH);
-        g.lineTo(x + this.halfTileW, y);
-        g.lineTo(x, y + this.halfTileH);
-        g.lineTo(x - this.halfTileW, y);
-        g.closePath();
-        g.strokePath();
-      }
+    // 每条边原来被相邻两个菱形各描一次，等效不透明度是 1-(1-0.7)² = 0.91；
+    // 现在每条边只描一次，把 alpha 补到 0.91 才能与旧画面一致。
+    g.lineStyle(1.5, 0x245778, 0.91);
+
+    // 「每个菱形各发一条路径」= 961 次 strokePath / 3844 条线段（真机上这是
+    // 大厅最大的每帧几何提交量，见 docs/升级实施记录/雾体积化与玩家纹理-15.md §十四）。
+    // 2:1 菱形的四条边全部落在两组斜率 ±0.5 的直线上，于是整张网格只需
+    // 2·(tileN+2) = 64 条线段、一条路径即可逐像素等价地画完。
+    const segments = isometricLatticeSegments(this.cx, this.cy, this.halfTileW, this.halfTileH, this.tileN);
+    g.beginPath();
+    for (const s of segments) {
+      g.moveTo(s.x1, s.y1);
+      g.lineTo(s.x2, s.y2);
     }
+    g.strokePath();
   }
 
   private drawDiamondBoundary(): void {
@@ -223,36 +226,6 @@ export class LobbyScene extends Phaser.Scene {
   }
 
   /* ── Depth ────────────────────────────────────────────── */
-
-  private createParallaxFog(): void {
-    const layers = [
-      { scrollFactor: 0.3, color: 0x0a3850, alpha: 0.045, y: this.worldHeight * 0.25, count: 10 },
-      { scrollFactor: 0.6, color: 0x1a0a3d, alpha: 0.035, y: this.worldHeight * 0.5, count: 8 },
-      { scrollFactor: 0.8, color: 0x0c6475, alpha: 0.028, y: this.worldHeight * 0.75, count: 6 }
-    ];
-    for (const layer of layers) {
-      for (let i = 0; i < layer.count; i += 1) {
-        const x = Phaser.Math.Between(150, this.worldWidth - 150);
-        const y = layer.y + Phaser.Math.Between(-200, 200);
-        const r = Phaser.Math.Between(40, 110);
-        const fog = this.add.circle(x, y, r, layer.color, layer.alpha)
-          .setBlendMode(Phaser.BlendModes.ADD)
-          .setScrollFactor(layer.scrollFactor)
-          .setDepth(-2);
-        this.tweens.add({
-          targets: fog,
-          x: fog.x + Phaser.Math.Between(-80, 80),
-          alpha: { from: layer.alpha * 0.5, to: layer.alpha * 1.6 },
-          scale: { from: 0.7, to: 1.3 },
-          duration: Phaser.Math.Between(4000, 6500),
-          yoyo: true,
-          repeat: -1,
-          delay: i * 200,
-          ease: 'Sine.inOut'
-        });
-      }
-    }
-  }
 
   /* ── Atmosphere ────────────────────────────────────────── */
 
