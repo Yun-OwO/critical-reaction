@@ -100,8 +100,6 @@ import { FxPool, FX_TEX } from '../utils/Fx';
 import { ArcBatch } from '../fx/ArcBatch';
 import { DeathResidue } from '../fx/DeathResidue';
 import { planIdleSway } from '../fx/presentation';
-import { VaporField, EMIT_PRESETS, type EmitParams } from '../fx/VaporField';
-import { VaporRenderer, VAPOR_FOG_DEPTH, VAPOR_ABSORB, VAPOR_CORE_SCALE } from '../fx/VaporRenderer';
 import { LoadMonitor } from '../utils/Quality';
 import { generateTerrain } from '../world/biomes';
 import { addLayers, claimMilestones, isRunawayCancel, reactionDamageMult } from '../combat/reaction';
@@ -112,9 +110,6 @@ interface RuntimeEnemy {
   view: Phaser.GameObjects.Image;
   aura: Phaser.GameObjects.Image;
   glow: Phaser.GameObjects.Arc;
-  /** 上一帧位置：用来给雾算实体速度（`collectVaporPushers`）。 */
-  prevX: number;
-  prevY: number;
   hp: number;
   maxHp: number;
   speed: number;
@@ -227,8 +222,6 @@ interface AcidPool {
   radius: number;
   ttl: number;
   tick: number;
-  /** 下一次补撒雾的时间（秒），与 `tick`（伤害结算）分开计。 */
-  puffIn: number;
 }
 
 /** 击杀掉落的自由电子：接触拾取 +1，是特殊攻击的强化资源（可囤积在地面）。 */
@@ -260,9 +253,6 @@ interface RuntimeBoss {
   view: Phaser.GameObjects.Image;
   aura: Phaser.GameObjects.Image;
   glow: Phaser.GameObjects.Arc;
-  /** 上一帧位置：用来给雾算实体速度（`collectVaporPushers`）。 */
-  prevX: number;
-  prevY: number;
   config: import('../data/bosses').BossConfig;
   phase: 1 | 2 | 3;
   slamTimer: number;
@@ -296,12 +286,6 @@ const FISSION_RADIUS = 200;
 
 /** 毒雾 / 酸池的持续结算间隔（秒），与描述「每秒」一致。 */
 const POOL_TICK_SEC = 1.0;
-
-/** 酸池 / 毒雾的雾色：酸绿。亮度由 `mixFogTint` 归一到雾层亮度，所以这里是**色相**而非亮度。 */
-const ACID_TINT = 0x5cffb1;
-
-/** 高温逸散雾的色相（红）：同样是色相，不是亮度。 */
-const HEAT_TINT = 0xff4d6d;
 
 /** 通往下一个房间的门：竖立拱门的宽高（px）。见 `RoomDoor.platform` 注释。 */
 const GATE_W = 132;
@@ -815,16 +799,6 @@ export class GameScene extends Phaser.Scene {
   private specialDenyHintTimer = 0;
   /** 过载警告去重（本次过载episode只提示一次）。 */
   private overloadWasActive = false;
-  /** 高温危险脉冲（单一常驻对象，程序化脉动，不逐帧创建）。 */
-  /**
-   * 高温逸散的下一次撒雾倒计时（秒）。0 = 现在就可以撒。
-   *
-   * 旧实现是 `heatPulseViz` —— 一个跟着玩家走、`setScale(1 + 0.8·sin)` 的圆。
-   * 用户 m03170 明确「不保留单纯圆形环的缩放、平移类特效」，于是它被换成
-   * **从核心往外逸散的热气雾团**（红雾）：温度越高撒得越密。雾会自己漂走、
-   * 自己衰减，读起来是「机体在过热排气」，而不是「身上套了个会呼吸的圈」。
-   */
-  private heatPuffTimer = 0;
   /** 离屏裁剪登记表：装饰/雾气等与世界无关观感的对象，出视野后跳过渲染提交。 */
   private cullables: { obj: Phaser.GameObjects.GameObject; factor: number; pad: number }[] = [];
   /** 命中定格期间的输入缓冲（攻击/冲刺各一条，定格结束立即执行）。 */
@@ -843,14 +817,6 @@ export class GameScene extends Phaser.Scene {
     this.fx.setPresentationRng(this.fxRng);
     // 击杀残渣：地面贴花层（depth <= 13），随机走表现源 fxRng
     this.deathResidue = new DeathResidue(this, this.fxRng, 12);
-    // 逸散光雾渲染层：密度场以房间中心起步，随后每帧跟随玩家重定位
-    // （此处 player 尚未创建，故用房间中心初始化）
-    this.vaporRenderer = new VaporRenderer(
-      this,
-      this.vapor,
-      { cellSize: 10, span: 900, centerX: this.diamondCx, centerY: this.diamondCy },
-      VAPOR_FOG_DEPTH
-    );
     const fxProfile = getVisualProfile();
     this.fx.setBudget(fxProfile.maxParticles, fxProfile.particleScale);
     // 共享 AO 合成层（T07）。地面材质默认走 §C3 的「地面金属」参数。
@@ -1140,59 +1106,6 @@ export class GameScene extends Phaser.Scene {
     this.fx.update(delta);
     // 击杀残渣推进：放在早退之前，玩家死亡时地上的痕迹也会按时淡出
     this.deathResidue.update(delta);
-    // 逸散光雾：推进物理，再把状态画成精灵并累积密度场。
-    //
-    // 【已移除】常态环境雾（原 pumpAmbientMist）：用户 m03170 要求「移除自然
-    // 生成的环境雾」。雾只由真实事件产生（命中/冲刺/受击/毒雾/酸池），空闲
-    // 画面是干净的地砖 —— 这同时省掉了每 1.25s 一次、每次 2 团 × 26 粒的常态
-    // 发射，以及它们带来的累积与合成成本。
-    // 把「正在移动的实体」交给雾场做扰动：雾会被撞开、随后合拢（用户要求
-    // 「物体穿过要挥散、变形」）。只收速度超过阈值的实体 —— 站定不动的不收，
-    // 否则雾里会出现一个不动的洞。放在 vapor.update 之前，因此用的是上一帧位置，
-    // 正好用于求「上一帧位移 / 帧时长 = 速度」。
-    this.collectVaporPushers(delta / 1000);
-    this.vapor.update(Math.min(delta / 1000, 1 / 20));
-    this.vaporRenderer.resize({
-      // cellSize 与 span 决定网格**面积**，而累积/模糊/写像素三处的成本都与格数成正比。
-      // 18 → 24 → 40：格数 118²→88²→53²（比 18 时 −80%），累积/模糊/写像素同步变便宜。
-      // 40px 已明显大于微粒核半径，云层上采样后是「大块雾」——用户要求「雾粒可进一步
-      // 粗糙，使用极低分辨率渲染」，这里的取舍正对着那条指令：**密度场允许更粗**，
-      // 细节交给颗粒层的 32px NEAREST 簇贴图。真机 1:1 截图确认 24/32px 都没有方格
-      // 台阶（Cloud LIN 上采样 + 2 遍 3×3 模糊足以抹平格边），40px 需要复测确认。
-      cellSize: 40,
-      //
-      // span 必须按**相机实际可视尺寸**算，不能写死：内部渲染分辨率是 1920×900，
-      // zoom=1 时 worldView 就是 1920×900 世界单位。此前按「960 宽」估算取了 560，
-      // 结果云雾只罩住画面中间约 58%，两侧完全没有雾——这也是「效果不明显」的
-      // 一部分原因。这里改成按视口半宽/半高 + 10% 余量实时算。
-      span: Math.max(
-        this.cameras.main.worldView.width,
-        this.cameras.main.worldView.height
-      ) / 2 * 1.1,
-      centerX: this.player ? this.player.x : this.diamondCx,
-      centerY: this.player ? this.player.y : this.diamondCy,
-      alpha: getVisualProfile().vaporCloudAlpha,
-      // Beer–Lambert 的 k。**0.035 → 0.32**（真机标定）。
-      // 原来 0.035 是按「饱和点落在密度 p95≈160 之上」推的，但真机实测
-      // 118² 网格里**非零格的典型密度只有 2.26**（gmax 12.9 / 1040 个非零格），
-      // 于是 a = 1-exp(-0.035×2.26) = 0.076，再乘 alphaScale 0.44 → 有效不透明度
-      // 0.033，相对背景 luma 0.185 只有约 1 个色阶 —— 屏幕上一片干净，
-      // 调试叠层却报「雾粒 ~100」：雾确实在画，只是弱到看不见。
-      // 0.32 让同一批密度的有效不透明度到 0.31，真机上读得出柔和亮雾，
-      // 且不回到「白纱」：云层是 NORMAL 遮挡体，抬的是**不透明度**不是亮度，
-      // 雾色 luma 仍钉在 FOG_LUMA(0.299) < bloom 阈值 0.4，不会被 bloom 提成砖墙。
-      absorb: VAPOR_ABSORB,
-      // 3.4 → 4.0：核覆盖半径略放大，让单颗丝缕在 24px 格里铺到 1–3 格，
-      // 密度场不再只靠少数格子承载（真实覆盖半径 = size·aspect·coreScale）。
-      coreScale: VAPOR_CORE_SCALE,
-      grainAlpha: getVisualProfile().vaporGrainAlpha
-    });
-    this.vaporRenderer.sync(this.cameras.main.zoom);
-    this.vaporRenderer.accumulateDensity();
-    // 密度场 → 低分辨率云层（NORMAL 半透明遮挡体）。这是「软云雾」真正被
-    // 看见的那一步：在此之前密度只停在浮点缓冲里，屏幕上只有离散微粒。
-    // 整层深度 VAPOR_FOG_DEPTH=96：盖住地面（≤13），盖不住实体（≥100）。
-    this.vaporRenderer.composite();
     // T07 共享 AO 合成：一帧一次纹理上传 + 一个 draw call，与场上物体数无关。
     // 深度固定在地面(0)之上、地面光池(1)之下 —— 灯芯在绘制顺序上免疫。
     this.renderOcclusion();
@@ -1465,24 +1378,6 @@ export class GameScene extends Phaser.Scene {
         * (1 - heatBoon / 100) * this.weaponMods.heatMult * this.evolutionStats.heatMult;
       gameState.temperature = Math.min(100, gameState.temperature + rise);
     } // 自然散热已移除（v0.2.2）：温度只升不降——还原注入/里程碑/水池是唯一降温手段
-    // 高温危险表现：从核心逸散红雾（旧版是一个跟着玩家缩放的圆，见 heatPuffTimer 注释）。
-    // 温度越高越密：>50% 开始冒，100% 时约 0.3s 一团；低于阈值立刻停。
-    if (heatRatio > 0.5) {
-      this.heatPuffTimer -= delta / 1000;
-      if (this.heatPuffTimer <= 0) {
-        this.heatPuffTimer = 0.6 - (heatRatio - 0.5) * 0.6;
-        this.emitVapor(
-          'GM',
-          this.player.x,
-          this.player.y,
-          this.fxRng.float() * Math.PI * 2,
-          HEAT_TINT,
-          0.4 + (heatRatio - 0.5) * 0.6
-        );
-      }
-    } else {
-      this.heatPuffTimer = 0;
-    }
     // 温度分级机制（设计文档 §6.1）：临界震屏预警 / 熔毁倒计时重创
     if (gameState.temperature >= 95) {
       this.meltdownTimer -= dt;
@@ -1607,69 +1502,6 @@ export class GameScene extends Phaser.Scene {
 
   private applyDepthLayer(view: Phaser.GameObjects.GameObject & { setDepth: (depth: number) => unknown }, y: number, layer: number): void {
     view.setDepth(depthFromXZ(y, layer));
-  }
-
-  /**
-   * 发射逸散光雾（规格 §D1/§D2）。
-   *
-   * 「大量自发光微粒构成流体云雾」的唯一入口：调用点只描述**原因**，
-   * 微粒初速/寿命/扰动由 VaporField 按 seed 生成 —— 形态连贯但不重复
-   * （既不是固定路径，也不是逐帧白噪声）。
-   *
-   * `tier` 只影响数量与余韵，不减少真实攻击范围与判定。
-   *
-   * 【已移除：常态环境雾】原 `pumpAmbientMist()` 每 1.25s 在相机内随机撒 2 团
-   * GM 微粒，让空闲画面也有薄雾。用户 m03170 要求「移除自然生成的环境雾」，
-   * 于是连同 `MIST_TINTS` 色调表、`ambientMistTimer` 字段与 quality 里的
-   * `vaporAmbientRate` 档位参数一起删除。理由三条：
-   *   1. 它是「自然生成」的雾，与新方向（雾只作为事件的产物）直接冲突；
-   *   2. 它是纯成本：这些粒子大多落在画面边缘、肉眼无从辨认，却照样进
-   *      累积与合成；
-   *   3. 它污染了「雾 = 发生了什么」的读法 —— 玩家分不清一团雾是环境还是
-   *      自己刚打出的效果。
-   */
-  private emitVapor(
-    tier: 'G0' | 'G1' | 'G2' | 'G3' | 'GM',
-    x: number,
-    y: number,
-    angle: number,
-    tint: number,
-    countScale = 1
-  ): void {
-    // 四档各有自己的预设。此前 G1 与 G0 共用、G3 与 G2 共用，
-    // 于是「主角级」与「Boss 阶段级」在观感上完全不存在差别。
-    const p =
-      tier === 'G0' ? EMIT_PRESETS.g0
-        : tier === 'G1' ? EMIT_PRESETS.g1
-          : tier === 'G2' ? EMIT_PRESETS.g2
-            : tier === 'GM' ? EMIT_PRESETS.gm
-              : EMIT_PRESETS.g3;
-    this.vapor.setBudget(getVisualProfile().maxParticles);
-    // 重要反馈不因预算被削减；装饰余韵在收紧时先让位（规格 §F3）
-    // 只有 G0 视为装饰：G1 起都是玩家/Boss 会主动注意到的反馈，
-    // 不该在负载收紧时被悄悄砍掉（规格 §F3）。
-    const decorative = tier === 'G0' || tier === 'GM';
-    const allowance = decorative || this.loadMonitor.loadLevel < 2 ? 1 : 0.4;
-    this.vapor.emit(
-      {
-        count: Math.round(p.count * countScale),
-        x,
-        y,
-        angle,
-        spread: p.spread,
-        speedMin: p.speedMin,
-        speedMax: p.speedMax,
-        lifeMin: p.lifeMin,
-        lifeMax: p.lifeMax,
-        sizeMin: p.sizeMin,
-        sizeMax: p.sizeMax,
-        aspectMin: p.aspectMin,
-        aspectMax: p.aspectMax,
-        tint,
-        cosmetic: decorative
-      } as EmitParams,
-      allowance
-    );
   }
 
   /**
@@ -1799,15 +1631,6 @@ export class GameScene extends Phaser.Scene {
    * `presentation` 始终推进（DOM 动效与纯余韵用）。
    */
   private readonly clock = new DualClock();
-  /**
-   * 逸散光雾（规格 §D1 / T08）。
-   *
-   * 与 `fx`（FxPool）分工：FxPool 画「可辨的清晰火花」，本场画「大量微粒累积出的
-   * 柔和云雾」。两者同源不冲突——云雾不是额外叠几张大贴图，而是同一批微粒的
-   * 低分辨率密度累积。
-   */
-  private readonly vapor = new VaporField(undefined, 0x5eed1e);
-  private vaporRenderer!: VaporRenderer;
   /** 共享 AO 合成层（T07）：一张 MULTIPLY 精灵，不逐物体加 filter。 */
   private occlusion!: OcclusionComposer;
   /** 反应层数全局伤害倍率 */
@@ -1907,62 +1730,6 @@ export class GameScene extends Phaser.Scene {
     } catch {
       // 滤镜不可用时静默回退到既有的 ADD 假光晕，不影响游戏运行
       return null;
-    }
-  }
-
-  /**
-   * 当前逸散光雾微粒数（供开发浮层排查「进入战斗后卡死」用）。
-   *
-   * 单独暴露是因为这类卡死最常见的成因是**随帧累积**而非启动开销，
-   * 累积量必须能直接读到——靠猜是查不出来的。
-   */
-  public vaporParticleCount(): number {
-    return this.vapor.particles.length;
-  }
-
-  /**
-   * 每帧把「正在移动的实体」填进雾场的扰动源列表。
-   *
-   * 速度用**上一帧位移 / 帧时长**求（敌人不是物理体，没有现成的 velocity），
-   * 因此调用点必须在位置更新之后、且每帧都调一次 —— 本方法自己负责在算完
-   * 之后把 `prevX/prevY` 刷新成当前位置。
-   *
-   * 阈值 26 单位/秒：玩家 400、冲刺更高，敌人 speed 通常 90–220，都远高于它；
-   * 被击退/僵直的高速位移也会进列表，正好也能推雾。
-   */
-  private collectVaporPushers(dt: number): void {
-    const list = this.vapor.pushers;
-    list.length = 0;
-    if (!(dt > 0)) return;
-    const inv = 1 / dt;
-    const minSpeed = 26;
-    const playerBody = this.player?.body as Phaser.Physics.Arcade.Body | undefined;
-    if (playerBody) {
-      const vx = playerBody.velocity.x;
-      const vy = playerBody.velocity.y;
-      if (Math.hypot(vx, vy) >= minSpeed) {
-        list.push({ x: this.player.x, y: this.player.y, vx, vy, r: 130, strength: 0.9 });
-      }
-    }
-    for (let i = 0; i < this.enemies.length; i += 1) {
-      const e = this.enemies[i];
-      if (!e.view.visible) continue;
-      const vx = (e.view.x - e.prevX) * inv;
-      const vy = (e.view.y - e.prevY) * inv;
-      e.prevX = e.view.x;
-      e.prevY = e.view.y;
-      if (Math.hypot(vx, vy) < minSpeed * 2) continue;
-      list.push({ x: e.view.x, y: e.view.y, vx, vy, r: 78, strength: 0.75 });
-    }
-    const boss = this.boss;
-    if (boss && boss.view.visible) {
-      const vx = (boss.view.x - boss.prevX) * inv;
-      const vy = (boss.view.y - boss.prevY) * inv;
-      boss.prevX = boss.view.x;
-      boss.prevY = boss.view.y;
-      if (Math.hypot(vx, vy) >= minSpeed) {
-        list.push({ x: boss.view.x, y: boss.view.y, vx, vy, r: 260, strength: 1 });
-      }
     }
   }
 
@@ -2346,8 +2113,6 @@ export class GameScene extends Phaser.Scene {
       view: enemy,
       aura,
       glow: enemyGlow,
-      prevX: pos.x,
-      prevY: pos.y,
       hp,
       maxHp: hp,
       electronLayers: layers,
@@ -4369,7 +4134,6 @@ export class GameScene extends Phaser.Scene {
       : '（图鉴已全解锁）';
     this.showFloatingText(x, y - 70, `投入 ${plan.spend} 样本 · 撤离后累计 ${projected}${tip}`, '#B07CFF');
     this.playSfx('upgrade', 0.7);
-    this.emitVapor('G1', x, y, -Math.PI / 2, 0xB07CFF, 0.5);
   }
 
   /** 把货架商品的载荷落到 gameState 上（每个 kind 的效果都映射到既有状态字段）。 */
@@ -5126,40 +4890,17 @@ export class GameScene extends Phaser.Scene {
     });
     this.time.delayedCall(300, () => trailTimer.remove());
 
-    // 剑锋火花沿横扫轨迹飞溅 → 逸散光雾（用户点名：命中的旧特效要清干净）。
-    // 原先这里每次都新建 8 个 Circle + 8 个 tween；现在沿刀锋弧线发 3 团 G0 雾，
-    // 方向取外法线，于是「沿线被带起来」的走向仍然读得出来，但没有任何逐帧对象。
-    for (let i = 0; i < 3; i += 1) {
-      const t = (i + 0.5) / 3;
-      const sweepAngle = angle - sweepHalf + sweepHalf * 2 * t;
-      this.emitVapor(
-        'G0',
-        px + Math.cos(sweepAngle) * bladeLen,
-        py + Math.sin(sweepAngle) * bladeLen,
-        sweepAngle + (this.fxRng.float() - 0.5) * 0.5,
-        i === 1 ? 0xffffff : color,
-        0.7
-      );
-    }
-
     hapticFire();
     this.playSfx('swing', 0.7);
   }
 
-  /** 命中切割反馈：激光切割白线 + 冲击波环 + 沿切割线方向火花 */
-  /**
-   * 命中特效：切割亮线 + 冲击环 + 顺着切口扇出的火花。
-   *
-   * 全部走共享粒子池（utils/Fx.ts）。原先这里每次命中新建 1 Graphics + 1 Circle +
-   * 10 个 Circle、各配一个 tween、播完再 destroy —— 一次 360° 挥斩命中 8 个敌人
-   * 就是 88 个临时对象 + 96 个 tween，display list 反复插拔与 GC 压力是掉帧主因。
-   * 现在 0 个临时 GameObject、0 个 tween。
-   */
+  /** 切割亮线：白芯 + 彩色辉光两层光痕粒子，squash 成细长条并旋转到垂直于挥砍的方向。
+   *  注意 rot 的语义：粒子 squash 后长轴是**局部 +Y**（竖直），屏幕方向 = 90° + rot，
+   *  所以要让长轴落在 perp 上就得写 `rot = angle`（而非 perp，那样会再转 90° 变成顺着刀刃）。
+   *  该约定已用 0°/45°/90°/-45° 四根标尺截图实测确认。
+   *  这是「挥砍方向」的唯一定位线索，必须锐利。
+   *  （原先还在切割线两侧各发一团逸散光雾；整套雾气系统按用户要求移除后，这里只剩光痕。） */
   private impactHitAt(x: number, y: number, angle: number, color: number): void {
-    // 切割亮线：白芯 + 彩色辉光两层光痕粒子，squash 成细长条并旋转到垂直于挥砍的方向。
-    // 注意 rot 的语义：粒子 squash 后长轴是**局部 +Y**（竖直），屏幕方向 = 90° + rot，
-    // 所以要让长轴落在 perp 上就得写 `rot = angle`（而非 perp，那样会再转 90° 变成顺着刀刃）。
-    // 该约定已用 0°/45°/90°/-45° 四根标尺截图实测确认。
     const core = this.fx.opts();
     core.tint = 0xffffff;
     core.rot = angle;
@@ -5180,13 +4921,6 @@ export class GameScene extends Phaser.Scene {
     halo.a1 = 0;
     halo.life = 0.15;
     this.fx.particle(FX_TEX.glow, x, y, halo);
-
-    // 切割亮线（上面那条）保留——它是「挥砍方向」的唯一定位线索，必须锐利。
-    // 但「切完之后飞溅的东西」改成逸散光雾：沿切割线**两侧**各发一团，
-    // 于是观感是「沿线被切开、两侧物质被带起来」，而不是一圈放射火花。
-    const cut = angle + Math.PI / 2;
-    this.emitVapor('G0', x, y, cut, color, 1.3);
-    this.emitVapor('G0', x, y, cut + Math.PI, color, 0.9);
   }
 
   private rangedAttack(baseDamage: number, target: { x: number; y: number; enemy?: RuntimeEnemy; boss?: boolean } | undefined, boost = 0): void {
@@ -5227,8 +4961,6 @@ export class GameScene extends Phaser.Scene {
     const color = gameState.mode === 'oxidized' ? 0xff8a4c : 0xfde047;
     const oxidizedBoost = electronBoost > 0 && gameState.mode === 'oxidized';
     this.playSfx('spray', 0.9); // 语义同 Chemic castRay=释放射线
-    // 喷口聚能：发射即有微粒逸散（规格 §D4）
-    this.emitVapor('G1', this.player.x, this.player.y, angle, color, 0.5);
     const beamLen = 2400;
     const totalMs = 700;
     const tickMs = 60;
@@ -5534,20 +5266,6 @@ export class GameScene extends Phaser.Scene {
         this.tweens.add({ targets: container, alpha: 0, duration: 200, delay: perSlashMs - 160 });
         this.time.delayedCall(perSlashMs + 80, () => container.destroy());
 
-        // ---- 横扫轨迹上的雾：沿弧线 4 团，取代原先 12 个 Circle + 12 个 tween ----
-        for (let i = 0; i < 4; i += 1) {
-          const t = (i + 0.5) / 4;
-          const sweepAngle = aimAngle - sweepHalf + sweepHalf * 2 * t;
-          this.emitVapor(
-            'G1',
-            px + Math.cos(sweepAngle) * bladeLen,
-            py + Math.sin(sweepAngle) * bladeLen,
-            sweepAngle + (this.fxRng.float() - 0.5) * 0.5,
-            i % 2 === 0 ? 0xffffff : color,
-            0.5
-          );
-        }
-
         // ---- 旋风斩刀光残影：每帧绘制上一段到当前段的扇形，连成一片扫掠光带 ----
         let lastAngle = aimAngle - sweepHalf;
         const trailEvent = this.time.addEvent({
@@ -5601,8 +5319,6 @@ export class GameScene extends Phaser.Scene {
         });
         this.time.delayedCall(perSlashMs + 60, () => trailEvent.remove());
 
-        // 旋风斩：G2 大范围逸散云雾（规格 §D4）
-        this.emitVapor('G2', px, py, aimAngle, color, 1);
         this.playSfx('swing', 0.7);
         if (hitCount > 0) this.playSfx('hit-light', 0.9);
       });
@@ -5710,11 +5426,6 @@ export class GameScene extends Phaser.Scene {
     // 缩放冲击以当前基准为准（视图使用 setDisplaySize + idle 呼吸 tween，scale 不是 1）
     const baseScale = target.view.scale;
     this.tweens.add({ targets: target.view, scale: { from: baseScale * 1.14, to: baseScale }, duration: 140, ease: 'Cubic.out' });
-    // 命中：上面那圈白闪缩放冲量保留（它是「打到了哪」的定位提示，不能糊）；
-    // 原来的冲击环 + 6 颗溅射火花改成**逸散光雾**。命中是全游戏最高频的路径
-    // （光束/弹体每 60ms 一跳、多目标叠加），一圈硬边扩散环在密集交火时
-    // 会叠成同心圆噪声，而同源雾读起来是「物质被打散」。
-    this.emitVapor('G0', hitX, hitY, Math.atan2(vy, vx) + this.rng.float() - 0.5, 0xfff0c2, 1.7);
     // 伤害浮字按敌人合并：光束多跳累加成一条，避免数字盖住战场
     this.addDamageNumber(target, damage, mode === 'oxidized' ? '#FF8A4C' : mode === 'reduced' ? '#FDE047' : '#FFFFFF');    // 反馈分层：普通命中保持克制（短定格 + 极轻屏震），精英命中才升级
     this.applyFeedback(hitTierFor(false, target.isElite));
@@ -6337,8 +6048,6 @@ export class GameScene extends Phaser.Scene {
     const index = this.pickOrbitArcIndexToward(target, hitX, hitY);
     if (index < 0) {
       this.registerHit(target, hitX - target.view.x, hitY - target.view.y);
-      // 打空也给极淡的一缕：完全无反馈会让"我明明打到了"变成怀疑
-      this.emitVapor('G0', hitX, hitY, this.rng.float() * Math.PI * 2, 0x475569, 0.35);
       return;
     }
     const px = hitX;
@@ -6354,13 +6063,6 @@ export class GameScene extends Phaser.Scene {
     // 一次有效击中形成一对：仅抵消一颗
     annihilatePair(orbit);
     this.gainReactionLayers(1);
-    // G0 普通命中：全场最高频的反馈点，落在被湮灭的那颗电子轨道上。
-    //
-    // 真实缺口：G0 此前**零调用点**——除了旋风斩、反应炮、Boss Slam
-    // 这几处高光时刻，最核心、最高频的那一下攻击根本没有逸散光雾。
-    // 规格 §F 要的「大量微粒构成的流体云雾」在日常手感里根本不出现。
-    // 用最低档 g0：高频事件若用高档位会把粒子预算瞬间打满。
-    this.emitVapor('G0', ax, ay, Math.atan2(target.view.y - ay, target.view.x - ax), 0xE0AAFF, 1);
     // 电子对立即从轨道脱离：对应轨道槽位渐隐
     this.tweens.add({
       targets: arc,
@@ -6859,15 +6561,6 @@ export class GameScene extends Phaser.Scene {
     this.time.delayedCall(110, () => {
       if (!this.playerDying) this.applyModeTint();
     });
-    // 受击雾：从身体里被挤出去的一团，严重度只改浓度与余韵，不动任何判定。
-    this.emitVapor(
-      result.lostElectron ? 'G2' : 'G1',
-      this.player.x,
-      this.player.y,
-      this.rng.float() * Math.PI * 2,
-      result.lostElectron ? 0xff5c7a : 0xffb4a0,
-      result.lostElectron ? 1 : 0.6
-    );
     // 飞散电子仍要能数出「掉了几颗」：这一小簇**清晰的**微粒是数量线索，
     // 交给共享粒子池（原先是每个电子一个 Circle + 一个 tween，逐次新建）。
     if (result.lostElectron) {
@@ -6913,8 +6606,6 @@ export class GameScene extends Phaser.Scene {
   private playerDeath(): void {
     if (this.playerDying) return;
     this.playerDying = true;
-    // 死亡：唯一一次「代价」级别的演出，给足光雾让玩家看清发生了什么
-    this.emitVapor('G3', this.player.x, this.player.y, this.rng.float() * Math.PI * 2, 0xff3b5c, 1);
     this.upgradeSelectionActive = false;
     this.removeBoonKeyHandler();
     this.playSfx('hurt', 1);
@@ -7053,9 +6744,6 @@ export class GameScene extends Phaser.Scene {
             this.damageEnemy(enemy, finalDmg);
             this.showDamageNumber(enemy.view.x, enemy.view.y - 30, finalDmg, '#FF8A4C');
           }
-          // 冲刺引爆的落点：改为一小团光雾（每个敌人一次），
-          // 不用实心圆——同一次引爆会有十几个落点，实心圆叠起来是一片死白。
-          this.emitVapor('G1', enemy.view.x, enemy.view.y, this.rng.float() * Math.PI * 2, 0xff8a4c, 0.5);
         }
       }
     }
@@ -7064,16 +6752,6 @@ export class GameScene extends Phaser.Scene {
       this.nextAttackBoost = this.boonEchoMult;
       this.showFloatingText(this.player.x, this.player.y - 62, '共鸣', '#A78BFA');
     }
-    // 冲刺拖尾：原先是 3 张玩家本体残影沿路径排开（每张一个 Image + tween）。
-    // 残影的问题在于它复述的是「本体轮廓」，密集冲刺时读成一条实心带子；
-    // 换成沿路径连发的逸散光雾后，拖尾是「被甩开的物质」，方向与速度都读得出来，
-    // 而且和命中/受击共用同一种语言。第二个冲刺（isSecondDash）雾更浓更长。
-    const dashAngle = Math.atan2(dir.y, dir.x);
-    this.emitVapor('G1', this.player.x - dir.x * 14, this.player.y - dir.y * 14, dashAngle + Math.PI, this.orbitColor, isSecondDash ? 1.1 : 0.7);
-    this.time.delayedCall(isSecondDash ? 90 : 120, () => {
-      if (!this.scene.isActive()) return;
-      this.emitVapor('G1', this.player.x - dir.x * 46, this.player.y - dir.y * 46, dashAngle + Math.PI, this.orbitColor, isSecondDash ? 0.9 : 0.5);
-    });
     if (isSecondDash) {
       this.shatterAt(this.player.x, this.player.y, 0xfde047, 12, { size: 76, life: 0.4, speed: 3.4, up: 0.3 });
       this.setPlayerOrbitState('attack', 0.34);
@@ -7149,30 +6827,13 @@ export class GameScene extends Phaser.Scene {
   }
 
   private spawnAcidPool(x: number, y: number): void {
-    // 落点先炸开一团（G1 档：数量中等、余韵长），之后每 0.45s 补一小团，
-    // 让雾在整个 6s 存活期内都「还在」而不是开局一团然后散尽。
-    this.emitVapor('G1', x, y, this.fxRng.float() * Math.PI * 2, ACID_TINT, 1.1);
-    this.acidPools.push({ x, y, radius: 90, ttl: 6, tick: 0, puffIn: 0.45 });
+    this.acidPools.push({ x, y, radius: 90, ttl: 6, tick: 0 });
   }
 
   private updateAcidPools(delta: number): void {
     this.acidPools = this.acidPools.filter((pool) => {
       pool.ttl -= delta;
       if (pool.ttl <= 0) return false;
-      // 持续补撒：雾本身会漂移/衰减，不补的话 2s 后就只剩一团淡影，
-      // 而伤害判定整整持续 6s —— 玩家会「看不见却一直在掉血」。
-      pool.puffIn -= delta / 1000;
-      if (pool.puffIn <= 0) {
-        pool.puffIn = 0.45;
-        this.emitVapor(
-          'GM',
-          pool.x + (this.fxRng.float() - 0.5) * pool.radius,
-          pool.y + (this.fxRng.float() - 0.5) * pool.radius * 0.6,
-          this.fxRng.float() * Math.PI * 2,
-          ACID_TINT,
-          0.7
-        );
-      }
       if (Phaser.Math.Distance.Between(this.player.x, this.player.y, pool.x, pool.y) < pool.radius) {
         pool.tick -= delta;
         if (pool.tick <= 0) {
@@ -7432,7 +7093,6 @@ export class GameScene extends Phaser.Scene {
       .setDepth(1));
     const boss: RuntimeBoss = {
       view, aura, glow: bossGlow,
-      prevX: pos.x, prevY: pos.y,
       config: bossConfig, phase: 1, slamTimer: 2.5, slamTelegraph: null,
       orbits, orbitArcs, orbitRings, orbitAngle: 0, shotTimer: 3,
       aoeTimer: 6, splitTimer: 10, meltdownTimer: 60, stunTimer: 0, specialtyTimer: 5, layer
@@ -7492,8 +7152,6 @@ export class GameScene extends Phaser.Scene {
           this.damagePlayer();
           this.cameraShake(90, 0.004);
         }
-        // Boss 重招：G3 局部爆散云雾（规格 §D5）
-        this.emitVapor('G3', boss.view.x, boss.view.y, this.rng.float() * Math.PI * 2, boss.config.color, 1);
         this.playTone(70, 0.3, 'sawtooth', 0.1);
         this.shatterAt(boss.view.x, boss.view.y, boss.config.color, 26, { size: 170, life: 0.55, speed: 3.6, up: 0.6 });
       });
@@ -7521,8 +7179,6 @@ export class GameScene extends Phaser.Scene {
     // ===== 阶段转换 =====
     if (boss.phase === 1 && phaseCfg.transitionElectronThreshold !== undefined && this.bossElectronCount(boss) <= phaseCfg.transitionElectronThreshold) {
       boss.phase = 2;
-      // 阶段转换：全屏级别的转折点，必须与普通招式区分开
-      this.emitVapor('G3', boss.view.x, boss.view.y, this.rng.float() * Math.PI * 2, boss.config.color, 1);
       boss.view.setTint(Phaser.Display.Color.Interpolate.ColorWithColor(
         Phaser.Display.Color.IntegerToColor(boss.config.color),
         Phaser.Display.Color.IntegerToColor(0xffffff), 100, 30
@@ -7545,7 +7201,6 @@ export class GameScene extends Phaser.Scene {
     // 阶段3转换（阶段2→3，电子数≤10）
     if (boss.phase === 2 && this.bossElectronCount(boss) <= 10) {
       boss.phase = 3;
-      this.emitVapor('G3', boss.view.x, boss.view.y, this.rng.float() * Math.PI * 2, 0xffffff, 1.2);
       boss.view.setTint(0xffffff);
       if (boss.config.id === 'oxidation') {
         boss.meltdownTimer = 60;
@@ -7942,8 +7597,6 @@ export class GameScene extends Phaser.Scene {
       onComplete: () => {
         inhale.destroy();
         this.spawnModeBurst(color);
-        // 模式切换是玩家主动发起的强反馈，值得一档华丽余韵
-        this.emitVapor('G3', this.player.x, this.player.y, -Math.PI / 2, color, 0.7);
       }
     });
     this.cameras.main.flash(150, Math.round(flash[0] * 0.4), Math.round(flash[1] * 0.4), Math.round(flash[2] * 0.4));
@@ -7951,27 +7604,12 @@ export class GameScene extends Phaser.Scene {
     this.playTone(nextMode === 'oxidized' ? 660 : 330, 0.12, 'triangle', 0.06);
   }
 
-  /**
-   * 切换氧化/还原态时的爆发：外扩环 + 22 片飞溅 → **逸散光雾**。
-   *
-   * 态切换是全屏级别的宣告，原实现靠「一圈硬边圆环 + 两批等角火花」，
-   * 两样都是典型的「环状、固定路径」观感（也正是规格里点名要换掉的那种）。
-   * 现在只留一圈**内缩**的白环作为「切换完成」的收束信号——它是瞬时的、
-   * 不是扩散特效——主体读感交给同源光雾：氧化偏橙、还原偏青。
-   */
+  /** 切换氧化/还原态时的爆发：一撮向上炸开的小碎片。 */
   private spawnModeBurst(color: number): void {
     const px = this.player.x;
     const py = this.player.y;
-    // 切态反馈：原先是一圈「从外向内收」的描边环。圆环（无论扩张还是收束）是
-    // 用户点名要去掉的形态，这里改成一撮**向上炸开的小碎片**+两团反向旋出的雾，
-    // 读作「切态了」而不是「有东西扩散出去」。
+    // 切态反馈：一撮**向上炸开的小碎片**，读作「切态了」而不是「有东西扩散出去」。
     this.shatterAt(px, py, color, 10, { size: 62, life: 0.38, speed: 2.6, up: 1.0 });
-    // 两团反向旋出的雾：靠方向差读出「换了态」，而不是靠一圈均匀扩散
-    this.emitVapor('G3', px, py, -Math.PI / 2, color, 1);
-    this.time.delayedCall(70, () => {
-      if (!this.scene.isActive()) return;
-      this.emitVapor('G3', px, py, Math.PI / 2, 0xffffff, 0.55);
-    });
   }
 
   private createExtractionZone(): void {
@@ -8129,14 +7767,13 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  // createParallaxFog() 已移除（用户 m03170 第 1 条「移除自然生成的环境雾」）。
-  // 它按「视差层」在整张地图上撒 42 个 ADD 大圆 + 42 条无限补间，是纯环境雾；
-  // 同时也是每帧稳定的渲染与补间开销（见 docs/升级实施记录/雾体积化与玩家纹理-15.md）。
-  // 雾现在只由事件产生（受击 / 冲刺 / 击杀 / 酸池 / 高温逸散 / Boss 技能）。
+  // 视差环境雾已移除（用户 m03170 第 1 条「移除自然生成的环境雾」）：它按视差层
+  // 在整张地图上撒 42 个 ADD 大圆 + 42 条无限补间，是纯环境雾，也是每帧稳定的
+  // 渲染与补间开销。现在画面不生成任何环境雾。
 
   private createAtmosphere(): void {
     const profile = getVisualProfile();
-    // 环境雾点（fogSpots）与环境尘埃（dust）已移除（用户 m03170 第 1 条）。
+    // 环境雾点与环境尘埃已移除（用户 m03170 第 1 条）。
     // 前者是三个固定坐标上撒的一簇 ADD 圆（最多 22 个/簇 × 3 簇），
     // 后者是同样数量的 1.2–2.8px 上浮微粒——两者加起来 ~120 个带无限补间的
     // 常驻对象，却是最纯粹的「自然生成的环境雾」，全部删除。
@@ -8314,9 +7951,9 @@ export class GameScene extends Phaser.Scene {
         ease: 'Sine.inOut'
       });
     }
-    // 体积雾的「雾团（mist）」与「水平雾带（band）」已移除（用户 m03170 第 1 条）。
-    // 这两段在高配档下合计约 12 + 5×14 = 82 个 ADD 圆，每个都挂 x/y/alpha/scale 四条
-    // 无限补间——是环境雾里最贵的一段。雾改由 VaporField 按事件发射（见 15.md）。
+    // 体积雾的「雾团」与「水平雾带」已移除（用户 m03170 第 1 条）：这两段在高配档下
+    // 合计约 12 + 5×14 = 82 个 ADD 圆，每个都挂 x/y/alpha/scale 四条无限补间，
+    // 是环境雾里最贵的一段。
   }
 
   /**

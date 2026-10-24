@@ -17,7 +17,7 @@ import { getSettings, subscribeSettingsChanged } from '../state/SettingsState';
  * 也就是说一条 bloom 换掉 2.5ms 以上、并把每 5 帧左右打出一个 33–50ms 的长帧。
  * 作为动作游戏要到 120fps（用户 m03072 明确目标），8.33ms 的预算里放不下它。
  *
- * 于是所有「发光」改由**烘焙贴图**承担：`fx-glow` / `fog-cluster-*` 本身带
+ * 于是所有「发光」改由**烘焙贴图**承担：`fx-glow` 等贴图本身带
  * 亮度衰减与形状，`ADD` 混合叠出来的就是预烘焙的辉光，不需要运行时做
  * threshold → 多次全屏模糊 → 加色合成。
  *

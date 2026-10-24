@@ -49,8 +49,6 @@ interface GameSceneRef {
   scene: Phaser.Scenes.ScenePlugin;
   /** 熔毁倒计时剩余秒数（温度 <95 时恒为满值 15，UI 据此判断是否显示读秒）。 */
   meltdownSecondsLeft?: number;
-  /** 光雾微粒数（卡死排查用：随帧累积则说明密度场/精灵池成本在膨胀）。 */
-  vaporParticleCount?: () => number;
 }
 
 /** 温度状态分段（设计文档 §6.1 温度标度，色值取自 STATE_COLORS）。 */
@@ -697,24 +695,21 @@ export class UIScene extends Phaser.Scene {
     const active = game && game.scene.isActive() ? '战斗' : '大厅';
     const hitbox = settings.devHitboxEnabled ? '开' : '关';
     const seed = game && game.runSeed !== undefined ? game.runSeed : '—';
-    // 卡死排查专用（T14）：「进入战斗几百毫秒后卡死」最常见的三个成因都是
+    // 卡死排查专用（T14）：「进入战斗几百毫秒后卡死」最常见的两个成因都是
     // **随帧累积**的对象，而不是启动开销，所以必须把它们显式暴露出来：
-    //   - displayList：光雾精灵池/掉落物/浮字若只增不减会线性膨胀；
-    //   - tweens：每次命中新建的 tween 若未回收会持续累积；
-    //   - vapor 粒子数：密度场与精灵池成本都随它线性增长。
-    // 若卡死时这三项在持续攀升，就能立刻定位到累积源而不是逐个猜测。
-    const gs = game as unknown as GameSceneRef | null;
+    //   - displayList：掉落物/浮字若只增不减会线性膨胀；
+    //   - tweens：每次命中新建的 tween 若未回收会持续累积。
+    // 若卡死时这两项在持续攀升，就能立刻定位到累积源而不是逐个猜测。
     const disp = this.children?.list.length ?? 0;
     const twMgr = (game && game.scene && (game.scene as unknown as { tweens?: { getTweens?: () => unknown[] } }).tweens) || null;
     const twCount = twMgr?.getTweens?.().length ?? 0;
-    const vap = gs && typeof gs.vaporParticleCount === 'function' ? gs.vaporParticleCount() : '—';
     // 纹理降级计数：>0 时把最后一个 key 也打出来，一次截图即可定位缺哪张图。
     const degraded = degradedTextureKeys();
     setTextSafe(
       this.devOverlayText,
       `FPS ${afps}/${ufps} · ${active}\n敌 ${alive} · Boss ${boss}\n` +
       `文本池 ${poolSize} · 碰撞箱 ${hitbox}\n` +
-      `对象 ${disp} · tween ${twCount} · 雾粒 ${vap}\n种子 ${seed}` +
+      `对象 ${disp} · tween ${twCount}\n种子 ${seed}` +
       (degraded.length > 0
         ? `\n纹缺 ${degraded.length}: ${degraded[degraded.length - 1]}`
         : '')

@@ -3,10 +3,10 @@
  *
  * ## 为什么要真浏览器
  *
- * 雾层（`VaporRenderer`）的性质有三类在 jsdom / DOM 桩下测不出来：
+ * 真机上才成立的性质有三类在 jsdom / DOM 桩下测不出来：
  *   - 混合模式要读**真实的** `Phaser.BlendModes` 常量；
- *   - 遮挡度要走完 `accumulateDensity → blur → composite`，而 composite 依赖
- *     Canvas 2D 的 `ImageData`（`Object.assign` 出来的桩塞不进私有字段）；
+ *   - 合成层要走完 Canvas 2D 的像素路径，而它依赖 `ImageData`
+ *     （`Object.assign` 出来的桩塞不进私有字段）；
  *   - 深度得和场上真实实体比，写死数字没有意义。
  *
  * ## 为什么自己起 dev server（而不是让外部先起服务）
@@ -152,7 +152,7 @@ export async function advanceFrames(page: Page, frames: number): Promise<void> {
 /**
  * 把页面带到**已进入 GameScene 的运行态**。
  *
- * 流程与 `tools/vapor-cloud-check.mjs` 已验证的路径一致：
+ * 流程与 `tools/` 下那批真机回归脚本一致：
  *   1. 打开 dev server 首页；
  *   2. 点「开始游戏」→ index.html 派发 `start-preload` → main.ts 建 Phaser.Game；
  *   3. 等 LobbyScene 激活；

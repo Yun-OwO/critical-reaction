@@ -236,7 +236,7 @@ export class LobbyScene extends Phaser.Scene {
 
     // 环境雾已移除（用户 m03170 第 1 条）：原来是 3 簇雾点（每簇半径/8 个 ADD 圆）
     // + 5 条水平雾带（各 4–7 个圆），合计约 60 个常驻对象、每个都挂无限补间。
-    // 大堂只剩环境光与灯柱，雾交给事件型特效（VaporField）。
+    // 大堂只剩环境光与灯柱。
 
     // Light columns
     for (const xPos of [600, 1800]) {
