@@ -35,6 +35,21 @@ import Phaser from 'phaser';
  * 被 `draw` 的 Arc **必须不在显示列表里**（用 `GameScene.dataCircle()` 创建），
  * 它只当数据容器用；位置/颜色/透明度仍由原逻辑逐帧写入，渲染由本类代劳，
  * 所以视觉与「一颗电子一个对象」完全等价。
+ *
+ * ## 什么该合并、什么不该（真机实测，2026-10）
+ *
+ * 合并**描边小圆**收益巨大：232 个轨道电子圆 + 42 个卫星圆同时在场时，
+ * 「42 个对象 + 232 个对象」= 33.1 fps，「合并成 3 个 Graphics」= 65.4 fps。
+ * 原因是 Phaser 的 `StrokePathWebGL` 每个描边对象**每帧**都要新建一份
+ * `{x, y, width}` 折线点数组并重算描边几何，232 个对象就是 232 次。
+ *
+ * 但合并**填充大圆反而是负收益**：敌人/Boss 的 glow + 内外光晕（每只怪 3 个、
+ * 半径 64–145 的纯填充圆）在 21 只怪（63 个圆）时，
+ * 「63 个 Arc 对象」= 76.4 fps，「合并成 1 个 Graphics」= 70.3 fps。
+ * 原因是 `Phaser.GameObjects.Shape` 会把 Earcut 三角化结果缓存在
+ * `pathIndexes` 里（`FillPathWebGL` 直接复用），而 `Graphics.fillCircle`
+ * 每帧都要重新三角化整圆（约 64 段）并重建顶点缓冲。
+ * ⇒ **填充圆留在显示列表，别合并。**
  */
 export class ArcBatch {
   /** 落在玩家/网格之后的圆（原来的 depth < 0）。 */
