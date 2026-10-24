@@ -97,6 +97,7 @@ import { AudioDirector, buildSfxRequest } from '../audio/AudioDirector';
 import { BgmManager } from '../utils/BgmManager';
 import { SfxLimiter } from '../utils/SfxLimiter';
 import { FxPool, FX_TEX } from '../utils/Fx';
+import { ArcBatch } from '../fx/ArcBatch';
 import { DeathResidue } from '../fx/DeathResidue';
 import { planIdleSway } from '../fx/presentation';
 import { VaporField, EMIT_PRESETS, type EmitParams } from '../fx/VaporField';
@@ -333,6 +334,14 @@ export class GameScene extends Phaser.Scene {
   private readonly diamondA = this.worldWidth / 2;
   private readonly diamondB = this.worldHeight / 2;
   private orbitRings: OrbitRing[] = [];
+  /**
+   * 玩家电子卫星的合并绘制器。
+   *
+   * 真机实测每个显示对象约 0.066 ms 固定成本，而卫星是 6 槽位 ×
+   * （electron + glow + glowLayers×3 + innerHalo + outerHalo）= 最多 42 个圆。
+   * 它们现在全部不进显示列表，由这 2 个 Graphics 每帧画完（见 `fx/ArcBatch.ts`）。
+   */
+  private arcBatch: ArcBatch | null = null;
   /** 环绕卫星池：长度 = 自由电子上限（商店扩容后 5），显示数量 = 当前自由电子数 */
   private orbitElectrons: OrbitSatellite[] = [];
   private static readonly ORBIT_ELECTRON_SLOTS = 6;
@@ -1999,25 +2008,30 @@ export class GameScene extends Phaser.Scene {
       sat.outerHalo.destroy();
     }
     this.orbitElectrons = [];
-    // 卫星池：5 槽位（= 商店扩容后的自由电子上限），显示数量实时跟随 gameState.freeElectrons。
+    // 卫星池：6 槽位（= 商店扩容后的自由电子上限），显示数量实时跟随 gameState.freeElectrons。
     // 电子是自由电子的实体化：拾取/消耗时淡入淡出，「电子即生命」在角色身上直接可读。
+    //
+    // 这些圆**不进显示列表**（dataCircle），由 arcBatch 每帧合并绘制：真机实测
+    // 每个显示对象约 0.066 ms，42 个圆就是 2.8 ms，而它们合起来只需要 2 个对象。
+    this.arcBatch?.destroy();
+    this.arcBatch = new ArcBatch(this, -4, 7, 119);
     for (let i = 0; i < GameScene.ORBIT_ELECTRON_SLOTS; i += 1) {
-      const glow = this.add.circle(0, 0, 18, this.orbitColor, profile.glowAlpha * 0.35)
+      const glow = this.dataCircle(18, this.orbitColor, profile.glowAlpha * 0.35)
         .setBlendMode(Phaser.BlendModes.ADD)
         .setDepth(6);
-      const electron = this.add.circle(0, 0, 6, 0xfde047)
+      const electron = this.dataCircle(6, 0xfde047)
         .setStrokeStyle(3, 0xffffff)
         .setBlendMode(Phaser.BlendModes.ADD)
         .setDepth(6);
       const glowLayers = Array.from({ length: Math.min(profile.glowLayers, 3) }, (_, layer) =>
-        this.add.circle(0, 0, 18 + layer * 14, this.orbitColor, profile.glowAlpha * (0.25 - layer * 0.06))
+        this.dataCircle(18 + layer * 14, this.orbitColor, profile.glowAlpha * (0.25 - layer * 0.06))
           .setBlendMode(Phaser.BlendModes.ADD)
           .setDepth(6)
       );
-      const innerHalo = this.add.circle(0, 0, 12, this.orbitColor, 0.06)
+      const innerHalo = this.dataCircle(12, this.orbitColor, 0.06)
         .setBlendMode(Phaser.BlendModes.ADD)
         .setDepth(5);
-      const outerHalo = this.add.circle(0, 0, 36, this.orbitColor, 0.04)
+      const outerHalo = this.dataCircle(36, this.orbitColor, 0.04)
         .setBlendMode(Phaser.BlendModes.ADD)
         .setDepth(5);
       this.orbitElectrons.push({ electron, glow, glowLayers, innerHalo, outerHalo, alpha: 0 });
@@ -2025,6 +2039,18 @@ export class GameScene extends Phaser.Scene {
       this.glowSmoothY[i] = 0;
     }
     this.updateOrbitSystem(0);
+  }
+
+  /**
+   * 只作数据用的圆：建好立刻移出显示列表。
+   *
+   * 位置/半径/颜色/透明度仍按原逻辑逐帧写入，渲染交给 `ArcBatch` 合并完成 ——
+   * 显示对象数从「一颗电子一个对象」降到 2 个，视觉不变（详见 `fx/ArcBatch.ts`）。
+   */
+  private dataCircle(radius: number, color: number, alpha?: number): Phaser.GameObjects.Arc {
+    const arc = this.add.circle(0, 0, radius, color, alpha);
+    this.children.remove(arc);
+    return arc;
   }
 
   private projectOrbit(ring: OrbitRing, angle: number): { x: number; y: number; z: number } {
@@ -2134,6 +2160,20 @@ export class GameScene extends Phaser.Scene {
         .setScale(depthScale * params.electronScale * (2.2 + 0.3 * Math.sin(this.time.now * 0.002 + satIndex)))
         .setAlpha(quality.bloomEnabled ? a * 0.05 : 0);
     });
+    // 合并绘制本帧所有卫星圆：数据已在上面的循环里写好，这里只负责画。
+    // 顺序 = 从外到内（加法混合下顺序不影响颜色，只影响同帧内的覆盖关系）。
+    const batch = this.arcBatch;
+    if (batch) {
+      batch.begin();
+      batch.beginWorld();
+      for (const sat of this.orbitElectrons) {
+        batch.draw(sat.outerHalo);
+        batch.draw(sat.innerHalo);
+        for (const glow of sat.glowLayers) batch.draw(glow);
+        batch.draw(sat.glow);
+        batch.draw(sat.electron);
+      }
+    }
   }
 
   /** 切换玩家电子轨道的战斗状态；持续时间取较长者，避免弱反馈覆盖强反馈。 */
@@ -6189,11 +6229,14 @@ export class GameScene extends Phaser.Scene {
   private activateOrbitArcs(enemy: RuntimeEnemy): void {
     if (!enemy.orbit || enemy.orbitArcs.length > 0) return;
     for (let index = 0; index < ORBIT_CAPACITY; index += 1) {
-      const arc = this.add.circle(enemy.view.x, enemy.view.y, 4.5, 0xff5c7a, 0.95)
+      // 只作数据用（不进显示列表）：真机实测每个显示对象约 0.066 ms，
+      // 12 敌 × 8 颗粒子 = 96 个对象，改由 arcBatch 一次画完。
+      const arc = this.dataCircle(4.5, 0xff5c7a, 0.95)
         .setStrokeStyle(2.5, 0xffffff, 0.85)
         .setBlendMode(Phaser.BlendModes.ADD)
-        .setDepth(2)
-        .setVisible(false);
+        .setDepth(120)
+        .setVisible(false)
+        .setPosition(enemy.view.x, enemy.view.y);
       enemy.orbitArcs.push(arc);
     }
   }
@@ -6217,6 +6260,7 @@ export class GameScene extends Phaser.Scene {
       } else if (arc.visible) {
         arc.setVisible(false);
       }
+      if (arc.visible) this.arcBatch?.drawWorld(arc);
     }
   }
 
@@ -7588,7 +7632,8 @@ export class GameScene extends Phaser.Scene {
   private activateBossOrbitArcs(boss: RuntimeBoss): void {
     boss.orbits.forEach((_, layer) => {
       for (let index = 0; index < ORBIT_CAPACITY; index += 1) {
-        const arc = this.add.circle(boss.view.x, boss.view.y, 5, BOSS_ORBIT_COLORS[layer], 0.95)
+        // 同样只作数据用：Boss 8 层 × 8 颗 = 64 个对象，合并绘制后是 1 个。
+        const arc = this.dataCircle(5, BOSS_ORBIT_COLORS[layer], 0.95)
           .setStrokeStyle(2.5, 0xffffff, 0.85)
           .setBlendMode(Phaser.BlendModes.ADD)
           .setDepth(3)
@@ -7621,6 +7666,7 @@ export class GameScene extends Phaser.Scene {
           boss.view.y + Math.sin(angle) * radius * 0.72
         );
         arc.setVisible(index < orbit.count);
+        if (arc.visible) this.arcBatch?.drawWorld(arc);
       }
     });
   }
