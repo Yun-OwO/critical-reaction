@@ -261,64 +261,9 @@ export class LobbyScene extends Phaser.Scene {
       .setBlendMode(Phaser.BlendModes.SCREEN)
       .setDepth(-3);
 
-    // Fog particle clusters
-    const fogSpots = [
-      { x: 600, y: 400, r: 200, color: 0x0a3850 },
-      { x: 1800, y: 700, r: 250, color: 0x3d1d62 },
-      { x: 1200, y: 900, r: 220, color: 0x0c6475 }
-    ];
-    for (const spot of fogSpots) {
-      const count = Math.round(spot.r / 8);
-      for (let i = 0; i < count; i += 1) {
-        const angle = Math.random() * Math.PI * 2;
-        const dist = Math.random() * spot.r;
-        const size = Phaser.Math.Between(16, 44);
-        const p = this.add.circle(
-          spot.x + Math.cos(angle) * dist,
-          spot.y + Math.sin(angle) * dist * 0.6,
-          size, spot.color, 0.04 + Math.random() * 0.04
-        ).setBlendMode(Phaser.BlendModes.ADD);
-        this.tweens.add({
-          targets: p,
-          x: p.x + Phaser.Math.Between(-50, 50),
-          y: p.y + Phaser.Math.Between(-25, 25),
-          alpha: { from: 0.025, to: 0.09 },
-          scale: { from: 0.65, to: 1.35 },
-          duration: Phaser.Math.Between(3000, 5500),
-          yoyo: true,
-          repeat: -1,
-          delay: Math.random() * 1500,
-          ease: 'Sine.inOut'
-        });
-      }
-    }
-
-    // Volumetric fog: clusters of blur particles along horizontal bands
-    for (let band = 0; band < 5; band += 1) {
-      const bandY = Phaser.Math.Between(200, this.worldHeight - 200);
-      const bandCenterX = Phaser.Math.Between(300, this.worldWidth - 300);
-      const bandColor = band % 2 === 0 ? 0x06b6d4 : 0x8b5cf6;
-      const particleCount = Phaser.Math.Between(4, 7);
-      for (let p = 0; p < particleCount; p += 1) {
-        const ox = Phaser.Math.Between(-220, 220);
-        const oy = Phaser.Math.Between(-12, 12);
-        const size = Phaser.Math.Between(16, 42);
-        const fog = this.add.circle(bandCenterX + ox, bandY + oy, size, bandColor, 0.04 + Math.random() * 0.03)
-          .setBlendMode(Phaser.BlendModes.ADD);
-        this.tweens.add({
-          targets: fog,
-          x: fog.x + Phaser.Math.Between(-90, 90),
-          y: fog.y + Phaser.Math.Between(-18, 18),
-          alpha: { from: 0.025, to: 0.09 },
-          scale: { from: 0.7, to: 1.35 },
-          duration: Phaser.Math.Between(2800, 5000),
-          yoyo: true,
-          repeat: -1,
-          delay: p * 160 + band * 180,
-          ease: 'Sine.inOut'
-        });
-      }
-    }
+    // 环境雾已移除（用户 m03170 第 1 条）：原来是 3 簇雾点（每簇半径/8 个 ADD 圆）
+    // + 5 条水平雾带（各 4–7 个圆），合计约 60 个常驻对象、每个都挂无限补间。
+    // 大堂只剩环境光与灯柱，雾交给事件型特效（VaporField）。
 
     // Light columns
     for (const xPos of [600, 1800]) {
@@ -331,29 +276,6 @@ export class LobbyScene extends Phaser.Scene {
         duration: 2800,
         yoyo: true,
         repeat: -1,
-        ease: 'Sine.inOut'
-      });
-    }
-
-    // Mist particles
-    for (let i = 0; i < 12; i += 1) {
-      const mist = this.add.circle(
-        Phaser.Math.Between(200, this.worldWidth - 200),
-        Phaser.Math.Between(200, this.worldHeight - 200),
-        Phaser.Math.Between(16, 44),
-        i % 3 === 0 ? 0x8b5cf6 : i % 3 === 1 ? 0x06b6d4 : 0x0c6475,
-        0.06
-      ).setBlendMode(Phaser.BlendModes.ADD);
-      this.tweens.add({
-        targets: mist,
-        x: mist.x + Phaser.Math.Between(-80, 80),
-        y: mist.y + Phaser.Math.Between(-40, 40),
-        scale: { from: 0.7, to: 1.3 },
-        alpha: { from: 0.02, to: 0.1 },
-        duration: Phaser.Math.Between(2600, 4600),
-        yoyo: true,
-        repeat: -1,
-        delay: i * 120,
         ease: 'Sine.inOut'
       });
     }

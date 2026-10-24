@@ -578,7 +578,6 @@ export class GameScene extends Phaser.Scene {
   private waveSpawnCooldown = 0;
   private bossOrbitDmgScale = 1;
   private motionTrailTimer = 0;
-  private parallaxFogLayers: Phaser.GameObjects.Arc[] = [];
   /** 战斗文本对象池：伤害数字/浮字/电子计数复用，避免频繁创建销毁 Text 造成纹理与 GC 压力。 */
   private combatTextPool: Phaser.GameObjects.Text[] = [];
 
@@ -1099,7 +1098,6 @@ export class GameScene extends Phaser.Scene {
     this.scene.launch('UIScene');
     this.cameras.main.fadeIn(1200, 10, 14, 26);
     this.worldPostFx = new WorldPostFx(this, () => this.updateLighting(0));
-    this.createParallaxFog();
   }
 
   public update(_: number, delta: number): void {
@@ -2200,10 +2198,10 @@ export class GameScene extends Phaser.Scene {
     const outerHalo = this.add.circle(pos.x, pos.y, size * 1.1, glowColor, 0)
       .setBlendMode(Phaser.BlendModes.ADD)
       .setVisible(halosVisible);
-    const spawnRing = this.add.circle(pos.x, pos.y, 10, glowColor, 0)
-      .setStrokeStyle(3, glowColor, 0.9)
-      .setBlendMode(Phaser.BlendModes.ADD);
-    this.tweens.add({ targets: spawnRing, scale: { from: 0.3, to: 4 }, alpha: 0, duration: 500, onComplete: () => spawnRing.destroy() });
+    // 出生反馈：原来是「描边圆环从 0.3 放大到 4」（用户要求去掉的圆环扩散），
+    // 改成一小撮向上飘的碎片 + 几片亮晶，读作「这只怪是**聚拢**出来的」。
+    this.shatterAt(pos.x, pos.y, glowColor, 12, { size: 70, life: 0.6, up: 0.9, speed: 2.2 });
+    this.shatterAt(pos.x, pos.y, 0xd8f4ff, 3, { size: 48, life: 0.4, up: 1.1, speed: 2.8 });
     this.tweens.add({ targets: [enemy, aura], alpha: 1, scale: { from: 0.4, to: 1 }, duration: 400, ease: 'Back.out' });
     this.tweens.add({ targets: enemyGlow, alpha: 0.08, duration: 400 });
     this.tweens.add({ targets: innerHalo, alpha: 0.04, duration: 500 });
@@ -3378,16 +3376,9 @@ export class GameScene extends Phaser.Scene {
         if (d > radius + enemy.view.displayWidth / 2) continue;
         this.stealElectrons(enemy, this.boonFissionCount * this.boonSpecialElectronMult, '#FF5C7A');
       }
-      const ring = this.add.circle(x, y, radius, 0xff5c7a, 0)
-        .setStrokeStyle(3, 0xff5c7a, 0.7)
-        .setBlendMode(Phaser.BlendModes.ADD).setDepth(90);
-      this.tweens.add({
-        targets: ring,
-        scale: { from: 0.45, to: 1.05 },
-        alpha: { from: 0.9, to: 0 },
-        duration: 340,
-        onComplete: () => ring.destroy()
-      });
+      // 核聚变爆发：原为半径 = 夺取范围的描边圆环（缩小到 1.05），
+      // 换成碎片——半径信息由碎片的**散布距离**承担（size 直接取 radius*2）。
+      this.shatterAt(x, y, 0xff5c7a, 20, { size: radius * 2, life: 0.45, speed: 2.6, up: 0.4 });
     }
     // 核聚变：特殊攻击夺取电子数 ×n —— 以额外夺取的形式补齐基准 1 颗之外的差额
     const nukeExtra = Math.floor(this.boonSpecialElectronMult) - 1;
@@ -4012,20 +4003,20 @@ export class GameScene extends Phaser.Scene {
       .setBlendMode(Phaser.BlendModes.ADD).setDepth(4);
     this.roomProps.push(pool, poolGlow);
     this.tweens.add({ targets: poolGlow, alpha: { from: 0.05, to: 0.15 }, scaleX: { from: 0.95, to: 1.1 }, duration: 2000, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
-    // 水波纹动画
-    for (let i = 0; i < 3; i += 1) {
-      const ripple = this.add.circle(pos.x, pos.y, 30 + i * 25, 0x34d399, 0)
-        .setStrokeStyle(2, 0x34d399, 0.4).setDepth(5);
-      this.tweens.add({
-        targets: ripple,
-        scale: { from: 0.5, to: 2.5 },
-        alpha: { from: 0.4, to: 0 },
-        duration: 2500,
-        delay: i * 800,
-        repeat: -1,
-        onComplete: () => ripple.destroy()
-      });
-    }
+    // 水面动感：原来是三圈从中心扩散的描边环（用户要求去掉的圆环缩放），
+    // 改成定时上浮的碎片——读作「池子里有东西在往上冒」，且不占常驻对象。
+    this.time.addEvent({
+      delay: 850,
+      loop: true,
+      callback: () => {
+        this.shatterAt(pos.x + this.rng.between(-26, 26), pos.y + this.rng.between(-8, 8), 0x34d399, 4, {
+          size: 42,
+          life: 0.85,
+          speed: 0.9,
+          up: 1.6
+        });
+      }
+    });
     const label = this.add.text(pos.x, pos.y - 90, '恢复水池', {
       color: '#34d399', fontFamily: FONT_STACK, fontSize: '22px'
     }).setOrigin(0.5).setDepth(7);
@@ -4073,9 +4064,7 @@ export class GameScene extends Phaser.Scene {
     const reward = this.chest.reward;
     const x = this.chest.view.x;
     const y = this.chest.view.y;
-    const burst = this.add.circle(x, y, 20, 0xfde047, 0)
-      .setStrokeStyle(4, 0xfde047, 0.95).setBlendMode(Phaser.BlendModes.ADD);
-    this.tweens.add({ targets: burst, scale: { from: 0.4, to: 3 }, alpha: 0, duration: 400, ease: 'Cubic.out', onComplete: () => burst.destroy() });
+    this.shatterAt(x, y, 0xfde047, 16, { size: 82, life: 0.5, speed: 2.8, up: 0.7 });
     this.cameraShake(60, 0.002);
     this.playSfx('click', 0.8);
     this.applyReward(reward, '宝箱');
@@ -5420,16 +5409,9 @@ export class GameScene extends Phaser.Scene {
               pulled += 1;
             }
             if (pulled > 0) {
-              const ring = this.add.circle(px, py, pullRadius, 0xa78bfa, 0)
-                .setStrokeStyle(3, 0xa78bfa, 0.7)
-                .setBlendMode(Phaser.BlendModes.ADD).setDepth(90);
-              this.tweens.add({
-                targets: ring,
-                scale: { from: 1.05, to: 0.4 },
-                alpha: { from: 0.9, to: 0 },
-                duration: 300,
-                onComplete: () => ring.destroy()
-              });
+              // 吸附反馈：原为「从外向内收」的描边环，换成向中心聚拢的碎片
+              // （shard 的初速方向即爆发方向，这里用 size 表达吸附半径）。
+              this.shatterAt(px, py, 0xa78bfa, 14, { size: pullRadius * 1.6, life: 0.34, speed: 2.4, up: 0.2 });
             }
           }
         }
@@ -5863,10 +5845,9 @@ export class GameScene extends Phaser.Scene {
     this.cancelMeleeWindup(enemy);
     if (distance > range) return;    // 玩家已经走出去了 —— 读得懂就躲得掉
     this.damagePlayer();
-    const aoe = this.add.circle(enemy.view.x, enemy.view.y, range, 0xff4d6d, 0)
-      .setStrokeStyle(3, 0xff4d6d, 0.85)
-      .setBlendMode(Phaser.BlendModes.ADD);
-    this.tweens.add({ targets: aoe, scale: { from: 0.4, to: 1.6 }, alpha: 0, duration: 320, onComplete: () => aoe.destroy() });
+    // 命中确认（前摇已于 startMeleeWindup 用「收束圈」预示过，这里只补打击感）：
+    // 原为扩散描边环，换成碎片，半径由 size 表达。
+    this.shatterAt(enemy.view.x, enemy.view.y, 0xff4d6d, 14, { size: range * 2, life: 0.4, speed: 2.4, up: 0.3 });
     this.playTone(220, 0.12, 'square', 0.06);
   }
 
@@ -6139,12 +6120,10 @@ export class GameScene extends Phaser.Scene {
             .filter((ally) => ally !== enemy && ally.view.visible && Phaser.Math.Distance.Between(enemy.view.x, enemy.view.y, ally.view.x, ally.view.y) < 300)
             .slice(0, 2);
           for (const ally of nearby) {
-            // 护盾视觉：金色光环
-            const shield = this.add.circle(ally.view.x, ally.view.y, 28, 0xfbbf24, 0)
-              .setStrokeStyle(3, 0xfbbf24, 0.85)
-              .setBlendMode(Phaser.BlendModes.ADD)
-              .setDepth(102);
-            this.tweens.add({ targets: shield, scale: { from: 0.8, to: 1.3 }, alpha: { from: 0.8, to: 0.3 }, duration: 800, yoyo: true, repeat: 1, onComplete: () => shield.destroy() });
+            // 护盾视觉：原为金色描边光环缩放两次（yoyo），换成两批金色碎片
+            // —— 一次打击感的「上盾」动作，而不是一圈会呼吸的环。
+            this.shatterAt(ally.view.x, ally.view.y, 0xfbbf24, 12, { size: 74, life: 0.5, speed: 1.8, up: 1.0 });
+            this.shatterAt(ally.view.x, ally.view.y, 0xfff7c2, 4, { size: 50, life: 0.34, speed: 2.4, up: 1.2 });
             // 临时增加 HP
             ally.hp = Math.min(ally.maxHp + 15, ally.hp + 15);
           }
@@ -6186,19 +6165,22 @@ export class GameScene extends Phaser.Scene {
 
   private pulseEnemyOrbit(target: RuntimeEnemy): void {
     if (!target.orbit || !target.enteredCombat) return;
+    // 命中反馈：原来是「轨道弧缩放到 1.9 再弹回」——那是一圈**缩放**的环，
+    // 正是用户要求去掉的形态；而且这些弧是「还剩几颗电子」的读数，
+    // 让它变形反而会让人错读电子数。现在只做一次**亮度闪烁**（几何不变）。
     target.orbitArcs.forEach((arc) => {
       if (!arc.visible) return;
-      arc.setScale(1.9);
       arc.setFillStyle(0xffffff);
       arc.setStrokeStyle(1.5, 0xffffff, 1);
       this.tweens.add({
         targets: arc,
-        scale: 1,
-        duration: 180,
+        alpha: { from: 0.45, to: 1 },
+        duration: 170,
         ease: 'Cubic.out',
         onComplete: () => {
           arc.setFillStyle(0xff5c7a);
           arc.setStrokeStyle(1.5, 0xffffff, 0.85);
+          arc.setAlpha(1);
         }
       });
     });
@@ -6330,10 +6312,7 @@ export class GameScene extends Phaser.Scene {
         // 湮灭爆发：白核闪光 + 扩张冲击环，强化「这是我打出的电子对」的存在感
         const burstCore = this.add.circle(mx, my, 8, 0xffffff, 0.95).setBlendMode(Phaser.BlendModes.ADD).setDepth(7);
         this.tweens.add({ targets: burstCore, scale: { from: 0.5, to: 2.2 }, alpha: 0, duration: 180, onComplete: () => burstCore.destroy() });
-        const burstRing = this.add.circle(mx, my, 10, 0xfde047, 0)
-          .setStrokeStyle(2.5, 0xfde047, 0.9)
-          .setBlendMode(Phaser.BlendModes.ADD).setDepth(7);
-        this.tweens.add({ targets: burstRing, scale: { from: 0.4, to: 2 }, alpha: 0, duration: 260, onComplete: () => burstRing.destroy() });
+        this.shatterAt(mx, my, 0xfde047, 12, { size: 64, life: 0.42, speed: 2.4 });
         // 电子对脱离轨道，互绕漂浮至存在时间结束
         this.spawnReactionPair(mx, my);
         this.playTone(1400, 0.04, 'square', 0.05);
@@ -6522,17 +6501,7 @@ export class GameScene extends Phaser.Scene {
             duration: CAPTURE_ANIM.settleMs,
             ease: CAPTURE_ANIM.settleEase
           });
-          const ring = this.add.circle(slotX, slotY, 10, 0xffffff, 0)
-            .setStrokeStyle(2, 0xfde047, 0.9)
-            .setBlendMode(Phaser.BlendModes.ADD)
-            .setDepth(6);
-          this.tweens.add({
-            targets: ring,
-            scale: { from: 0.5, to: 2.2 },
-            alpha: 0,
-            duration: CAPTURE_ANIM.settleMs,
-            onComplete: () => ring.destroy()
-          });
+          this.shatterAt(slotX, slotY, 0xfde047, 5, { size: CAPTURE_ANIM.settleMs * 1.2, life: 0.34, speed: 1.9, up: 0.2 });
         }
         if (aimed && aimed !== arc && aimed.visible) {
           // 同行电子共鸣脉冲
@@ -6599,10 +6568,7 @@ export class GameScene extends Phaser.Scene {
     this.cameraShake(60, 0.003);
     this.playTone(90, 0.25, 'sawtooth', 0.08);
     this.playTone(1320, 0.12, 'sine', 0.05);
-    const burst = this.add.circle(target.view.x, target.view.y, 20, 0xffffff, 0)
-      .setStrokeStyle(4, 0xfde047, 0.95)
-      .setBlendMode(Phaser.BlendModes.ADD);
-    this.tweens.add({ targets: burst, scale: { from: 0.5, to: 4 }, alpha: 0, duration: 360, onComplete: () => burst.destroy() });
+    this.shatterAt(target.view.x, target.view.y, 0xfde047, 18, { size: 96, life: 0.5, speed: 2.9 });
     // 电子塞满容量 → 死亡判定（多层怪破层而非秒杀）
     this.breakLayerOrKill(target);
   }
@@ -6625,15 +6591,47 @@ export class GameScene extends Phaser.Scene {
       // 破层视觉：顶部圆点减一枚、环状冲击 + 浮字
       const pip = target.layerPips.pop();
       if (pip) this.tweens.add({ targets: pip, scale: 3, alpha: 0, duration: 250, onComplete: () => pip.destroy() });
-      const ring = this.add.circle(target.view.x, target.view.y, 30, 0x5a8bff, 0)
-        .setStrokeStyle(3, 0x67e8f9, 0.9).setBlendMode(Phaser.BlendModes.ADD).setDepth(60);
-      this.tweens.add({ targets: ring, scale: 2.4, alpha: 0, duration: 360, onComplete: () => ring.destroy() });
+      // 破一层：碎片像壳一样炸开（原来是描边圆环放大 2.4 倍）
+      this.shatterAt(target.view.x, target.view.y, 0x67e8f9, 20, { size: 110, life: 0.55, speed: 3.1 });
+      this.shatterAt(target.view.x, target.view.y, 0x5a8bff, 8, { size: 70, life: 0.4, speed: 2.2 });
       this.showFloatingText(target.view.x, target.view.y - 56, '破层', '#67E8F9');
       this.playTone(460, 0.12, 'triangle', 0.06);
       this.cameraShake(30, 0.001);
       return;
     }
     this.killEnemy(target, target.view.x, target.view.y);
+  }
+
+  /**
+   * 破碎粒子爆发：**替代一切「圆形环扩散」**的通用形体反馈。
+   *
+   * 用户 m03170 要求「不保留单纯圆形环的缩放、平移类特效」，m03752 又指出
+   * 旧的圆环还在（敌人死亡与命中处）。与其逐个改，这里给一个统一出口：
+   * 任何原本用 `add.circle(...).setStrokeStyle(...)` + `tween scale` 表达的
+   * 「有事情发生了」，一律换成一批 `fx-shard`。
+   *
+   * 为什么是碎片而不是圆环：
+   *  - 圆环只说明**位置**；碎片同时说明**材质**（硬、有棱角）与**方向**（被抛出去）；
+   *  - 圆环在密集交火时会叠成同心圆噪声，碎片则自然散开；
+   *  - 碎片走 `FxPool` 的粒子预算，低配档会自动少发，圆环是一人一个 GameObject。
+   */
+  private shatterAt(
+    x: number,
+    y: number,
+    tint: number,
+    n = 14,
+    o: { size?: number; speed?: number; life?: number; up?: number } = {}
+  ): void {
+    this.fx.burst(x, y, o.size ?? 84, n, tint, {
+      tex: FX_TEX.shard,
+      speed: o.speed ?? 2.6,
+      up: o.up ?? 0.45,
+      g: 900,
+      life: o.life ?? 0.5,
+      size: 0.9,
+      a0: 1,
+      a1: 0
+    });
   }
 
   private killEnemy(target: RuntimeEnemy, x: number, y: number): void {
@@ -6695,16 +6693,7 @@ export class GameScene extends Phaser.Scene {
       // 上抛 0.5 让几片先飞起来，重力 900 让它们砸回地面，寿命 0.55s。
       // 精英怪多给 10 片（26 vs 16），尺寸同档 —— 数量而不是体积表达「更强」。
       const shardColor = target.glow.fillColor || 0x8a94a6;
-      this.fx.burst(x, y, 96, target.isElite ? 26 : 16, shardColor, {
-        tex: FX_TEX.shard,
-        speed: 2.6,
-        up: 0.5,
-        g: 900,
-        life: 0.55,
-        size: 0.9,
-        a0: 1,
-        a1: 0
-      });
+      this.shatterAt(x, y, shardColor, target.isElite ? 26 : 16, { size: 96, life: 0.55, up: 0.5 });
       // 少数几片亮色晶体在碎屑里闪一下，避免整批碎屑色发闷（仍不是圆环）
       this.fx.burst(x, y, 64, target.isElite ? 6 : 4, 0xd8f4ff, {
         tex: FX_TEX.shard,
@@ -6797,10 +6786,7 @@ export class GameScene extends Phaser.Scene {
       this.cameraShake(80, 0.004);
       this.playTone(120, 0.2, 'sawtooth', 0.09);
       this.orbitColor = 0xff5c7a;
-      const burst = this.add.circle(this.player.x, this.player.y, 24, 0xffffff, 0)
-        .setStrokeStyle(4, 0xff5c7a, 0.95)
-        .setBlendMode(Phaser.BlendModes.ADD);
-      this.tweens.add({ targets: burst, scale: { from: 0.5, to: 4 }, alpha: 0, duration: 380, onComplete: () => burst.destroy() });
+      this.shatterAt(this.player.x, this.player.y, 0xff5c7a, 18, { size: 104, life: 0.55, speed: 3.2, up: 0.6 });
       this.time.delayedCall(400, () => {
         if (!this.playerDying) this.orbitColor = gameState.dyeColor || 0x67e8f9;
       });
@@ -6997,10 +6983,7 @@ export class GameScene extends Phaser.Scene {
       this.emitVapor('G1', this.player.x - dir.x * 46, this.player.y - dir.y * 46, dashAngle + Math.PI, this.orbitColor, isSecondDash ? 0.9 : 0.5);
     });
     if (isSecondDash) {
-      const burst = this.add.circle(this.player.x, this.player.y, 26, 0xffffff, 0)
-        .setStrokeStyle(4, 0xfde047, 0.95)
-        .setBlendMode(Phaser.BlendModes.ADD);
-      this.tweens.add({ targets: burst, scale: { from: 0.8, to: 3.4 }, alpha: 0, duration: 260, onComplete: () => burst.destroy() });
+      this.shatterAt(this.player.x, this.player.y, 0xfde047, 12, { size: 76, life: 0.4, speed: 3.4, up: 0.3 });
       this.setPlayerOrbitState('attack', 0.34);
       this.playTone(520, 0.12, 'triangle', 0.08);
     } else {
@@ -7135,9 +7118,7 @@ export class GameScene extends Phaser.Scene {
       bomb.view.setAlpha(0.5 + 0.5 * Math.sin(this.clock.sim * 12.6));
       if (bomb.ttl <= 0) {
         bomb.view.destroy();
-        const ring = this.add.circle(x, y, 16, 0xff4d6d, 0.4)
-          .setStrokeStyle(4, 0xff4d6d, 0.95).setBlendMode(Phaser.BlendModes.ADD).setDepth(90);
-        this.tweens.add({ targets: ring, scale: { from: 0.4, to: bomb.radius / 14 }, alpha: 0, duration: 320, onComplete: () => ring.destroy() });
+        this.shatterAt(x, y, 0xff4d6d, Math.round(bomb.radius / 6), { size: bomb.radius * 1.5, life: 0.45, speed: 3.0, up: 0.5 });
         // 圆环预知区：0.45s 后二次判定，此处即时爆炸
         if (Phaser.Math.Distance.Between(this.player.x, this.player.y, x, y) < bomb.radius) {
           this.cameraShake(90, 0.005);
@@ -7372,10 +7353,8 @@ export class GameScene extends Phaser.Scene {
     this.punchZoom(1.06, 240);
     this.playTone(90, 0.5, 'sawtooth', 0.09);
     this.playTone(60, 0.4, 'sine', 0.06);
-    const spawnRing = this.add.circle(pos.x, pos.y, 30, bossConfig.color, 0)
-      .setStrokeStyle(6, bossConfig.color, 0.95)
-      .setBlendMode(Phaser.BlendModes.ADD);
-    this.tweens.add({ targets: spawnRing, scale: { from: 0.3, to: 6 }, alpha: 0, duration: 600, onComplete: () => spawnRing.destroy() });
+    this.shatterAt(pos.x, pos.y, bossConfig.color, 30, { size: 210, life: 0.75, speed: 3.4, up: 0.8 });
+    this.shatterAt(pos.x, pos.y, 0xffffff, 8, { size: 150, life: 0.5, speed: 4.2, up: 0.5 });
   }
 
   private updateBoss(delta: number): void {
@@ -7424,10 +7403,7 @@ export class GameScene extends Phaser.Scene {
         // Boss 重招：G3 局部爆散云雾（规格 §D5）
         this.emitVapor('G3', boss.view.x, boss.view.y, this.rng.float() * Math.PI * 2, boss.config.color, 1);
         this.playTone(70, 0.3, 'sawtooth', 0.1);
-        const shock = this.add.circle(boss.view.x, boss.view.y, 40, 0xffffff, 0)
-          .setStrokeStyle(7, boss.config.color, 0.95)
-          .setBlendMode(Phaser.BlendModes.ADD);
-        this.tweens.add({ targets: shock, scale: { from: 0.5, to: 6 }, alpha: 0, duration: 420, onComplete: () => shock.destroy() });
+        this.shatterAt(boss.view.x, boss.view.y, boss.config.color, 26, { size: 170, life: 0.55, speed: 3.6, up: 0.6 });
       });
     }
 
@@ -7595,16 +7571,13 @@ export class GameScene extends Phaser.Scene {
           this.cameraShake(130, 0.006);
         }
         for (let r = 0; r < 3; r += 1) {
-          const shockwave = this.add.circle(boss.view.x, boss.view.y, 30, 0xffffff, 0)
-            .setStrokeStyle(4 - r * 0.5, boss.config.color, 0.95)
-            .setBlendMode(Phaser.BlendModes.ADD);
-          this.tweens.add({
-            targets: shockwave,
-            scale: { from: 0.5, to: 4 + r },
-            alpha: 0,
-            duration: 400 + r * 100,
-            delay: r * 80,
-            onComplete: () => shockwave.destroy()
+          this.time.delayedCall(r * 80, () => {
+            this.shatterAt(boss.view.x, boss.view.y, boss.config.color, 20 - r * 4, {
+              size: 150 + r * 30,
+              life: 0.5 + r * 0.08,
+              speed: 3.8 + r * 0.5,
+              up: 0.45
+            });
           });
         }
         this.playTone(80, 0.4, 'sawtooth', 0.1);
@@ -7739,10 +7712,8 @@ export class GameScene extends Phaser.Scene {
     if (!boss.view.visible || this.bossElectronCount(boss) > 0) return;
     this.cameraShake(110, 0.005);
     this.playTone(60, 0.6, 'sawtooth', 0.1);
-    const burst = this.add.circle(boss.view.x, boss.view.y, 40, 0xffffff, 0)
-      .setStrokeStyle(8, 0x9d4edd, 0.95)
-      .setBlendMode(Phaser.BlendModes.ADD);
-    this.tweens.add({ targets: burst, scale: { from: 0.4, to: 8 }, alpha: 0, duration: 620, onComplete: () => burst.destroy() });
+    this.shatterAt(boss.view.x, boss.view.y, 0x9d4edd, 34, { size: 280, life: 0.8, speed: 4.0, up: 0.7 });
+    this.shatterAt(boss.view.x, boss.view.y, 0xffffff, 10, { size: 200, life: 0.5, speed: 4.6, up: 0.5 });
     this.defeatBoss(boss);
   }
 
@@ -7767,13 +7738,11 @@ export class GameScene extends Phaser.Scene {
     orbit.count = 0;
     boss.orbitArcs[layer].forEach((arc, i) => {
       arc.setVisible(false);
-      const burst = this.add.circle(arc.x, arc.y, 5, BOSS_ORBIT_COLORS[layer]).setBlendMode(Phaser.BlendModes.ADD);
-      this.tweens.add({ targets: burst, alpha: 0, scale: 3, duration: 350, delay: i * 20, onComplete: () => burst.destroy() });
+      this.time.delayedCall(i * 20, () => {
+        this.shatterAt(arc.x, arc.y, BOSS_ORBIT_COLORS[layer], 4, { size: 46, life: 0.36, speed: 2.6, up: 0.3 });
+      });
     });
-    const shockwave = this.add.circle(boss.view.x, boss.view.y, 20, 0xffffff, 0)
-      .setStrokeStyle(5, BOSS_ORBIT_COLORS[layer], 0.95)
-      .setBlendMode(Phaser.BlendModes.ADD);
-    this.tweens.add({ targets: shockwave, scale: { from: 0.4, to: 8 }, alpha: 0, duration: 500, ease: 'Cubic.out', onComplete: () => shockwave.destroy() });
+    this.shatterAt(boss.view.x, boss.view.y, BOSS_ORBIT_COLORS[layer], 30, { size: 250, life: 0.7, speed: 4.0, up: 0.6 });
     this.showElectronDelta(boss.view.x, boss.view.y - 190, -ORBIT_CAPACITY, '#FDE047');
     this.cameraShake(70, 0.003);
     this.playTone(100, 0.3, 'sawtooth', 0.08);
@@ -7793,18 +7762,16 @@ export class GameScene extends Phaser.Scene {
     this.punchZoom(1.07, 320);
     this.playTone(60, 0.8, 'sawtooth', 0.12);
     this.playTone(40, 0.6, 'sine', 0.08);
+    // 四层电子依次崩解：原来是四圈同心的描边环越扩越大（用户要求去掉的形态），
+    // 改成四波碎片，每波颜色对应一层轨道、延迟 80ms 依次炸开。
     for (let i = 0; i < 4; i += 1) {
-      const ring = this.add.circle(boss.view.x, boss.view.y, 30, 0xffffff, 0)
-        .setStrokeStyle(5 - i, BOSS_ORBIT_COLORS[i] ?? 0x9d4edd, 0.95)
-        .setBlendMode(Phaser.BlendModes.ADD);
-      this.tweens.add({
-        targets: ring,
-        scale: { from: 0.3, to: 6 + i * 2 },
-        alpha: 0,
-        duration: 500 + i * 120,
-        delay: i * 80,
-        ease: 'Cubic.out',
-        onComplete: () => ring.destroy()
+      this.time.delayedCall(i * 80, () => {
+        this.shatterAt(boss.view.x, boss.view.y, BOSS_ORBIT_COLORS[i] ?? 0x9d4edd, 18 + i * 3, {
+          size: 170 + i * 40,
+          life: 0.6 + i * 0.1,
+          speed: 3.4 + i * 0.6,
+          up: 0.8
+        });
       });
     }
     for (let i = 0; i < 20; i += 1) {
@@ -7838,15 +7805,11 @@ export class GameScene extends Phaser.Scene {
     // v0.2.2：攻击反应热已移除——温度改由「通关推进速度」驱动（自适应难度，见 applyPacingHeat）
     // 反应只带来电子转移收益，不再直接惩罚输出频率
     emit('reaction', reaction);
-    const ring = this.add.circle(x, y, 12, 0xffffff, 0)
-      .setStrokeStyle(3, element === 'O' ? 0xff8a4c : 0x5cffb1, 0.95)
-      .setBlendMode(Phaser.BlendModes.ADD);
-    this.tweens.add({
-      targets: ring,
-      scale: { from: 1, to: reaction.radius / 24 },
-      alpha: 0,
-      duration: 480,
-      onComplete: () => ring.destroy()
+    this.shatterAt(x, y, element === 'O' ? 0xff8a4c : 0x5cffb1, 16, {
+      size: reaction.radius * 1.6,
+      life: 0.6,
+      speed: 3.2,
+      up: 0.5
     });
   }
 
@@ -7859,17 +7822,7 @@ export class GameScene extends Phaser.Scene {
     const before = gameState.temperature;
     gameState.temperature = Phaser.Math.Clamp(gameState.temperature - BALANCE.temperature.reduceCoolPerCapture, 0, 100);
     if (gameState.temperature === before) return;
-    const ring = this.add.circle(x, y, 14, 0x67e8f9, 0)
-      .setStrokeStyle(2, 0x67e8f9, 0.85)
-      .setBlendMode(Phaser.BlendModes.ADD)
-      .setDepth(7);
-    this.tweens.add({
-      targets: ring,
-      scale: { from: 0.5, to: 1.8 },
-      alpha: 0,
-      duration: 340,
-      onComplete: () => ring.destroy()
-    });
+    this.shatterAt(x, y, 0x67e8f9, 8, { size: 54, life: 0.34, speed: 2.0, up: 0.7 });
     this.playTone(420, 0.05, 'sine', 0.025);
   }
 
@@ -7918,11 +7871,10 @@ export class GameScene extends Phaser.Scene {
   private spawnModeBurst(color: number): void {
     const px = this.player.x;
     const py = this.player.y;
-    // 收束环：从外向内收，读作「切换完成」而不是「扩散出去」
-    const ring = this.add.circle(px, py, 90, 0xffffff, 0)
-      .setStrokeStyle(2, 0xffffff, 0.55)
-      .setBlendMode(Phaser.BlendModes.ADD);
-    this.tweens.add({ targets: ring, scale: { from: 1.5, to: 0.35 }, alpha: 0, duration: 320, ease: 'Cubic.in', onComplete: () => ring.destroy() });
+    // 切态反馈：原先是一圈「从外向内收」的描边环。圆环（无论扩张还是收束）是
+    // 用户点名要去掉的形态，这里改成一撮**向上炸开的小碎片**+两团反向旋出的雾，
+    // 读作「切态了」而不是「有东西扩散出去」。
+    this.shatterAt(px, py, color, 10, { size: 62, life: 0.38, speed: 2.6, up: 1.0 });
     // 两团反向旋出的雾：靠方向差读出「换了态」，而不是靠一圈均匀扩散
     this.emitVapor('G3', px, py, -Math.PI / 2, color, 1);
     this.time.delayedCall(70, () => {
@@ -7940,10 +7892,13 @@ export class GameScene extends Phaser.Scene {
     });
     const def = this.extractionDef;
     const pos = this.clampToPlayArea(2400, 2000);
+    // 撤离区的光晕：原来除了压扁的 340×210 椭圆，还叠了 scaleX/scaleY 的呼吸
+    // （正是 m03170 要删的「圆形环的缩放」）。现在只呼吸 alpha，几何不动；
+    // 压扁保留 —— 它是投在地上的光，不是立起来的物件。
     const glow = this.add.ellipse(pos.x, pos.y, 340, 210, def.color, 0.1)
       .setBlendMode(Phaser.BlendModes.ADD);
     this.roomProps.push(glow);
-    this.tweens.add({ targets: glow, alpha: { from: 0.05, to: 0.18 }, scaleX: { from: 0.9, to: 1.2 }, scaleY: { from: 0.85, to: 1.15 }, duration: 2000, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
+    this.tweens.add({ targets: glow, alpha: { from: 0.05, to: 0.18 }, duration: 2000, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
     this.extractZone = this.add.rectangle(pos.x, pos.y, 180, 110, def.color, 0.06)
       .setStrokeStyle(2, def.color, 0.85)
       .setBlendMode(Phaser.BlendModes.ADD);
@@ -8083,94 +8038,17 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  private createParallaxFog(): void {
-    const profile = getVisualProfile();
-    const qualityScale = profile.bloomEnabled ? 1 : 0.5; // 低质量档雾团减半
-    const layers = [
-      { scrollFactor: 0.25, color: 0x0a3850, alpha: 0.10, y: this.worldHeight * 0.3, count: Math.round(18 * qualityScale) },
-      { scrollFactor: 0.55, color: 0x1a0a3d, alpha: 0.08, y: this.worldHeight * 0.5, count: Math.round(14 * qualityScale) },
-      { scrollFactor: 0.85, color: 0x0c6475, alpha: 0.06, y: this.worldHeight * 0.7, count: Math.round(10 * qualityScale) }
-    ];
-    for (const layer of layers) {
-      for (let i = 0; i < layer.count; i += 1) {
-        const x = this.rng.between(200, this.worldWidth - 200);
-        const y = layer.y + this.rng.between(-300, 300);
-        const r = this.rng.between(60, 160);
-        const fog = this.add.circle(x, y, r, layer.color, layer.alpha)
-          .setBlendMode(Phaser.BlendModes.ADD)
-          .setScrollFactor(layer.scrollFactor)
-          .setDepth(-2);
-        this.parallaxFogLayers.push(fog);
-        this.registerCullable(fog, layer.scrollFactor, 360);
-        this.tweens.add({
-          targets: fog,
-          x: fog.x + this.rng.between(-120, 120),
-          alpha: { from: layer.alpha * 0.5, to: layer.alpha * 1.6 },
-          scale: { from: 0.7, to: 1.4 },
-          duration: this.rng.between(4000, 7000),
-          yoyo: true,
-          repeat: -1,
-          delay: i * 220,
-          ease: 'Sine.inOut'
-        });
-      }
-    }
-  }
+  // createParallaxFog() 已移除（用户 m03170 第 1 条「移除自然生成的环境雾」）。
+  // 它按「视差层」在整张地图上撒 42 个 ADD 大圆 + 42 条无限补间，是纯环境雾；
+  // 同时也是每帧稳定的渲染与补间开销（见 docs/升级实施记录/雾体积化与玩家纹理-15.md）。
+  // 雾现在只由事件产生（受击 / 冲刺 / 击杀 / 酸池 / 高温逸散 / Boss 技能）。
 
   private createAtmosphere(): void {
     const profile = getVisualProfile();
-    const fogSpots = [
-      { x: 280, y: 260, r: 200, color: 0x0a3850 },
-      { x: 1640, y: 760, r: 250, color: 0x3d1d62 },
-      { x: 980, y: 950, r: 220, color: 0x0c6475 }
-    ];
-    for (const spot of fogSpots) {
-      const particleCount = Math.max(4, Math.round(profile.fogParticlesPerSpot * 0.6));
-      for (let i = 0; i < particleCount; i += 1) {
-        const angle = Math.random() * Math.PI * 2;
-        const dist = Math.random() * spot.r;
-        const size = Phaser.Math.Between(16, 44);
-        const fogParticle = this.add.circle(
-          spot.x + Math.cos(angle) * dist,
-          spot.y + Math.sin(angle) * dist * 0.6,
-          size, spot.color, 0.04 + Math.random() * 0.04
-        ).setBlendMode(Phaser.BlendModes.ADD).setScrollFactor(0.5);
-        this.registerCullable(fogParticle, 0.5, 260);
-        this.tweens.add({
-          targets: fogParticle,
-          x: fogParticle.x + Phaser.Math.Between(-50, 50),
-          y: fogParticle.y + Phaser.Math.Between(-25, 25),
-          alpha: { from: 0.025, to: 0.09 },
-          scale: { from: 0.65, to: 1.35 },
-          duration: Phaser.Math.Between(3000, 5500),
-          yoyo: true,
-          repeat: -1,
-          delay: Math.random() * 1500,
-          ease: 'Sine.inOut'
-        });
-      }
-    }
-    // 环境尘埃：微量上浮微粒（世界坐标、可裁剪、极低透明度）——空气在动的实验室感
-    const dustCount = Math.max(6, Math.round(profile.fogParticlesPerSpot));
-    for (let di = 0; di < dustCount; di += 1) {
-      const dx = Math.random() * this.worldWidth;
-      const dy = Math.random() * this.worldHeight;
-      const mote = this.add.circle(dx, dy, Phaser.Math.FloatBetween(1.2, 2.8), 0x9fd8e8, 0.12)
-        .setBlendMode(Phaser.BlendModes.ADD)
-        .setDepth(-1);
-      this.registerCullable(mote, 0, 120);
-      this.tweens.add({
-        targets: mote,
-        y: dy - Phaser.Math.Between(60, 150),
-        x: dx + Phaser.Math.Between(-40, 40),
-        alpha: { from: 0.03, to: 0.16 },
-        duration: Phaser.Math.Between(6000, 13000),
-        yoyo: true,
-        repeat: -1,
-        delay: Math.random() * 3000,
-        ease: 'Sine.inOut'
-      });
-    }
+    // 环境雾点（fogSpots）与环境尘埃（dust）已移除（用户 m03170 第 1 条）。
+    // 前者是三个固定坐标上撒的一簇 ADD 圆（最多 22 个/簇 × 3 簇），
+    // 后者是同样数量的 1.2–2.8px 上浮微粒——两者加起来 ~120 个带无限补间的
+    // 常驻对象，却是最纯粹的「自然生成的环境雾」，全部删除。
     // ---- 哈迪斯式群系/地形层：柏林噪声一次性生成（群系底色/高地亮块/洼地/液洼/地物）----
     const terrain = generateTerrain(
       this.runSeed, this.worldWidth, this.worldHeight,
@@ -8345,55 +8223,9 @@ export class GameScene extends Phaser.Scene {
         ease: 'Sine.inOut'
       });
     }
-    for (let index = 0; index < (this.isTouch ? 8 : 12); index += 1) {
-      const mist = this.add.circle(
-        Phaser.Math.Between(120, this.worldWidth - 120),
-        Phaser.Math.Between(140, this.worldHeight - 140),
-        Phaser.Math.Between(16, 44),
-        index % 3 === 0 ? 0x8b5cf6 : index % 3 === 1 ? 0x06b6d4 : 0x0c6475,
-        0.06
-      ).setBlendMode(Phaser.BlendModes.ADD).setScrollFactor(0.55);
-      this.registerCullable(mist, 0.55, 260);
-      this.tweens.add({
-        targets: mist,
-        x: mist.x + Phaser.Math.Between(-80, 80),
-        y: mist.y + Phaser.Math.Between(-40, 40),
-        scale: { from: 0.6, to: 1.3 },
-        alpha: { from: 0.03, to: 0.1 },
-        duration: Phaser.Math.Between(2400, 5200),
-        yoyo: true,
-        repeat: -1,
-        delay: index * 100,
-        ease: 'Sine.inOut'
-      });
-    }
-    // Volumetric fog: clusters of blur particles along horizontal bands
-    for (let band = 0; band < 5; band += 1) {
-      const bandY = Phaser.Math.Between(200, this.worldHeight - 200);
-      const bandCenterX = Phaser.Math.Between(400, this.worldWidth - 400);
-      const bandColor = band % 2 === 0 ? 0x06b6d4 : 0x8b5cf6;
-      const particleCount = profile.fogParticlesPerBand;
-      for (let p = 0; p < particleCount; p += 1) {
-        const ox = Phaser.Math.Between(-300, 300);
-        const oy = Phaser.Math.Between(-15, 15);
-        const size = Phaser.Math.Between(18, 50);
-        const fog = this.add.circle(bandCenterX + ox, bandY + oy, size, bandColor, 0.08 + Math.random() * 0.05)
-          .setBlendMode(Phaser.BlendModes.ADD).setScrollFactor(0.5);
-        this.registerCullable(fog, 0.5, 260);
-        this.tweens.add({
-          targets: fog,
-          x: fog.x + Phaser.Math.Between(-120, 120),
-          y: fog.y + Phaser.Math.Between(-20, 20),
-          alpha: { from: 0.05, to: 0.13 },
-          scale: { from: 0.7, to: 1.35 },
-          duration: Phaser.Math.Between(3000, 5500),
-          yoyo: true,
-          repeat: -1,
-          delay: p * 180 + band * 200,
-          ease: 'Sine.inOut'
-        });
-      }
-    }
+    // 体积雾的「雾团（mist）」与「水平雾带（band）」已移除（用户 m03170 第 1 条）。
+    // 这两段在高配档下合计约 12 + 5×14 = 82 个 ADD 圆，每个都挂 x/y/alpha/scale 四条
+    // 无限补间——是环境雾里最贵的一段。雾改由 VaporField 按事件发射（见 15.md）。
   }
 
   /**

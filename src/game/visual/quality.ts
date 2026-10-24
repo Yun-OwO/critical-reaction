@@ -10,9 +10,6 @@ export interface VisualProfile {
   ambientAlpha: number;
   bloomEnabled: boolean;
   shadowsEnabled: boolean;
-  fogParticlesPerSpot: number;
-  fogParticlesPerBand: number;
-  fogParticlesPerMist: number;
   orbitSegments: number;
   /** 特效粒子的同时存活硬上限（见 utils/Fx.ts），按设备能力分档。 */
   maxParticles: number;
@@ -102,9 +99,9 @@ const STORAGE_KEY = 'critical-reaction-visual-quality';
 
 const PROFILES: Record<Exclude<VisualQuality, 'auto'>, VisualProfile> = {
   // 低档减采样/数量，不删除画风；Bloom 只由用户开关关闭。
-  low: { glowLayers: 1, glowAlpha: 0.4, shadowAlpha: 0.18, particleScale: 0.55, ambientAlpha: 0.10, bloomEnabled: true, shadowsEnabled: true, fogParticlesPerSpot: 12, fogParticlesPerBand: 5, fogParticlesPerMist: 6, orbitSegments: 24, maxParticles: 360, vaporCloudAlpha: 0.46, vaporGrainAlpha: 1.9, aoStrength: 2.6, aoRadiusScale: 1.5 },
-  medium: { glowLayers: 3, glowAlpha: 0.7, shadowAlpha: 0.32, particleScale: 0.8, ambientAlpha: 0.14, bloomEnabled: true, shadowsEnabled: true, fogParticlesPerSpot: 24, fogParticlesPerBand: 9, fogParticlesPerMist: 10, orbitSegments: 36, maxParticles: 800, vaporCloudAlpha: 0.60, vaporGrainAlpha: 1.8, aoStrength: 3.0, aoRadiusScale: 1.6 },
-  high: { glowLayers: 4, glowAlpha: 1, shadowAlpha: 0.42, particleScale: 1, ambientAlpha: 0.18, bloomEnabled: true, shadowsEnabled: true, fogParticlesPerSpot: 38, fogParticlesPerBand: 14, fogParticlesPerMist: 16, orbitSegments: 48, maxParticles: 1400, vaporCloudAlpha: 0.72, vaporGrainAlpha: 1.6, aoStrength: 3.4, aoRadiusScale: 1.7 }
+  low: { glowLayers: 1, glowAlpha: 0.4, shadowAlpha: 0.18, particleScale: 0.55, ambientAlpha: 0.10, bloomEnabled: true, shadowsEnabled: true, orbitSegments: 24, maxParticles: 360, vaporCloudAlpha: 0.46, vaporGrainAlpha: 1.9, aoStrength: 2.6, aoRadiusScale: 1.5 },
+  medium: { glowLayers: 3, glowAlpha: 0.7, shadowAlpha: 0.32, particleScale: 0.8, ambientAlpha: 0.14, bloomEnabled: true, shadowsEnabled: true, orbitSegments: 36, maxParticles: 800, vaporCloudAlpha: 0.60, vaporGrainAlpha: 1.8, aoStrength: 3.0, aoRadiusScale: 1.6 },
+  high: { glowLayers: 4, glowAlpha: 1, shadowAlpha: 0.42, particleScale: 1, ambientAlpha: 0.18, bloomEnabled: true, shadowsEnabled: true, orbitSegments: 48, maxParticles: 1400, vaporCloudAlpha: 0.72, vaporGrainAlpha: 1.6, aoStrength: 3.4, aoRadiusScale: 1.7 }
 };
 
 let selectedQuality: VisualQuality = 'auto';
