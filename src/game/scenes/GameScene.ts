@@ -6684,10 +6684,38 @@ export class GameScene extends Phaser.Scene {
       this.playTone(500, 0.05, 'square', 0.05);
     } else {
       target.view.setVisible(false);
-      const burst = this.add.circle(x, y, 14, 0xffffff, 0)
-        .setStrokeStyle(4, 0x67e8f9, 0.95)
-        .setBlendMode(Phaser.BlendModes.ADD);
-      this.tweens.add({ targets: burst, scale: { from: 0.5, to: 5 }, alpha: 0, duration: 420, onComplete: () => burst.destroy() });
+      // 击杀的形体反馈 = **破碎粒子**（用户：环状扩大特效换成破碎粒子）。
+      //
+      // 旧实现是一个 `add.circle` 描边圈从 0.5 放大到 5 —— 正是 m03170 点名
+      // 要删除的「单纯圆形环的缩放」：它只说明了「这里有事情发生」，却不说明
+      // 怪物是被打碎的。碎屑则同时交代了**材质**（硬、有棱角、会往下掉）与
+      // **方向**（从命中点向外抛），与本作「深色底 + 亮描边几何」的语言一致。
+      //
+      // 参数取向：整批都用 `fx-shard`（10×10 多边形，不是柔边圆点），
+      // 上抛 0.5 让几片先飞起来，重力 900 让它们砸回地面，寿命 0.55s。
+      // 精英怪多给 10 片（26 vs 16），尺寸同档 —— 数量而不是体积表达「更强」。
+      const shardColor = target.glow.fillColor || 0x8a94a6;
+      this.fx.burst(x, y, 96, target.isElite ? 26 : 16, shardColor, {
+        tex: FX_TEX.shard,
+        speed: 2.6,
+        up: 0.5,
+        g: 900,
+        life: 0.55,
+        size: 0.9,
+        a0: 1,
+        a1: 0
+      });
+      // 少数几片亮色晶体在碎屑里闪一下，避免整批碎屑色发闷（仍不是圆环）
+      this.fx.burst(x, y, 64, target.isElite ? 6 : 4, 0xd8f4ff, {
+        tex: FX_TEX.shard,
+        speed: 3.1,
+        up: 0.8,
+        g: 700,
+        life: 0.32,
+        size: 0.6,
+        a0: 0.95,
+        a1: 0
+      });
     }
     if (target.kind === 'acid') this.spawnAcidPool(x, y);
     // 击杀 40% 概率掉落自由电子（特殊攻击的强化资源，可囤积在地面）
