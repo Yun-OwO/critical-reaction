@@ -112,8 +112,6 @@ interface RuntimeEnemy {
   view: Phaser.GameObjects.Image;
   aura: Phaser.GameObjects.Image;
   glow: Phaser.GameObjects.Arc;
-  innerHalo: Phaser.GameObjects.Arc;
-  outerHalo: Phaser.GameObjects.Arc;
   hp: number;
   maxHp: number;
   speed: number;
@@ -259,8 +257,6 @@ interface RuntimeBoss {
   view: Phaser.GameObjects.Image;
   aura: Phaser.GameObjects.Image;
   glow: Phaser.GameObjects.Arc;
-  innerHalo: Phaser.GameObjects.Arc;
-  outerHalo: Phaser.GameObjects.Arc;
   config: import('../data/bosses').BossConfig;
   phase: 1 | 2 | 3;
   slamTimer: number;
@@ -2230,22 +2226,16 @@ export class GameScene extends Phaser.Scene {
       : kind === 'chaser' ? 0xff5c7a : kind === 'ranged' ? 0xff8a4c : kind === 'tank' ? 0x5cffb1 : kind === 'healer' ? 0x67e8f9 : 0xfde047;
     const enemyGlow = this.add.circle(pos.x, pos.y, size * 0.75, glowColor, 0)
       .setBlendMode(Phaser.BlendModes.ADD);
-    // 内外光晕 α 值仅 0.03-0.04，肉眼几乎不可见；低质量档（移动端）不创建，省 2 个绘制调用/怪
-    const halosVisible = getVisualProfile().glowLayers >= 2;
-    const innerHalo = this.add.circle(pos.x, pos.y, size * 0.55, glowColor, 0)
-      .setBlendMode(Phaser.BlendModes.ADD)
-      .setVisible(halosVisible);
-    const outerHalo = this.add.circle(pos.x, pos.y, size * 1.1, glowColor, 0)
-      .setBlendMode(Phaser.BlendModes.ADD)
-      .setVisible(halosVisible);
+    // 内外光晕（0.03-0.04 的 ADD 大圆）整层删除：真机冻帧 A/B 实测「开/关它们」
+    // 只改变 0.02% 的采样像素（>2 色阶），肉眼不可见，却要付 2 个绘制对象 × N 只怪
+    // —— 14 只怪实测 44.6 → 46.4 fps（+1.8 fps / 约 0.9 ms）。
+    // 单只怪的存在感由 aura（贴图）与 glow 承担。
     // 出生反馈：原来是「描边圆环从 0.3 放大到 4」（用户要求去掉的圆环扩散），
     // 改成一小撮向上飘的碎片 + 几片亮晶，读作「这只怪是**聚拢**出来的」。
     this.shatterAt(pos.x, pos.y, glowColor, 12, { size: 70, life: 0.6, up: 0.9, speed: 2.2 });
     this.shatterAt(pos.x, pos.y, 0xd8f4ff, 3, { size: 48, life: 0.4, up: 1.1, speed: 2.8 });
     this.tweens.add({ targets: [enemy, aura], alpha: 1, scale: { from: 0.4, to: 1 }, duration: 400, ease: 'Back.out' });
     this.tweens.add({ targets: enemyGlow, alpha: 0.08, duration: 400 });
-    this.tweens.add({ targets: innerHalo, alpha: 0.04, duration: 500 });
-    this.tweens.add({ targets: outerHalo, alpha: 0.03, duration: 600 });
     const sway = planIdleSway(this.fxRng, eliteScale);
     this.tweens.add({
       targets: [enemy, aura],
@@ -2286,8 +2276,6 @@ export class GameScene extends Phaser.Scene {
       view: enemy,
       aura,
       glow: enemyGlow,
-      innerHalo,
-      outerHalo,
       hp,
       maxHp: hp,
       electronLayers: layers,
@@ -4453,8 +4441,6 @@ export class GameScene extends Phaser.Scene {
       enemy.view.destroy();
       enemy.aura?.destroy();
       enemy.glow?.destroy();
-      enemy.innerHalo?.destroy();
-      enemy.outerHalo?.destroy();
       enemy.orbitArcs.forEach((arc) => arc.destroy());
       enemy.eliteRing?.destroy();
       enemy.windupMark?.destroy();
@@ -4467,8 +4453,6 @@ export class GameScene extends Phaser.Scene {
       this.boss.view.destroy();
       this.boss.aura?.destroy();
       this.boss.glow?.destroy();
-      this.boss.innerHalo?.destroy();
-      this.boss.outerHalo?.destroy();
       this.boss.orbitArcs.flat().forEach((arc) => arc.destroy());
       this.boss.orbitRings.forEach((ring) => ring.destroy());
       this.boss = null;
@@ -5949,10 +5933,6 @@ export class GameScene extends Phaser.Scene {
         enemy.view.setAlpha(0.5 + 0.5 * Math.abs(Math.sin(this.time.now * 0.02)));
         enemy.aura.setPosition(enemy.view.x, enemy.view.y);
         enemy.glow.setPosition(enemy.view.x, enemy.view.y);
-        if (enemy.innerHalo.visible) {
-          enemy.innerHalo.setPosition(enemy.view.x, enemy.view.y);
-          enemy.outerHalo.setPosition(enemy.view.x, enemy.view.y);
-        }
         return;
       }
       enemy.view.clearTint();
@@ -6178,18 +6158,11 @@ export class GameScene extends Phaser.Scene {
       }
       this.applyDepthLayer(enemy.aura, enemy.view.y, 90);
       this.applyDepthLayer(enemy.glow, enemy.view.y, 89);
-      this.applyDepthLayer(enemy.innerHalo, enemy.view.y, 88);
-      this.applyDepthLayer(enemy.outerHalo, enemy.view.y, 87);
       enemy.aura.setPosition(enemy.view.x, enemy.view.y);
       enemy.glow.setPosition(enemy.view.x, enemy.view.y);
-      const haloPulse = 0.7 + 0.3 * Math.sin(this.time.now * 0.003 + enemy.orbitAngle);
-      // 这三层**不并入 arcBatch**：它们是纯填充大圆，而 Shape 会缓存 Earcut 结果、
+      // glow **不并入 arcBatch**：它是纯填充大圆，而 Shape 会缓存 Earcut 结果、
       // Graphics.fillCircle 每帧重新三角化 —— 真机 21 只怪（63 圆）实测
       // 「留在显示列表」76.4fps vs 「合并成 1 个 Graphics」70.3fps。
-      if (enemy.innerHalo.visible) {
-        enemy.innerHalo.setPosition(enemy.view.x, enemy.view.y).setAlpha(entityGlow(0.04) * haloPulse);
-        enemy.outerHalo.setPosition(enemy.view.x, enemy.view.y).setAlpha(entityGlow(0.03) * haloPulse);
-      }
       // 多层电子圆点跟随敌人生成位置上方
       if (enemy.layerPips.length > 0) {
         const pips = enemy.layerPips;
@@ -7376,10 +7349,9 @@ export class GameScene extends Phaser.Scene {
     this.attachGlowFor(view, bossConfig.color, 6);
     const bossGlow = this.add.circle(pos.x, pos.y, 180 * bossScale, bossConfig.color, entityGlow(0.1))
       .setBlendMode(Phaser.BlendModes.ADD);
-    const bossInnerHalo = this.add.circle(pos.x, pos.y, 120 * bossScale, bossConfig.color, entityGlow(0.06))
-      .setBlendMode(Phaser.BlendModes.ADD);
-    const bossOuterHalo = this.add.circle(pos.x, pos.y, 280 * bossScale, bossConfig.color, entityGlow(0.04))
-      .setBlendMode(Phaser.BlendModes.ADD);
+    // Boss 的内外光晕（0.06/0.04 的 ADD 大圆）同样整层删除：与敌人同因（真机冻帧
+    // A/B 实测肉眼不可见），省 2 个绘制对象；Boss 的存在感由 aura + bossGlow +
+    // Glow 滤镜 + 轨道环共同承担。
     const orbits: OrbitState[] = bossConfig.orbitCounts.map((count) => ({ count, capacity: ORBIT_CAPACITY, inertCount: 0 }));
     const orbitArcs = orbits.map(() => [] as Phaser.GameObjects.Arc[]);
     const orbitRings = BOSS_ORBIT_RADII.map((radius, idx) => this.add.ellipse(pos.x, pos.y, radius * 2, radius * 1.44, 0xffffff, 0)
@@ -7387,7 +7359,7 @@ export class GameScene extends Phaser.Scene {
       .setBlendMode(Phaser.BlendModes.ADD)
       .setDepth(1));
     const boss: RuntimeBoss = {
-      view, aura, glow: bossGlow, innerHalo: bossInnerHalo, outerHalo: bossOuterHalo,
+      view, aura, glow: bossGlow,
       config: bossConfig, phase: 1, slamTimer: 2.5, slamTelegraph: null,
       orbits, orbitArcs, orbitRings, orbitAngle: 0, shotTimer: 3,
       aoeTimer: 6, splitTimer: 10, meltdownTimer: 60, stunTimer: 0, specialtyTimer: 5, layer
@@ -7649,9 +7621,6 @@ export class GameScene extends Phaser.Scene {
   private updateBossOrbitVisual(boss: RuntimeBoss): void {
     boss.aura.setPosition(boss.view.x, boss.view.y);
     boss.glow.setPosition(boss.view.x, boss.view.y);
-    const haloPulse = 0.7 + 0.3 * Math.sin(this.time.now * 0.002);
-    boss.innerHalo.setPosition(boss.view.x, boss.view.y).setAlpha(0.06 * haloPulse);
-    boss.outerHalo.setPosition(boss.view.x, boss.view.y).setAlpha(0.04 * haloPulse);
     boss.orbitRings.forEach((ring, layer) => {
       const orbit = boss.orbits[layer];
       const hasElectrons = orbit.count > 0;
