@@ -8,14 +8,7 @@ import {
   planResidue,
   type ResidueLifetime
 } from '../src/game/fx/DeathResidue';
-import {
-  CORE_PULSE_INTERVAL_MAX_MS,
-  CORE_PULSE_INTERVAL_MIN_MS,
-  CORE_PULSE_MS,
-  createCorePulseState,
-  planIdleSway,
-  stepCorePulse
-} from '../src/game/fx/presentation';
+import { planIdleSway } from '../src/game/fx/presentation';
 import { applyRateJitter, buildSfxRequest } from '../src/game/audio/AudioDirector';
 
 /**
@@ -362,67 +355,6 @@ describe('W2 音高抖动（AudioDirector 清单 rateJitter）', () => {
     expect(new Set(rates).size).toBe(seq.length);
     expect(applyRateJitter(0, { float: () => 0.1 })).toBe(1);
     expect(applyRateJitter(0, { float: () => 0.9 })).toBe(1);
-  });
-});
-
-describe('W3 氢核脉冲', () => {
-  it('2–6 s 才触发一次，脉冲在 0.2 s 内起落', () => {
-    const rng = seeded(9);
-    const state = createCorePulseState(rng);
-    expect(state.nextInMs).toBeGreaterThanOrEqual(CORE_PULSE_INTERVAL_MIN_MS);
-    expect(state.nextInMs).toBeLessThanOrEqual(CORE_PULSE_INTERVAL_MAX_MS);
-    expect(stepCorePulse(state, 16, rng)).toBe(0);
-    // 推到第一次脉冲：触发瞬间强度≈0，半个脉冲窗口后到达峰值
-    stepCorePulse(state, state.nextInMs, rng);
-    const mid = stepCorePulse(state, CORE_PULSE_MS / 2, rng);
-    expect(mid).toBeGreaterThan(0.9);
-    const after = stepCorePulse(state, CORE_PULSE_MS / 2 + 16, rng);
-    expect(after).toBe(0);
-    // 下一次间隔仍落在不规则窗口内
-    expect(state.nextInMs).toBeGreaterThan(CORE_PULSE_INTERVAL_MIN_MS - 1);
-    expect(state.nextInMs).toBeLessThanOrEqual(CORE_PULSE_INTERVAL_MAX_MS);
-  });
-
-  it('任意大 delta 都不会让状态变负或 NaN', () => {
-    const rng = seeded(123);
-    const state = createCorePulseState(rng);
-    for (const delta of [1, 240, 1e6, 1e9, Number.MAX_SAFE_INTEGER, Number.POSITIVE_INFINITY]) {
-      stepCorePulse(state, delta, rng);
-      expect(Number.isNaN(state.pulseMs)).toBe(false);
-      expect(Number.isNaN(state.nextInMs)).toBe(false);
-      expect(state.pulseMs).toBeGreaterThanOrEqual(0);
-      expect(state.pulseMs).toBeLessThanOrEqual(CORE_PULSE_MS);
-      expect(state.nextInMs).toBeGreaterThan(0);
-    }
-  });
-
-  it('多次脉冲间隔互不相同（不是固定节拍）', () => {
-    const rng = seeded(31);
-    const state = createCorePulseState(rng);
-    const intervals: number[] = [Math.round(state.nextInMs)];
-    for (let i = 0; i < 5; i++) {
-      stepCorePulse(state, state.nextInMs, rng);
-      stepCorePulse(state, CORE_PULSE_MS + 1, rng);
-      intervals.push(Math.round(state.nextInMs));
-    }
-    expect(new Set(intervals).size).toBeGreaterThan(3);
-  });
-
-  it('脉冲的「渲染物」已移除：现在只在脉冲窗口内驱动一次撒雾（见 GameScene）', () => {
-    // 用户 m03170：「不保留单纯圆形环的缩放、平移类特效」。
-    // CorePulse 那个会 scale 的圆已整个删除，presentation.ts 只保留**时间结构**
-    // （2–6s 一次、0.2s 单峰），由 GameScene 在脉冲窗口内撒一小团雾。
-    // 所以这里断言时间结构本身仍然成立，而不再断言任何显示对象。
-    const rng = { float: () => 0.5 };
-    const state = createCorePulseState(rng);
-    expect(state.nextInMs).toBe(4000);
-    expect(stepCorePulse(state, 3999, rng)).toBe(0);
-    // 推过等待阈值（脉冲在触发瞬间强度≈0），再走半个窗口到峰值
-    stepCorePulse(state, state.nextInMs, rng);
-    const pulse = stepCorePulse(state, CORE_PULSE_MS / 2, rng);
-    expect(pulse).toBeGreaterThan(0.9);
-    // 脉冲只在该窗口内为真 —— GameScene 用「>0 且未撒过」做边沿触发，保证一团/次
-    expect(stepCorePulse(state, CORE_PULSE_MS, rng)).toBe(0);
   });
 });
 

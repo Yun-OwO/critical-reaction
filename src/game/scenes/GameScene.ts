@@ -98,7 +98,7 @@ import { BgmManager } from '../utils/BgmManager';
 import { SfxLimiter } from '../utils/SfxLimiter';
 import { FxPool, FX_TEX } from '../utils/Fx';
 import { DeathResidue } from '../fx/DeathResidue';
-import { createCorePulseState, stepCorePulse, planIdleSway, type CorePulseState } from '../fx/presentation';
+import { planIdleSway } from '../fx/presentation';
 import { VaporField, EMIT_PRESETS, type EmitParams } from '../fx/VaporField';
 import { VaporRenderer, VAPOR_FOG_DEPTH, VAPOR_ABSORB, VAPOR_CORE_SCALE } from '../fx/VaporRenderer';
 import { LoadMonitor } from '../utils/Quality';
@@ -185,7 +185,16 @@ interface RoomDoor {
   x: number;
   y: number;
   target: RoomDef;
-  platform: Phaser.GameObjects.Ellipse;
+  /**
+   * 竖立的门框（不再是压扁的椭圆地台）。
+   *
+   * 用户 m03429：觉得「扁」的是**前往下一个房间的交互点**，不是房间地形。
+   * 原实现是 `add.ellipse(150, 70)` 的 ADD 地台 + 图标压到 0.72 高度 ——
+   * 两处都是 2:1 等距投影的残留，站在一个俯视视角里读作「地上摊了一张贴图」。
+   * 现在改成一道真正竖着的拱门（宽 132、高 196），图标按 1:1 嵌在门顶，
+   * 玩家看到的是一道可以走进去的门。
+   */
+  platform: Phaser.GameObjects.Graphics;
   /** 房间图标：原为汉字文本，现为地物纹理（战斗地物移除后转作图标）。 */
   icon: Phaser.GameObjects.Image;
   label: Phaser.GameObjects.Text;
@@ -290,6 +299,10 @@ const ACID_TINT = 0x5cffb1;
 
 /** 高温逸散雾的色相（红）：同样是色相，不是亮度。 */
 const HEAT_TINT = 0xff4d6d;
+
+/** 通往下一个房间的门：竖立拱门的宽高（px）。见 `RoomDoor.platform` 注释。 */
+const GATE_W = 132;
+const GATE_H = 196;
 
 interface OrbitRing {
   radius: number;
@@ -560,17 +573,6 @@ export class GameScene extends Phaser.Scene {
   private worldPostFx!: WorldPostFx;
   private playerGlowOuter!: Phaser.GameObjects.Arc;
   private playerInnerGlow!: Phaser.GameObjects.Arc;
-  /**
-   * 氢核脉冲计时（纯状态机，2–6 s 一次）。
-   *
-   * 原本由 `CorePulse` 渲染成一个圆的 alpha/scale 脉冲；用户 m03170 明确
-   * 「不保留单纯圆形环的缩放、平移类特效」，于是渲染物整个去掉，脉冲改成
-   * **从核心逸散一小团雾** —— 时间结构不变（仍是短促的一「跳」），
-   * 但形体从圆变成了雾，与「雾 = 事件产物」的新语言一致。
-   */
-  private corePulseState: CorePulseState = createCorePulseState({ float: () => 0.5 });
-  /** 本次脉冲是否已经撒过雾（保证一次脉冲只撒一团）。 */
-  private corePulseFired = false;
   private waveIndex = 0;
   private waveTimer = 0;
   private waveSpawnCooldown = 0;
@@ -904,8 +906,7 @@ export class GameScene extends Phaser.Scene {
     this.acidPools = [];
     // 重开/重进：残留的击杀痕迹必须一起清掉，否则上一局的焦痕会出现在新房间
     this.deathResidue.clear();
-    this.corePulseState = createCorePulseState(this.fxRng);
-    this.corePulseFired = false;
+
     this.electronDrops = [];
     // 对象池随场景重启重建（旧池内是已销毁对象）
     this.combatTextPool = [];
@@ -1416,23 +1417,10 @@ export class GameScene extends Phaser.Scene {
     resetQueuedActions();
     this.updateBoundaryFeedback();
     this.updatePlayerAnimation(dt);
-    // 氢核脉冲：不再画圆，改为在脉冲峰值撒一小团雾（见 corePulseState 注释）
-    const corePulse = stepCorePulse(this.corePulseState, delta, this.fxRng);
-    if (corePulse > 0) {
-      if (!this.corePulseFired) {
-        this.corePulseFired = true;
-        this.emitVapor(
-          'GM',
-          this.player.x,
-          this.player.y,
-          this.fxRng.float() * Math.PI * 2,
-          this.orbitColor,
-          0.3
-        );
-      }
-    } else if (this.corePulseFired) {
-      this.corePulseFired = false;
-    }
+    // 氢核脉冲已移除（用户 m03461「地图上仍生成雾气」）：
+    // 它每 4s 在玩家脚下撒一团 GM 雾，是**常驻**雾源——即环境雾删掉之后
+    // 地图上唯一还在自动冒雾的东西。脉冲本身原本是个圆形环（m03170 要求去掉），
+    // 改成撒雾只是把一个不该有的特效换了个形式，所以现在整个删掉。
     this.enforceDiamondBounds();
     // 护盾自然衰减（v0.2.2）：停止获取即流失，护盾不再是永久存档
     if (gameState.shieldHp > 0) {
@@ -3419,27 +3407,36 @@ export class GameScene extends Phaser.Scene {
     targets.forEach((target, i) => {
       const pos = this.clampToPlayArea(this.diamondCx + (i - (n - 1) / 2) * 330, baseY, 0.82);
       const theme = ROOM_THEMES[target.type];
-      const platform = this.add.ellipse(pos.x, pos.y, 150, 70, theme.boundary, 0.16)
-        .setBlendMode(Phaser.BlendModes.ADD).setDepth(4);
+      const platform = this.add.graphics().setDepth(4).setBlendMode(Phaser.BlendModes.ADD);
+      // 脚下的一小片投影（扁平在这里是**对的**：影子本来就贴地），
+      // 它负责把门「钉」在地面上，否则竖门会像悬空的图标。
+      platform.fillStyle(0x000000, 0.28);
+      platform.fillEllipse(pos.x, pos.y + 4, 118, 30);
+      // 门框：圆顶拱门。外框亮、内里暗，中间留出可走入的空腔。
+      platform.fillStyle(theme.boundary, 0.16);
+      platform.fillRoundedRect(pos.x - GATE_W / 2, pos.y - GATE_H, GATE_W, GATE_H, { tl: GATE_W / 2, tr: GATE_W / 2, bl: 6, br: 6 });
+      platform.lineStyle(3, theme.boundary, 0.85);
+      platform.strokeRoundedRect(pos.x - GATE_W / 2, pos.y - GATE_H, GATE_W, GATE_H, { tl: GATE_W / 2, tr: GATE_W / 2, bl: 6, br: 6 });
+      // 门内的竖直光带：从地面往上收窄，读作「门后面有东西」，而不是一块色块。
+      platform.fillStyle(theme.boundary, 0.3);
+      platform.fillRoundedRect(pos.x - GATE_W * 0.26, pos.y - GATE_H * 0.86, GATE_W * 0.52, GATE_H * 0.84, { tl: GATE_W * 0.26, tr: GATE_W * 0.26, bl: 2, br: 2 });
       this.tweens.add({
         targets: platform,
-        alpha: { from: 0.1, to: 0.28 },
-        scaleX: { from: 0.9, to: 1.15 },
-        scaleY: { from: 0.85, to: 1.1 },
+        alpha: { from: 0.72, to: 1 },
         duration: 1600, yoyo: true, repeat: -1, ease: 'Sine.inOut'
       });
       // 房间图标改用地物纹理（战斗场景地物已移除，纹理转作图标）：
       // 原来是一个字形字符，符号区字形缺失会回退系统字体，且「圆+一字」辨识度低。
-      const icon = this.add.image(pos.x, pos.y - 34, theme.icon)
+      const icon = this.add.image(pos.x, pos.y - GATE_H * 0.58, theme.icon)
         .setOrigin(0.5)
-        .setDisplaySize(ROOM_ICON_SIZE, ROOM_ICON_SIZE * 0.72)
+        .setDisplaySize(ROOM_ICON_SIZE * 0.8, ROOM_ICON_SIZE * 0.8)
         .setTint(theme.boundary)
         .setBlendMode(Phaser.BlendModes.ADD)
         .setAlpha(0.95)
         .setDepth(6);
       const extra = target.type === 'finalBoss' ? ' 最终决战' : target.type === 'boss' ? ' Boss' : '';
       const layerHint = target.layer !== this.roomDef.layer ? ` · ${getLayerName(target.layer)}` : '';
-      const label = this.add.text(pos.x, pos.y + 28, `${theme.banner}${extra}${layerHint} [E]`, {
+      const label = this.add.text(pos.x, pos.y + 30, `${theme.banner}${extra}${layerHint} [E]`, {
         color: '#D4E8EE', fontFamily: FONT_STACK, fontSize: '17px'
       }).setOrigin(0.5).setDepth(6);
       this.roomDoors.push({ x: pos.x, y: pos.y, target, platform, icon, label });

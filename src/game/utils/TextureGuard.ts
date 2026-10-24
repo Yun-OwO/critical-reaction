@@ -43,6 +43,21 @@ const FALLBACK_COLOR = 0x67e8f9;
 const patched = new Set<string>();
 
 /**
+ * 本次运行累计降级过的纹理 key。
+ *
+ * 存在的意义：`console.error` 在真机（Capacitor WebView）里没人看得到，
+ * 于是「纹理缺失」只剩下画面上那块青色描边方块这一个信号，用户只能报
+ * 「出现了纹理缺失错误」而无法指出是哪张图。开发叠层把这个计数与最后一个
+ * key 显示出来，一次截图就能定位。
+ */
+const degradedKeys: string[] = [];
+
+/** 本次运行被降级为占位块的纹理 key（按发生顺序）。 */
+export function degradedTextureKeys(): readonly string[] {
+  return degradedKeys;
+}
+
+/**
  * 为缺失的纹理生成占位块。返回实际修补的 key 列表（空数组表示全部就绪）。
  */
 export function ensureFallbackTextures(scene: Phaser.Scene, keys: readonly string[] = TERRAIN_TEXTURE_KEYS): string[] {
@@ -52,6 +67,7 @@ export function ensureFallbackTextures(scene: Phaser.Scene, keys: readonly strin
     const size = FALLBACK_SIZES[key] ?? [64, 64];
     drawFallback(scene, key, size[0], size[1]);
     patched.add(key);
+    degradedKeys.push(key);
     fixed.push(key);
     console.error(`[TextureGuard] 纹理缺失，已降级为占位块: ${key} (${size[0]}x${size[1]})`);
   }

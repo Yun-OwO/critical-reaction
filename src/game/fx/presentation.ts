@@ -26,54 +26,6 @@ function safeFloat(rng: PresentationRng): number {
   return clamp01(rng.float());
 }
 
-// ---- W3 · 玩家核心脉冲 ------------------------------------------------------------
-
-/** 脉冲间隔区间（ms）：2–6 s 不规则。 */
-export const CORE_PULSE_INTERVAL_MIN_MS = 2000;
-export const CORE_PULSE_INTERVAL_MAX_MS = 6000;
-/** 单次脉冲时长（ms）：0.2 s 量级，短促一「跳」。 */
-export const CORE_PULSE_MS = 200;
-
-export interface CorePulseState {
-  /** 距下一次脉冲还有多久（ms）。 */
-  nextInMs: number;
-  /** 当前脉冲剩余时间（ms），0 = 未在脉冲中。 */
-  pulseMs: number;
-}
-
-export function createCorePulseState(rng: PresentationRng): CorePulseState {
-  return { nextInMs: nextCorePulseDelay(rng), pulseMs: 0 };
-}
-
-export function nextCorePulseDelay(rng: PresentationRng): number {
-  return CORE_PULSE_INTERVAL_MIN_MS + safeFloat(rng) * (CORE_PULSE_INTERVAL_MAX_MS - CORE_PULSE_INTERVAL_MIN_MS);
-}
-
-/**
- * 推进脉冲计时，返回 0..1 的脉冲强度（0.2 s 内 0→1→0 的单峰）。
- * 纯函数式推进：状态对象就地更新，返回值直接喂给 alpha/scale 曲线。
- */
-export function stepCorePulse(state: CorePulseState, deltaMs: number, rng: PresentationRng): number {
-  const d = Number.isFinite(deltaMs) && deltaMs > 0 ? deltaMs : 0;
-  if (state.pulseMs <= 0) {
-    state.nextInMs -= d;
-    if (state.nextInMs > 0) return 0;
-    // 跨过等待阈值：把「越过的那部分 delta」算进脉冲本身，
-    // 否则大 delta（切后台回来）会在同一次调用里把整个脉冲吃掉。
-    const overshoot = -state.nextInMs;
-    state.pulseMs = CORE_PULSE_MS;
-    state.nextInMs = nextCorePulseDelay(rng);
-    state.pulseMs = Math.max(0, state.pulseMs - overshoot);
-  } else {
-    state.pulseMs = Math.max(0, state.pulseMs - d);
-  }
-  if (state.pulseMs <= 0) return 0;
-  // t: 0 → 1 走完 0.2 s 窗口，sin 单峰：起、峰、落
-  const t = 1 - state.pulseMs / CORE_PULSE_MS;
-  return Math.sin(clamp01(t) * Math.PI);
-}
-
-
 // ---- W4 · 敌人闲置摆动 ------------------------------------------------------------
 
 /** 单敌闲置摆动的 tween 参数（duration/delay 单位 ms，angle 单位度）。 */

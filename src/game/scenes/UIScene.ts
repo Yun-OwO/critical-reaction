@@ -3,6 +3,7 @@ import { on } from '../events/EventBus';
 import { gameState } from '../state/GameState';
 import { mobileInput } from '../input/mobileInput';
 import { haptic } from '../utils/haptic';
+import { degradedTextureKeys } from '../utils/TextureGuard';
 import { getWeapon } from '../data/weapons';
 import { ROOM_THEMES, getLayerName } from '../data/rooms';
 import type { RoomDef } from '../data/rooms';
@@ -707,11 +708,16 @@ export class UIScene extends Phaser.Scene {
     const twMgr = (game && game.scene && (game.scene as unknown as { tweens?: { getTweens?: () => unknown[] } }).tweens) || null;
     const twCount = twMgr?.getTweens?.().length ?? 0;
     const vap = gs && typeof gs.vaporParticleCount === 'function' ? gs.vaporParticleCount() : '—';
+    // 纹理降级计数：>0 时把最后一个 key 也打出来，一次截图即可定位缺哪张图。
+    const degraded = degradedTextureKeys();
     setTextSafe(
       this.devOverlayText,
       `FPS ${afps}/${ufps} · ${active}\n敌 ${alive} · Boss ${boss}\n` +
       `文本池 ${poolSize} · 碰撞箱 ${hitbox}\n` +
-      `对象 ${disp} · tween ${twCount} · 雾粒 ${vap}\n种子 ${seed}`
+      `对象 ${disp} · tween ${twCount} · 雾粒 ${vap}\n种子 ${seed}` +
+      (degraded.length > 0
+        ? `\n纹缺 ${degraded.length}: ${degraded[degraded.length - 1]}`
+        : '')
     );
   }
 

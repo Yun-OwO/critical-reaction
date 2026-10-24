@@ -443,15 +443,15 @@ export class LobbyScene extends Phaser.Scene {
       const rx = 80;
       const ry = rx * 0.52;
 
-      // Outer glow pulse
-      const outerGlow = this.add.ellipse(scr.x, scr.y, rx * 3.2, ry * 3.2, color, 0.04)
+      // 地面光池（扁平在这里是对的：它是**投在地上的光**，不是物件本身）。
+      // 只呼吸 alpha，不做 scale 动画——那正是用户 m03170 要求去掉的
+      // 「单纯圆形环的缩放、平移类特效」。
+      const outerGlow = this.add.ellipse(scr.x, scr.y, rx * 2.8, ry * 2.8, color, 0.05)
         .setBlendMode(Phaser.BlendModes.ADD)
         .setDepth(depthFromXZ(scr.depth, -2));
       this.tweens.add({
         targets: outerGlow,
-        alpha: { from: 0.02, to: 0.08 },
-        scaleX: { from: 0.9, to: 1.15 },
-        scaleY: { from: 0.85, to: 1.1 },
+        alpha: { from: 0.03, to: 0.12 },
         duration: 2200,
         yoyo: true,
         repeat: -1,
@@ -462,22 +462,43 @@ export class LobbyScene extends Phaser.Scene {
         ...PLAYER_LIGHT_POOL, color, radius: 180, intensity: 0.2
       }));
 
-      // Platform ring (ellipse)：底座保留，承接光池与接地感
-      this.add.ellipse(scr.x, scr.y, rx * 2, ry * 2, 0x102f43, 0.85)
-        .setStrokeStyle(3, color, 0.9)
-        .setDepth(depthFromXZ(scr.depth, 1));
+      // ---- 站点改成**竖立的终端**（用户 m03429：觉得「扁」的是交互点纹理）----
+      // 旧实现是一个 160×83 的压扁椭圆地台 + 再压到 0.74 高的图标：
+      // 两处都是 2:1 等距投影的残留，在俯视镜头里读作「地上摊了一张贴纸」。
+      // 现在画一台立式终端：接地小影 + 竖立机身 + 屏幕窗口 + 顶部信号灯。
+      const station = this.add.graphics().setDepth(depthFromXZ(scr.depth, 1));
+      const W = 86;
+      const H = 150;
+      // 接地影（扁平合理，作用是让机身不像悬空）
+      station.fillStyle(0x000000, 0.3);
+      station.fillEllipse(scr.x, scr.y + 2, W * 1.35, 26);
+      // 机身：圆角竖立矩形，深色底 + 功能色描边
+      station.fillStyle(0x102f43, 0.95);
+      station.fillRoundedRect(scr.x - W / 2, scr.y - H, W, H, { tl: 10, tr: 10, bl: 5, br: 5 });
+      station.lineStyle(3, color, 0.9);
+      station.strokeRoundedRect(scr.x - W / 2, scr.y - H, W, H, { tl: 10, tr: 10, bl: 5, br: 5 });
+      // 屏幕窗口：内部的亮面，读作「这台机器在工作」
+      station.fillStyle(color, 0.16);
+      station.fillRoundedRect(scr.x - W * 0.34, scr.y - H * 0.88, W * 0.68, H * 0.46, { tl: 6, tr: 6, bl: 3, br: 3 });
+      station.lineStyle(1.5, color, 0.55);
+      station.strokeRoundedRect(scr.x - W * 0.34, scr.y - H * 0.88, W * 0.68, H * 0.46, { tl: 6, tr: 6, bl: 3, br: 3 });
+      // 底座横条 + 顶部信号灯
+      station.fillStyle(color, 0.28);
+      station.fillRect(scr.x - W * 0.42, scr.y - 20, W * 0.84, 4);
+      station.fillStyle(color, 0.9);
+      station.fillCircle(scr.x, scr.y - H - 7, 4.5);
 
-      // 站点图标：地物纹理，2.5D 压扁 + 按功能着色，替代原来的纯圆环
-      const iconSize = rx * 1.3;
-      const stationIcon = this.add.image(scr.x, scr.y - ry * 0.3, point.icon)
-        .setOrigin(0.5, 0.82)
-        .setDisplaySize(iconSize, iconSize * 0.74)
+      // 站点图标：**1:1** 嵌在屏幕里（不再压扁）
+      const iconSize = W * 0.62;
+      const stationIcon = this.add.image(scr.x, scr.y - H * 0.64, point.icon)
+        .setOrigin(0.5)
+        .setDisplaySize(iconSize, iconSize)
         .setTint(color)
         .setAlpha(0.95)
         .setDepth(depthFromXZ(scr.depth, 2));
       this.tweens.add({
         targets: stationIcon,
-        y: scr.y - ry * 0.3 - 6,
+        y: scr.y - H * 0.64 - 4,
         duration: 1800,
         yoyo: true,
         repeat: -1,
@@ -491,7 +512,7 @@ export class LobbyScene extends Phaser.Scene {
         : point.action === 'weapon' ? '武器架'
         : point.action === 'gear' ? '装备库'
         : '设置终端';
-      this.add.text(scr.x, scr.y - ry - 12, shortLabel, {
+      this.add.text(scr.x, scr.y - H - 26, shortLabel, {
         color: '#D4E8EE', fontFamily: FONT_STACK, fontSize: `${Math.round(18 * this.uiScale)}px`
       }).setOrigin(0.5).setDepth(depthFromXZ(scr.depth, 2));
     });
