@@ -169,51 +169,44 @@ export class InventoryUI {
     c.add(hint);
   }
 
-  /** 左：人形剪影 + 四装备槽 + 属性汇总。 */
+  /** 左：玩家角色实机展示 + 四装备槽 + 属性汇总（2026-10-25 用户指令：角色与平时一致，不用火柴人）。 */
   private buildCharacterPanel(c: Phaser.GameObjects.Container, midX: number, _W: number, H: number, scale: number, fs: number): void {
     const s = this.scene;
     const lx = midX - 185 * scale;
-    // 人形剪影（勾线：头 + 躯干 + 四肢示意）
-    const figure = s.add.graphics();
-    figure.lineStyle(1.5, 0x3d7ea6, 0.8);
-    const fx = lx;
-    const fy = -H / 2 + 90 * scale;
-    const headR = 16 * scale;
-    figure.strokeCircle(fx, fy, headR);
-    figure.beginPath();
-    figure.moveTo(fx, fy + headR); figure.lineTo(fx, fy + headR + 52 * scale);       // 躯干
-    figure.moveTo(fx - 24 * scale, fy + headR + 16 * scale); figure.lineTo(fx + 24 * scale, fy + headR + 16 * scale); // 臂展
-    figure.moveTo(fx, fy + headR + 52 * scale); figure.lineTo(fx - 16 * scale, fy + headR + 86 * scale);  // 左腿
-    figure.moveTo(fx, fy + headR + 52 * scale); figure.lineTo(fx + 16 * scale, fy + headR + 86 * scale);  // 右腿
-    figure.strokePath();
-    c.add(figure);
 
-    // 装备槽：躯干左右（armor 左 / core 右）与腿侧（bag 左 / boots 右）
+    // 玩家角色：与平时控制的显示完全一致（hydrogen-core 纹理 + 同尺寸）
+    const charY = -H / 2 + 150 * scale;
+    const charSize = 92 * scale;
+    c.add(s.add.image(lx, charY, 'hydrogen-core').setDisplaySize(charSize, charSize));
+
+    // 装备槽 2×2 分列角色左右（间距按槽尺寸+标签预留，杜绝互相重叠）
     const slotDefs: Array<{ slot: GearSlot; x: number; y: number }> = [
-      { slot: 'armor', x: fx - 40 * scale, y: fy + headR + 16 * scale },
-      { slot: 'core', x: fx + 40 * scale, y: fy + headR + 16 * scale },
-      { slot: 'bag', x: fx - 40 * scale, y: fy + headR + 66 * scale },
-      { slot: 'boots', x: fx + 40 * scale, y: fy + headR + 66 * scale }
+      { slot: 'armor', x: lx - 78 * scale, y: charY - 34 * scale },
+      { slot: 'core', x: lx + 78 * scale, y: charY - 34 * scale },
+      { slot: 'bag', x: lx - 78 * scale, y: charY + 62 * scale },
+      { slot: 'boots', x: lx + 78 * scale, y: charY + 62 * scale }
     ];
-    const slotSize = 44 * scale;
+    const slotSize = 52 * scale;
     for (const def of slotDefs) {
       c.add(this.buildSlot(def.slot, def.x, def.y, slotSize, fs));
     }
 
-    // 属性汇总（来自已穿装备聚合 + 基础）
+    // 属性汇总：行距跟随**字号**（fs），与字号同源才不会重叠（此前行距用
+    // scale、字号用 fs，移动端 fs > scale 时必然叠字——真机踩坑）
     const attrs = this.summarizeAttrs();
-    const attrY = fy + headR + 130 * scale;
+    const attrLineH = Math.max(24 * scale, Math.round(13 * fs) * 1.5);
+    const attrY = charY + 62 * scale + slotSize / 2 + 40 * scale;
     const attrLines = [
       `EHP上限 +${attrs.maxEhp}`,
       `伤害 ×${attrs.damageMult.toFixed(2)}`,
       `移速 +${attrs.moveSpeedPct}%`,
-      `冲刺 CD -${Math.round(attrs.dashCdReduce * 100)}%`,
+      `冲刺CD -${Math.round(attrs.dashCdReduce * 100)}%`,
       `背包 +${attrs.bagCapacity}`
     ];
     attrLines.forEach((line, i) => {
-      c.add(s.add.text(lx - 90 * scale, attrY + i * 20 * scale, line, {
-        color: '#9FD8E8', fontFamily: 'monospace', fontSize: `${Math.round(12 * fs)}px`
-      }));
+      c.add(s.add.text(lx, attrY + i * attrLineH, line, {
+        color: '#9FD8E8', fontFamily: 'monospace', fontSize: `${Math.round(13 * fs)}px`
+      }).setOrigin(0.5, 0));
     });
   }
 
@@ -229,8 +222,8 @@ export class InventoryUI {
     const bg = s.add.rectangle(0, 0, size, size, 0x0b1e2d, 0.7)
       .setStrokeStyle(def ? 2 : 1.5, rarityColor, def ? 0.95 : 0.5);
     sc.add(bg);
-    // 槽位名（底部小字，未穿时显示）
-    const label = s.add.text(0, size / 2 + 9, meta.name, {
+    // 槽位名（底部小字，未穿时显示）；偏移跟随字号避免叠到槽框
+    const label = s.add.text(0, size / 2 + Math.max(9, Math.round(10 * fs) * 0.9), meta.name, {
       color: def ? '#D4E8EE' : '#5C8FA6', fontFamily: 'monospace', fontSize: `${Math.round(10 * fs)}px`
     }).setOrigin(0.5);
     sc.add(label);
