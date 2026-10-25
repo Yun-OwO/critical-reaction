@@ -58,6 +58,8 @@ export class InventoryUI {
   private container: Phaser.GameObjects.Container | null = null;
   /** 打开时选中的槽位（null = 无）。 */
   private selected: GearSlot | null = null;
+  /** 右区当前选中的物品（详情行显示名称与效果）。 */
+  private selectedDef: import('../data/gear').GearDef | null = null;
   private itemGridY = 0;
   private readonly W = 1000;
   private readonly H = 660;
@@ -290,11 +292,20 @@ export class InventoryUI {
       color: '#5C8FA6', fontFamily: 'monospace', fontSize: `${Math.round(9 * fs)}px`
     }));
 
+    // 选中物品详情行（替代格下名字：名称 + 效果一句话）
+    if (this.selectedDef) {
+      const dx = rx - 150 * scale;
+      const dy = this.itemGridY + 2 * (62 * scale) + 2 * scale;
+      c.add(s.add.text(dx, dy, `${this.selectedDef.name} · ${this.selectedDef.desc}`, {
+        color: '#D4E8EE', fontFamily: 'monospace', fontSize: `${Math.round(11 * fs)}px`
+      }));
+    }
+
     // 状态读数（快照）：**图标+数值**网格（用户 2026-10-25），3 列 × N 行
     const snap = this.snapshot;
     if (snap) {
       const sx = rx - 150 * scale;
-      const gridTop = this.itemGridY + 2 * (62 * scale) + 6 * scale;
+      const gridTop = this.itemGridY + 2 * (62 * scale) + 34 * scale;
       const colW = 150 * scale;
       const cellH = 36 * scale;
       snap.stats.forEach((stat, i) => {
@@ -344,14 +355,17 @@ export class InventoryUI {
     } else {
       sc.add(s.add.text(0, 0, '◆', { color: `#${rarity.toString(16).padStart(6, '0')}`, fontSize: `${Math.round(size * 0.4)}px` }).setOrigin(0.5));
     }
-    // 名字（中文名，Text；打开时创建，随面板销毁）
-    const label = s.add.text(0, size / 2 + 9, def.name, {
-      color: '#9FD8E8', fontFamily: 'monospace', fontSize: '10px'
-    }).setOrigin(0.5);
-    sc.add(label);
-
+    // 名字不再画在格下（格子间距 62px < 名字宽度，相邻必撞——真机踩坑）；
+    // 改为点选后显示在网格下方的详情行
     sc.setInteractive(new Phaser.Geom.Rectangle(0, 0, size, size), Phaser.Geom.Rectangle.Contains)
-      .on('pointerdown', () => this.equip(def));
+      .on('pointerdown', () => {
+        this.selectedDef = def;
+        this.rebuild();
+      });
+    if (this.selectedDef?.id === def.id) {
+      // 选中高亮：内亮框
+      sc.add(s.add.rectangle(0, 0, size + 6, size + 6).setStrokeStyle(1.5, 0xffffff, 0.7));
+    }
     return sc;
   }
 

@@ -239,10 +239,10 @@ export class UIScene extends Phaser.Scene {
     // 宽度按屏宽封顶：移动端 s 最高 1.6 倍，若把 260 直接乘上去，
     // 窄屏上血条会连同右侧的数值一起顶出屏幕。字变大是为可读性，
     // 但元素占位必须按屏宽封顶（见 hudMaxWidth 注释）。
-    this.ehpBarW = hudMaxWidth((this.isMobile ? 260 : 340) * s, W, this.isMobile ? 0.36 : 0.26);
+    this.ehpBarW = hudMaxWidth((this.isMobile ? 330 : 430) * s, W, this.isMobile ? 0.42 : 0.3);
     const barX = 40 * s;
-    // 勾线化重绘伴随增大约 40%（用户 2026-10-25：原尺寸偏小）
-    const coreR = Math.min((this.isMobile ? 36 : 44) * s, W * 0.04);
+    // 勾线化重绘 + 二次放大（用户 2026-10-25 两轮反馈：仍偏小）
+    const coreR = Math.min((this.isMobile ? 46 : 56) * s, W * 0.05);
     // 底部状态栏**固定贴屏幕下沿**（用户指令 2026-10-17）。
     // 原实现让 barY 跟随摇杆位置上下浮动：同一局里只要摇杆半径或触控布局有变化，
     // 血条/核心/冲刺提示这一整组元素就会整体位移；再加上不同文本行数（提示文字
@@ -255,21 +255,21 @@ export class UIScene extends Phaser.Scene {
     // 勾线风格（用户 2026-10-25 指令，与场景美术同一语言：深底弱填充 + 亮描边）：
     // 面板=深色弱底+亮描边框；轨道=近无底+内描边；血量=低透明填充+同色 2px 亮描边
     //（进度读数以描边亮线为主、填充为辅）；护盾=纯描边细条（无实心填充）。
-    hc.add(this.add.rectangle(barX - 3 * s, barY - 3 * s, this.ehpBarW + 6 * s, 26 * s, BASE_COLORS.panel, 0.5)
+    hc.add(this.add.rectangle(barX - 3 * s, barY - 3 * s, this.ehpBarW + 6 * s, 34 * s, BASE_COLORS.panel, 0.5)
       .setStrokeStyle(1.5, 0x3d7ea6, 0.95).setDepth(9).setOrigin(0, 0));
-    hc.add(this.add.rectangle(barX, barY, this.ehpBarW, 20 * s, 0x0b1e2d, 0.35)
+    hc.add(this.add.rectangle(barX, barY, this.ehpBarW, 27 * s, 0x0b1e2d, 0.35)
       .setStrokeStyle(1, 0x3d7ea6, 0.45)
       .setOrigin(0, 0).setDepth(10));
-    this.ehpBarFill = hc.add(this.add.rectangle(barX + 1, barY + 1, this.ehpBarW - 2, 18 * s, STATE_COLORS.tempCold, 0.42)
+    this.ehpBarFill = hc.add(this.add.rectangle(barX + 1, barY + 1, this.ehpBarW - 2, 25 * s, STATE_COLORS.tempCold, 0.42)
       .setStrokeStyle(2, STATE_COLORS.tempCold, 1)
       .setOrigin(0, 0).setDepth(11));
-    this.shieldBarFill = hc.add(this.add.rectangle(barX + 1, barY - 6 * s, this.ehpBarW - 2, 5 * s, STATE_COLORS.shield, 0)
+    this.shieldBarFill = hc.add(this.add.rectangle(barX + 1, barY - 8 * s, this.ehpBarW - 2, 7 * s, STATE_COLORS.shield, 0)
       .setStrokeStyle(1.5, STATE_COLORS.shield, 0.95)
       .setOrigin(0, 0).setDepth(11));
     // 哈迪斯式血量：条右侧纯数值（护盾以 +N 追加），不再写句子
     // 位图字体：同一张图集，多个读数共用一张纹理，不再逐字段中断批处理。
     // 字号与位置与改造前完全一致（UI 基线冻结），只是渲染方式换了。
-    this.hpValText = hc.add(this.add.bitmapText(barX + this.ehpBarW + 14 * s, barY + 10 * s, HUD_FONT, '', Math.round(15 * fs))
+    this.hpValText = hc.add(this.add.bitmapText(barX + this.ehpBarW + 16 * s, barY + 13 * s, HUD_FONT, '', Math.round(19 * fs))
       .setOrigin(0, 0.5).setDepth(12).setTint(0xffffff));
 
     // ---- 电子轨道生命核心（§14.3）：置于血条左上方，成为左下角的视觉锚点 ----
@@ -278,22 +278,22 @@ export class UIScene extends Phaser.Scene {
     this.electronCore = new ElectronCoreWidget(this, coreX, coreY, coreR);
 
     // 哈迪斯式紧凑数值：图标+数值（细节全部收进状态面板 ☰）
-    this.electronValText = hc.add(this.add.bitmapText(coreX + coreR + 12 * s, coreY, HUD_FONT, '', Math.round(16 * fs))
+    this.electronValText = hc.add(this.add.bitmapText(coreX + coreR + 14 * s, coreY, HUD_FONT, '', Math.round(20 * fs))
       .setOrigin(0, 0.5).setDepth(12).setTint(0xffffff));
-    this.modeChipText = hc.add(this.add.text(coreX + coreR + 84 * s, coreY, '', {
-      color: '#FF8A4C', fontFamily: 'monospace', fontSize: `${Math.round(14 * fs)}px`, fontStyle: 'bold'
+    this.modeChipText = hc.add(this.add.text(coreX + coreR + 96 * s, coreY, '', {
+      color: '#FF8A4C', fontFamily: 'monospace', fontSize: `${Math.round(18 * fs)}px`, fontStyle: 'bold'
     }).setOrigin(0, 0.5).setDepth(12));
 
     // 样本读数（局内货币）：必须常驻可见，否则整个投资闭环玩家算不清账。
     // 放在模式芯片正下方，不挤占温度计那一列。
-    this.couponText = hc.add(this.add.bitmapText(coreX + coreR + 84 * s, coreY + 20 * s, HUD_FONT, '', Math.round(13 * fs))
+    this.couponText = hc.add(this.add.bitmapText(coreX + coreR + 96 * s, coreY + 26 * s, HUD_FONT, '', Math.round(16 * fs))
       .setOrigin(0, 0.5).setDepth(12).setTint(0x67e8f9));
 
     // dashText 跟着血条底缘走：直接写 barY + 34*s 在 20:9（H=864）上会
     // 距底仅 27px，触屏端再被摇杆/按钮区吃掉就直接出屏。
     // 改成贴着血条底缘下方固定位移，与 barY 的钳制联动。
-    this.dashText = hc.add(this.add.text(barX, Math.min(barTopLimit + 34 * s, H - 8 * s - 30), '', {
-      color: '#9FD8E8', fontFamily: 'monospace', fontSize: `${Math.round(13 * fs)}px`
+    this.dashText = hc.add(this.add.text(barX, Math.min(barTopLimit + 40 * s, H - 8 * s - 30), '', {
+      color: '#9FD8E8', fontFamily: 'monospace', fontSize: `${Math.round(16 * fs)}px`
     }).setDepth(12));
 
     // 右下染料槽芯片已移除（v0.2.2：进化等级改由状态面板与主槽徽标呈现）

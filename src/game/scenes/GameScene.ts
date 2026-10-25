@@ -147,6 +147,11 @@ interface RuntimeEnemy {
   windupRange: number;
   /** 近战前摇总时长（秒，同上）。 */
   windupTotal: number;
+  /** DoT 视觉状态（点燃/酸蚀）：效果存续期与颜色（updateEnemies 据此发粒子）。 */
+  dotFxUntil: number;
+  dotFxColor: number;
+  /** DoT 粒子发射累加器（毫秒）。 */
+  dotFxAcc: number;
   /** 燃烧/腐蚀 DoT：剩余秒数、每跳伤害、特效色。 */
   dotTimer: number;
   dotTick: number;
@@ -493,7 +498,7 @@ export class GameScene extends Phaser.Scene {
   /** 护盾外圈视觉。 */
   private shieldViz: Phaser.GameObjects.Arc | null = null;
   /** 祝福「氧化雾 / 腐蚀扩散」生成的持续结算场地池。 */
-  private mistPools: { view: Phaser.GameObjects.Arc; halo: Phaser.GameObjects.Arc; x: number; y: number; radius: number; ttl: number; maxTtl: number; tick: number; count: number; color: number }[] = [];
+  private mistPools: { view: Phaser.GameObjects.Arc; halo: Phaser.GameObjects.Arc; x: number; y: number; radius: number; ttl: number; maxTtl: number; tick: number; count: number; color: number; bubbleAcc?: number }[] = [];
   // ---- 房间链状态 ----
   private roomDef: RoomDef = generateStartRoom();
   private roomDoorTargets: RoomDef[] = [];
@@ -2316,6 +2321,9 @@ export class GameScene extends Phaser.Scene {
       windupTimer: 0,
       windupRange: 0,
       windupTotal: 0,
+      dotFxUntil: 0,
+      dotFxColor: 0,
+      dotFxAcc: 0,
       dotTimer: 0,
       dotTick: 0,
       dotDamage: 0,
@@ -3231,9 +3239,14 @@ export class GameScene extends Phaser.Scene {
    * 对敌人施加电子 DOT 效果：每隔 intervalMs 执行一次 callback（夺取电子）。
    * 持续 duration 秒。
    */
-  private applyDotEffect(target: RuntimeEnemy, duration: number, intervalMs: number, callback: (t: RuntimeEnemy) => void): void {
+  private applyDotEffect(target: RuntimeEnemy, duration: number, intervalMs: number, callback: (t: RuntimeEnemy) => void, fxColor = 0xff6b35): void {
     // 描述为「{n} 秒内每秒夺取 1 颗」→ 共结算 n 次（首个 tick 在 1 个间隔之后）
     const ticks = Math.max(1, Math.round((duration * 1000) / intervalMs));
+    // DoT 视觉状态（用户 2026-10-25：点燃/酸蚀要有明显视觉反馈）：
+    // 存续期内 updateEnemies 每帧发上升粒子 + 命中瞬间一发声光环
+    target.dotFxUntil = this.time.now + duration * 1000 + 200;
+    target.dotFxColor = fxColor;
+    this.fx.ring(target.view.x, target.view.y, target.view.displayWidth * 0.4, target.view.displayWidth * 0.75, fxColor, 0.8);
     this.time.addEvent({
       delay: intervalMs,
       repeat: ticks - 1,
@@ -5914,6 +5927,26 @@ export class GameScene extends Phaser.Scene {
       }
       // 近战攻击前摇：预警圈跟着敌人走，到点才判定伤害。前摇期间**照常追击**
       // （否则玩家一拉开距离就永远不会被打中），但不再开新攻击（见下面两处守卫）。
+      // DoT 视觉反馈（用户 2026-10-25）：点燃=上升火苗 / 酸蚀=上浮毒泡，
+      // 走 fx 池 cosmetic 配额（零显示对象）；~90ms 一缕由帧率无关累加器驱动
+      if (enemy.dotFxUntil > this.time.now && this.fx.hasCosmeticRoom()) {
+        enemy.dotFxAcc = (enemy.dotFxAcc ?? 0) - delta;
+        if (enemy.dotFxAcc <= 0) {
+          enemy.dotFxAcc = 90;
+          const vr = enemy.view.displayWidth * 0.45;
+          const po = this.fx.opts();
+          po.tint = enemy.dotFxColor;
+          po.vx = this.rng.between(-14, 14);
+          po.vy = this.rng.between(-56, -30);
+          po.life = 0.55;
+          po.s0 = 0.32;
+          po.s1 = 0.06;
+          po.a0 = 0.85;
+          po.a1 = 0;
+          po.cosmetic = true;
+          this.fx.particle(FX_TEX.spark, enemy.view.x + this.rng.between(-vr, vr) * 0.7, enemy.view.y + this.rng.between(-vr, vr) * 0.5, po);
+        }
+      }
       // B2-2c 前摇标记（数据化）：按 windupTotal/chargeTotal 推导收束与闪烁
       //（公式复刻原 tween：scale Cubic.in 1→0.32 / 3.4→0.55，alpha yoyo Sine
       // 等效于 0.5-0.5·cos(2π·phase)），经 markBatch SDF 绘制
@@ -6350,7 +6383,7 @@ export class GameScene extends Phaser.Scene {
           this.showElectronDelta(t.view.x, t.view.y - 56, -1, '#FF6B35');
           if (t.orbit.count <= 0) this.breakLayerOrKill(t);
         }
-      });
+      }, 0xff6b35);
     }
     // 酸蚀DOT（o-atk-acid）：减速+每秒夺取1颗电子
     if (this.boonAcidDuration > 0 && orbit.count > 0) {
@@ -6362,7 +6395,7 @@ export class GameScene extends Phaser.Scene {
           this.showElectronDelta(t.view.x, t.view.y - 56, -1, '#22C55E');
           if (t.orbit.count <= 0) this.breakLayerOrKill(t);
         }
-      });
+      }, 0x34d399);
     }
     // 链式反应弹射（h-atk-chain）：弹射夺取最近敌人 n 颗电子
     if (this.boonChainCount > 0 && orbit.count > 0) {
@@ -7156,10 +7189,10 @@ export class GameScene extends Phaser.Scene {
 
   /** 生成一片持续结算的场地池（氧化雾 / 腐蚀酸池）：范围内每秒夺取 count 颗电子。 */
   private spawnMist(x: number, y: number, count: number, color = 0x67e8f9, radius = 70, ttl = 4.5): void {
-    const halo = this.add.circle(x, y, radius + 20, color, 0.06)
+    const halo = this.add.circle(x, y, radius + 20, color, 0.1)
       .setBlendMode(Phaser.BlendModes.ADD);
-    const view = this.add.circle(x, y, radius, color, 0.18)
-      .setStrokeStyle(2, color, 0.5)
+    const view = this.add.circle(x, y, radius, color, 0.22)
+      .setStrokeStyle(2.5, color, 0.75)
       .setBlendMode(Phaser.BlendModes.ADD);
     this.mistPools.push({ view, halo, x, y, radius, ttl, maxTtl: ttl, tick: 0, count, color });
     this.tweens.add({ targets: [view, halo], scale: { from: 0.4, to: 1 }, alpha: { from: 0, to: 1 }, duration: 300, ease: 'Cubic.out' });
@@ -7169,8 +7202,26 @@ export class GameScene extends Phaser.Scene {
     this.mistPools = this.mistPools.filter((pool) => {
       pool.ttl -= delta;
       const life = pool.ttl / pool.maxTtl;
-      pool.view.setAlpha(0.08 + Math.min(0.25, life * 0.25));
-      pool.halo.setAlpha(0.02 + Math.min(0.04, life * 0.04));
+      pool.view.setAlpha(0.16 + Math.min(0.4, life * 0.4));
+      pool.halo.setAlpha(0.04 + Math.min(0.08, life * 0.08));
+      // 池内上浮气泡（用户 2026-10-25：毒雾要有可读的「存在感」）——fx 池零对象
+      pool.bubbleAcc = (pool.bubbleAcc ?? 0) - delta;
+      if (pool.bubbleAcc <= 0 && this.fx.hasCosmeticRoom()) {
+        pool.bubbleAcc = 140;
+        const po = this.fx.opts();
+        po.tint = pool.color;
+        po.vx = this.rng.between(-10, 10);
+        po.vy = this.rng.between(-34, -16);
+        po.life = 0.7;
+        po.s0 = 0.3;
+        po.s1 = 0.04;
+        po.a0 = 0.7;
+        po.a1 = 0;
+        po.cosmetic = true;
+        const ang = this.rng.float() * Math.PI * 2;
+        const rr = this.rng.float() * pool.radius * 0.8;
+        this.fx.particle(FX_TEX.spark, pool.x + Math.cos(ang) * rr, pool.y + Math.sin(ang) * rr * 0.6, po);
+      }
       if (pool.ttl <= 0) {
         this.tweens.add({ targets: [pool.view, pool.halo], alpha: 0, duration: 200, onComplete: () => { pool.view.destroy(); pool.halo.destroy(); } });
         return false;
