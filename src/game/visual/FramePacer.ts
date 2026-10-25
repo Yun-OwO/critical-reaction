@@ -32,6 +32,17 @@ import type Phaser from 'phaser';
 export class FramePacer {
   private divisor: number = 1;
   private counter = 0;
+  /** 供给诊断（用户 2026-10-25 天玑 9400 报告）：原始 rAF 频率 vs 实际步进
+   *  频率的拆分——supply ≈ step：瓶颈在步进成本（游戏/GPU）；
+   *  supply < step 或 supply 本身低：瓶颈在平台供给（面板/合成器）。 */
+  private rafCount = 0;
+  private rafWindowStart = 0;
+  private stepCount = 0;
+  private stepWindowStart = 0;
+  /** 原始 rAF 供给帧率（1s 滑窗，EMA 平滑）。 */
+  public rafFps = 0;
+  /** 实际步进帧率（1s 滑窗）。 */
+  public stepFps = 0;
   private raf: unknown | null = null;
   private origStart: ((callback: (time: number) => void, forceSetTimeOut?: boolean, delay?: number) => unknown) | null = null;
 
@@ -45,8 +56,28 @@ export class FramePacer {
     const pacer = this;
     const wrap = (cb: (time: number) => void): ((time: number) => void) => {
       return function paced(time: number): void {
+        // 供给诊断：每个 rAF 拍计数（分频之前）
+        pacer.rafCount += 1;
+        if (pacer.rafWindowStart === 0) pacer.rafWindowStart = time;
+        if (time - pacer.rafWindowStart >= 1000) {
+          const fps = pacer.rafCount * 1000 / (time - pacer.rafWindowStart);
+          pacer.rafFps = pacer.rafFps === 0 ? fps : pacer.rafFps * 0.5 + fps * 0.5;
+          pacer.rafCount = 0;
+          pacer.rafWindowStart = time;
+        }
         pacer.counter = (pacer.counter + 1) % pacer.divisor;
-        if (pacer.counter === 0) cb(time);
+        if (pacer.counter === 0) {
+          // 步进计数（分频之后的实际步进）
+          pacer.stepCount += 1;
+          if (pacer.stepWindowStart === 0) pacer.stepWindowStart = time;
+          if (time - pacer.stepWindowStart >= 1000) {
+            const fps = pacer.stepCount * 1000 / (time - pacer.stepWindowStart);
+            pacer.stepFps = pacer.stepFps === 0 ? fps : pacer.stepFps * 0.5 + fps * 0.5;
+            pacer.stepCount = 0;
+            pacer.stepWindowStart = time;
+          }
+          cb(time);
+        }
       };
     };
     const origStart = raf.start.bind(raf);

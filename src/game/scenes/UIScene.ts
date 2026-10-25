@@ -824,13 +824,18 @@ export class UIScene extends Phaser.Scene {
     const disp = this.children?.list.length ?? 0;
     const twMgr = (game && game.scene && (game.scene as unknown as { tweens?: { getTweens?: () => unknown[] } }).tweens) || null;
     const twCount = twMgr?.getTweens?.().length ?? 0;
+    // 供给诊断（天玑 9400 报告）：supply=原始 rAF 频率 / step=实际步进频率。
+    // supply≈step 且都低 → 步进成本（游戏/GPU）；supply 高 step 低 → 分频；
+    // supply 本身低 → 平台供给（面板档/合成器）。
+    const pacer = (window as unknown as { __framePacer?: { rafFps: number; stepFps: number } }).__framePacer;
+    const supply = pacer ? `\n供给 ${pacer.rafFps.toFixed(0)} · 步进 ${pacer.stepFps.toFixed(0)}` : '';
     // 纹理降级计数：>0 时把最后一个 key 也打出来，一次截图即可定位缺哪张图。
     const degraded = degradedTextureKeys();
     setTextSafe(
       this.devOverlayText,
       `FPS ${afps}/${ufps} · ${active}\n敌 ${alive} · Boss ${boss}\n` +
       `文本池 ${poolSize} · 碰撞箱 ${hitbox}\n` +
-      `对象 ${disp} · tween ${twCount}\n种子 ${seed}` +
+      `对象 ${disp} · tween ${twCount}\n种子 ${seed}` + supply +
       (degraded.length > 0
         ? `\n纹缺 ${degraded.length}: ${degraded[degraded.length - 1]}`
         : '')
