@@ -175,15 +175,36 @@ interface RuntimeEnemy {
 /** 伤害数字合并窗口（ms）：窗口内对同一敌人的多跳伤害累加成一条浮字吐出。 */
 const DAMAGE_TEXT_WINDOW_MS = 110;
 
+/**
+ * 玩家弹体（B2-2b 数据化）：纯数据记录，无显示对象——由 shotBatch（ShapeBatch）
+ * 在 updateProjectiles 里逐帧 SDF 绘制。光晕/脉冲的有效透明度按旧版
+ * 「fillAlpha × alpha 属性」的乘积语义复刻（见 updateProjectiles 内的算式）。
+ */
 interface RuntimeProjectile {
-  view: Phaser.GameObjects.Shape;
+  x: number;
+  y: number;
   vx: number;
   vy: number;
   target?: RuntimeEnemy | null;
   bossTarget?: boolean;
-  glow?: Phaser.GameObjects.Shape;
-  glow2?: Phaser.GameObjects.Shape;
   boost?: number;
+  /** B2-2b 视觉参数 */
+  /** 中层光晕色（= 模式色）。 */
+  color: number;
+  /** 外层大光晕半径；0 = 无。 */
+  glow2R: number;
+  /** 外层光晕描边宽；0 = 无。 */
+  glow2StrokeW: number;
+  /** 中层光晕半径。 */
+  glowR: number;
+  /** 主体半径。 */
+  r: number;
+  /** 主体填充色（主武器黄 / 多重紫）。 */
+  bodyColor: number;
+  /** 主体描边宽。 */
+  strokeW: number;
+  /** 主体描边色。 */
+  strokeColor: number;
 }
 
 /**
@@ -1605,8 +1626,7 @@ export class GameScene extends Phaser.Scene {
       add(boss.view.x, boss.view.y + boss.view.displayHeight * 0.34, boss.view.displayWidth * 0.32 * aoR, profile.shadowAlpha * 0.9 * aoS);
     }
     for (const pr of this.projectiles) {
-      if (!pr.view?.visible) continue;
-      add(pr.view.x, pr.view.y + 8, 14 * aoR, profile.shadowAlpha * 0.45 * aoS);
+      add(pr.x, pr.y + 8, 14 * aoR, profile.shadowAlpha * 0.45 * aoS);
     }
     this.occlusion.render(cam.scrollX + cam.width / 2, cam.scrollY + cam.height / 2, spanX, spanY, occluders);
   }
@@ -4401,11 +4421,6 @@ export class GameScene extends Phaser.Scene {
       this.boss.orbitRings.forEach((ring) => ring.destroy());
       this.boss = null;
     }
-    this.projectiles.forEach((p) => {
-      p.view.destroy();
-      p.glow?.destroy();
-      p.glow2?.destroy();
-    });
     this.projectiles = [];
     this.enemyProjectiles = [];
     this.shotBatch?.begin();
@@ -4807,19 +4822,15 @@ export class GameScene extends Phaser.Scene {
       const extraAngle = aimAngle + (i - (multiCount - 1) / 2) * spread;
       const ex = px + Math.cos(extraAngle) * 34;
       const ey = py + Math.sin(extraAngle) * 34;
-      const glow2 = this.add.circle(ex, ey, 12, 0xa78bfa, 0.12)
-        .setStrokeStyle(2, 0xa78bfa, 0.6).setBlendMode(Phaser.BlendModes.ADD);
-      const glow = this.add.circle(ex, ey, 8, 0xa78bfa, 0.25)
-        .setBlendMode(Phaser.BlendModes.ADD);
-      const proj = this.add.circle(ex, ey, 4, 0xa78bfa)
-        .setStrokeStyle(2, 0xffffff).setBlendMode(Phaser.BlendModes.ADD);
       const speed = 600;
       this.projectiles.push({
-        view: proj, glow, glow2,
+        x: ex, y: ey,
         vx: Math.cos(extraAngle) * speed,
         vy: Math.sin(extraAngle) * speed,
         target,
-        bossTarget: false
+        bossTarget: false,
+        color: 0xa78bfa, glow2R: 12, glow2StrokeW: 2, glowR: 8,
+        r: 4, bodyColor: 0xa78bfa, strokeW: 2, strokeColor: 0xffffff
       });
     }
   }
@@ -5040,22 +5051,16 @@ export class GameScene extends Phaser.Scene {
       : Math.atan2(this.lastDirection.y, this.lastDirection.x);
     const color = gameState.mode === 'oxidized' ? 0xff8a4c : 0xfde047;
 
-    const glow2 = this.add.circle(px, py, 18, color, 0.12)
-      .setStrokeStyle(2.5, color, 0.6)
-      .setBlendMode(Phaser.BlendModes.ADD);
-    const glow = this.add.circle(px, py, 12, color, 0.25)
-      .setBlendMode(Phaser.BlendModes.ADD);
-    const projectile = this.add.circle(px, py, 5, 0xfde047)
-      .setStrokeStyle(3, 0xffffff)
-      .setBlendMode(Phaser.BlendModes.ADD);
     const vx = Math.cos(angle) * 720;
     const vy = Math.sin(angle) * 720;
     this.projectiles.push({
-      view: projectile, glow, glow2,
+      x: px, y: py,
       vx, vy,
       target: target?.enemy ?? null,
       bossTarget: !!target?.boss,
-      boost: boost || undefined
+      boost: boost || undefined,
+      color, glow2R: 18, glow2StrokeW: 2.5, glowR: 12,
+      r: 5, bodyColor: 0xfde047, strokeW: 3, strokeColor: 0xffffff
     });
 
     hapticFire();
@@ -5437,8 +5442,13 @@ export class GameScene extends Phaser.Scene {
   }
 
   private updateProjectiles(delta: number): void {
+    // 弹体 SDF 批在**本帧第一个消费者**处清空（玩家弹体先于敌方弹体绘制）；
+    // 若等 updateEnemyProjectiles 再 begin 会把玩家弹体整帧擦掉
+    //（轨道电子同款顺序坑，见 5c8ddeb）。
+    this.shotBatch?.begin();
     this.projectiles = this.projectiles.filter((projectile) => {
-      const { view } = projectile;
+      // B2-2b：弹体已数据化（view/glow/glow2 → x/y + 视觉参数），别名保持原代码可读
+      const view = projectile;
       if (!projectile.target || !projectile.target.view.visible) {
         const nearest = this.enemies
           .filter((e) => e.view.visible && Phaser.Math.Distance.Between(view.x, view.y, e.view.x, e.view.y) < 200)
@@ -5464,11 +5474,8 @@ export class GameScene extends Phaser.Scene {
         projectile.vx = Math.cos(nextAngle) * speed;
         projectile.vy = Math.sin(nextAngle) * speed;
       }
-      const destroyProjectile = (): void => {
-        projectile.glow?.destroy();
-        projectile.glow2?.destroy();
-        view.destroy();
-      };
+      // 数据化后弹体无显示对象：出列即回收（filter 返回 false）
+      const destroyProjectile = (): void => {};
       const hitRadius = 48 * this.boonAoeMult; // 弹体命中半径（受 AOE 倍率影响）
       const target = this.enemies.find((enemy) => enemy.view.visible && Phaser.Math.Distance.Between(view.x, view.y, enemy.view.x, enemy.view.y) < hitRadius);
       if (target) {
@@ -5492,22 +5499,25 @@ export class GameScene extends Phaser.Scene {
         destroyProjectile();
         return false;
       }
-      if (!view.active || view.x < 0 || view.x > this.worldWidth || view.y < 0 || view.y > this.worldHeight) {
-        destroyProjectile();
+      if (view.x < 0 || view.x > this.worldWidth || view.y < 0 || view.y > this.worldHeight) {
         return false;
       }
       view.x += projectile.vx * delta;
       view.y += projectile.vy * delta;
-      if (projectile.glow) {
-        projectile.glow.setPosition(view.x, view.y);
-        projectile.glow.setAlpha(entityGlow(0.15 + 0.1 * Math.sin(this.time.now * 0.02)));
-      }
-      if (projectile.glow2) {
-        projectile.glow2.setPosition(view.x, view.y);
-        const pulse = 0.5 + 0.4 * Math.sin(this.time.now * 0.04);
-        projectile.glow2.setAlpha(pulse * 0.2);
-        const s = 1 + 0.15 * Math.sin(this.time.now * 0.05);
-        projectile.glow2.setScale(s);
+      // SDF 绘制（B2-2b）：有效透明度复刻旧「fillAlpha × alpha 属性」乘积语义
+      if (this.shotBatch) {
+        const b = this.shotBatch;
+        const now = this.time.now;
+        const pulse = 0.5 + 0.4 * Math.sin(now * 0.04);
+        const g2Scale = 1 + 0.15 * Math.sin(now * 0.05);
+        const glow2Alpha = pulse * 0.2;
+        b.disc(view.x, view.y, projectile.glow2R * g2Scale, projectile.color, 0.12 * glow2Alpha);
+        if (projectile.glow2StrokeW > 0) {
+          b.ring(view.x, view.y, projectile.glow2R * g2Scale, projectile.glow2StrokeW, projectile.color, 0.6 * glow2Alpha);
+        }
+        b.disc(view.x, view.y, projectile.glowR, projectile.color, 0.25 * entityGlow(0.15 + 0.1 * Math.sin(now * 0.02)));
+        b.disc(view.x, view.y, projectile.r, projectile.bodyColor, 1);
+        b.ring(view.x, view.y, projectile.r, projectile.strokeW, projectile.strokeColor, 1);
       }
       return true;
     });
@@ -6116,6 +6126,8 @@ export class GameScene extends Phaser.Scene {
     const radius = enemy.view.displayWidth / 2 + 14;
     for (let index = 0; index < ORBIT_CAPACITY; index += 1) {
       const arc = enemy.orbitArcs[index];
+      // 轨道弧尚未建好（enteredCombat 被外部提前置位等）：跳过而不是崩掉整个 update
+      if (!arc) break;
       if (index < orbit.count) {
         const angle = enemy.orbitAngle + (index / orbit.count) * Math.PI * 2;
         arc.setPosition(
@@ -6885,8 +6897,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private updateEnemyProjectiles(delta: number): void {
-    // B2-2a：弹体无显示对象，先 begin 再逐颗积分 + 碰撞 + SDF 绘制
-    this.shotBatch?.begin();
+    // B2-2a：弹体无显示对象；批已在 updateProjectiles（本帧首个消费者）清空
     this.enemyProjectiles = this.enemyProjectiles.filter((shot) => {
       const view = shot;
       view.x += shot.vx * delta;
