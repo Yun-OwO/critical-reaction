@@ -1114,6 +1114,11 @@ export class GameScene extends Phaser.Scene {
   }
 
   public update(_: number, delta: number): void {
+    // world 画布必须在**任何 drawWorld 之前**清空（帧的最顶部）：
+    // 敌人/Boss 的轨道电子散布在 updateEnemies/updateBoss 里逐帧追加，
+    // 若等到 updateOrbitSystem 再清（ArcBatch 引入时的原始位置），
+    // 本帧画进去的轨道弧会被立即擦掉——敌人环绕电子因此从未上屏。
+    this.arcBatch?.beginWorld();
     // 粒子预算/积分放在最前：玩家死亡或定格时也要推进，否则残余粒子会永远悬在屏幕上。
     //  - 基数与尺寸取自「光影质量」档（玩家可手动固定，auto 按设备判定）；
     //  - 负载档按实测帧率再乘一层衰减，持续掉帧时自动收紧（同一台设备也能自适应）。
@@ -2047,8 +2052,8 @@ export class GameScene extends Phaser.Scene {
     // 顺序 = 从外到内（加法混合下顺序不影响颜色，只影响同帧内的覆盖关系）。
     const batch = this.arcBatch;
     if (batch) {
+      // beginWorld 已挪到 update() 顶部（见那里的注释）：这里只清前景/后景卫星画布
       batch.begin();
-      batch.beginWorld();
       for (const sat of this.orbitElectrons) {
         batch.draw(sat.outerHalo);
         batch.draw(sat.innerHalo);

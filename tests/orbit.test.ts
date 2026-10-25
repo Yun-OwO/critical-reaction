@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
 import {
   CAPTURE_ANIM,
   ELECTRON_PAIR_LIFETIME,
@@ -170,5 +171,28 @@ describe('轨道电子数健壮性修订（v0.2）', () => {
   it('容量 8 封顶且下限 2', () => {
     expect(createOrbit(10000, 3)!.count).toBe(8);
     expect(createOrbit(13)!.count).toBe(2);
+  });
+});
+
+describe('轨道弧绘制顺序（world 画布清空必须在追加之前）', () => {
+  // 回归：ArcBatch 引入时 beginWorld 放在 updateOrbitSystem 里（updateEnemies
+  // **之后**），敌人/Boss 轨道弧每帧先画后被清，从未上屏（2026-10-25 真机确诊）。
+  // 这里钉住源码结构：清空在 update() 顶部、任何 drawWorld 之前。
+  const src = readFileSync('src/game/scenes/GameScene.ts', 'utf8');
+
+  it('beginWorld 在 update() 顶部调用，且先于 updateEnemies（首个 drawWorld 来源）', () => {
+    const clearAt = src.indexOf('this.arcBatch?.beginWorld();');
+    const enemiesAt = src.indexOf('this.updateEnemies(dt);');
+    expect(clearAt).toBeGreaterThan(-1);
+    expect(enemiesAt).toBeGreaterThan(-1);
+    expect(clearAt, 'beginWorld 必须出现在 updateEnemies 之前').toBeLessThan(enemiesAt);
+  });
+
+  it('updateOrbitSystem 不再清空 world 画布（卫星只清前景/后景）', () => {
+    const orbitSysAt = src.indexOf('private updateOrbitSystem');
+    const nextFnAt = src.indexOf('private ', orbitSysAt + 10);
+    const body = src.slice(orbitSysAt, nextFnAt);
+    expect(body).not.toContain('.beginWorld()');
+    expect(body).toContain('batch.begin()');
   });
 });
