@@ -101,6 +101,7 @@ import { ArcBatch } from '../fx/ArcBatch';
 import { DeathResidue } from '../fx/DeathResidue';
 import { WorldLayer, bakeWorldAtlas, WL_TEX, MemberSprite, DISC_FRAME_PX, DISC_CONTENT_R, type EnemyViewLike } from '../fx/WorldLayer';
 import { ShapeBatch } from '../fx/ShapeBatch';
+import { iconTextureKey } from '../visual/IconBaker';
 import { planIdleSway } from '../fx/presentation';
 import { LoadMonitor } from '../utils/Quality';
 import { generateTerrain } from '../world/biomes';
@@ -657,7 +658,7 @@ export class GameScene extends Phaser.Scene {
   private combatTextPool: Phaser.GameObjects.Text[] = [];
 
   /** 地面装备掉落：稀有度光柱 + 磁吸拾取（搜打撤的「搜」可视化核心）。 */
-  private gearDrops: { beam: Phaser.GameObjects.Ellipse; halo: Phaser.GameObjects.Arc; icon: Phaser.GameObjects.Text; def: import('../data/gear').GearDef; x: number; y: number }[] = [];
+  private gearDrops: { beam: Phaser.GameObjects.Ellipse; halo: Phaser.GameObjects.Arc; icon: Phaser.GameObjects.Image | Phaser.GameObjects.Rectangle; def: import('../data/gear').GearDef; x: number; y: number }[] = [];
 
   /**
    * 结算战报面板（撤离成功 / 死亡丢失）：搜打撤的核心反馈，
@@ -4104,10 +4105,17 @@ export class GameScene extends Phaser.Scene {
       .setBlendMode(Phaser.BlendModes.ADD)
       .setDepth(7);
     this.tweens.add({ targets: halo, scale: { from: 2.4, to: 1 }, alpha: { from: 0, to: 1 }, duration: 320, ease: 'Cubic.out' });
-    const icon = this.add.text(pos.x, pos.y - 30, def.icon, {
-      fontFamily: FONT_STACK, fontSize: '22px', color: rarityColor,
-      stroke: '#0A0E1A', strokeThickness: 3
-    }).setOrigin(0.5).setDepth(8);
+    // 图标用**烘焙纹理**（icon:<slot>，与祝福芯片/房间图标同一套勾线几何语言），
+    // 不再 add.text(def.icon)——那是槽位技术键名，印出来是英文单词（R21 违例）。
+    // 稀有度既由光柱/光环承载，图标本体染稀有度色加强读数。
+    const iconKey = iconTextureKey(def.icon);
+    const icon = this.textures.exists(iconKey)
+      ? this.add.image(pos.x, pos.y - 30, iconKey)
+          .setDisplaySize(26, 26)
+          .setTint(rarityHex)
+          .setDepth(8)
+      // 烘焙层缺失时的兜底：实心方块占位（至少指示「这里有东西」）
+      : this.add.rectangle(pos.x, pos.y - 30, 18, 18, rarityHex, 0.9).setDepth(8);
     this.gearDrops.push({ beam, halo, icon, def, x: pos.x, y: pos.y });
     this.playSfx('toggle', 0.5);
   }

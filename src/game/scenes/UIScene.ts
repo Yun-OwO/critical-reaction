@@ -221,13 +221,19 @@ export class UIScene extends Phaser.Scene {
     // 血条底缘下方还有一整行 dashText（约 32px + 间距），上界退一档保证它不出屏。
     const barBottomLimit = H - 8 * s - 32 - 14 * s;
     const barTopLimit = Math.min(barY, barBottomLimit);
-    hc.add(this.add.rectangle(barX - 3 * s, barY - 3 * s, this.ehpBarW + 6 * s, 26 * s, BASE_COLORS.panel, 0.72)
-      .setStrokeStyle(1.5, BASE_COLORS.panelEdge, 0.9).setDepth(9).setOrigin(0, 0));
-    hc.add(this.add.rectangle(barX, barY, this.ehpBarW, 20 * s, 0x0b1e2d, 0.9)
+    // 勾线风格（用户 2026-10-25 指令，与场景美术同一语言：深底弱填充 + 亮描边）：
+    // 面板=深色弱底+亮描边框；轨道=近无底+内描边；血量=低透明填充+同色 2px 亮描边
+    //（进度读数以描边亮线为主、填充为辅）；护盾=纯描边细条（无实心填充）。
+    hc.add(this.add.rectangle(barX - 3 * s, barY - 3 * s, this.ehpBarW + 6 * s, 26 * s, BASE_COLORS.panel, 0.5)
+      .setStrokeStyle(1.5, 0x3d7ea6, 0.95).setDepth(9).setOrigin(0, 0));
+    hc.add(this.add.rectangle(barX, barY, this.ehpBarW, 20 * s, 0x0b1e2d, 0.35)
+      .setStrokeStyle(1, 0x3d7ea6, 0.45)
       .setOrigin(0, 0).setDepth(10));
-    this.ehpBarFill = hc.add(this.add.rectangle(barX + 1, barY + 1, this.ehpBarW - 2, 18 * s, STATE_COLORS.tempCold, 1)
+    this.ehpBarFill = hc.add(this.add.rectangle(barX + 1, barY + 1, this.ehpBarW - 2, 18 * s, STATE_COLORS.tempCold, 0.42)
+      .setStrokeStyle(2, STATE_COLORS.tempCold, 1)
       .setOrigin(0, 0).setDepth(11));
-    this.shieldBarFill = hc.add(this.add.rectangle(barX + 1, barY - 6 * s, this.ehpBarW - 2, 5 * s, STATE_COLORS.shield, 0.95)
+    this.shieldBarFill = hc.add(this.add.rectangle(barX + 1, barY - 6 * s, this.ehpBarW - 2, 5 * s, STATE_COLORS.shield, 0)
+      .setStrokeStyle(1.5, STATE_COLORS.shield, 0.95)
       .setOrigin(0, 0).setDepth(11));
     // 哈迪斯式血量：条右侧纯数值（护盾以 +N 追加），不再写句子
     // 位图字体：同一张图集，多个读数共用一张纹理，不再逐字段中断批处理。
@@ -480,7 +486,11 @@ export class UIScene extends Phaser.Scene {
     const ehpColor = ehpRatio > 0.55 ? STATE_COLORS.tempCold : ehpRatio > 0.28 ? STATE_COLORS.tempOverheat : STATE_COLORS.tempMeltdown;
     const ehpW = Math.max(0, (this.ehpBarW - 2) * ehpRatio);
     if (this.ehpBarFill.width !== ehpW) this.ehpBarFill.width = ehpW;
-    if (this.ehpBarFill.fillColor !== ehpColor) this.ehpBarFill.fillColor = ehpColor;
+    // 勾线风：填充与描边同色，血量态色变时一起换
+    if (this.ehpBarFill.fillColor !== ehpColor) {
+      this.ehpBarFill.fillColor = ehpColor;
+      this.ehpBarFill.setStrokeStyle(2, ehpColor, 1);
+    }
     this.shieldBarFill.visible = gameState.shieldHp > 0;
     if (gameState.shieldHp > 0) {
       const shieldW = Math.max(4, (this.ehpBarW - 2) * Math.min(1, gameState.shieldHp / 200));
