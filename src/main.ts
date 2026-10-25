@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { FramePacer } from './game/visual/FramePacer';
 import { BootScene } from './game/scenes/BootScene';
 import { GameScene } from './game/scenes/GameScene';
 import { LabScene } from './game/scenes/LabScene';
@@ -82,6 +83,10 @@ function initGame(): void {
   }
   const game = new Phaser.Game(gameConfig);
   mountMenuUi(game);
+  // 帧率钉子（大厅 60 / 战斗 120，见 visual/FramePacer.ts）：boot 后接管 tick 分频
+  const pacer = new FramePacer();
+  pacer.attach(game);
+  (window as unknown as { __framePacer?: FramePacer }).__framePacer = pacer;
   if (import.meta.env.DEV || diagEnabled()) {
     // 开发环境必暴露；真机（生产包）需显式打开诊断开关才暴露，
     // 用途是在手机上读 loop.actualFps、切场景、逐个关子系统做 A/B

@@ -879,6 +879,12 @@ export class GameScene extends Phaser.Scene {
 
   public create(): void {
     this.input.mouse?.disableContextMenu();
+    // 【帧率策略 2026-10-25 修订（用户指令）】战斗目标 120fps 写成限制。
+    // FramePacer 分频 N=1 = 每个 rAF 拍步进（= 引擎默认全速，120 呈现）。
+    // 余量原则：无限制态须高于 120——B2-2c 完成前实战 p90 仍超 8.33，
+    // 锁定 120 的呈现率依赖后续优化把未受限帧时间整体压进 8.33。
+    const pacer = (window as unknown as { __framePacer?: { setDivisor(n: number): void } }).__framePacer;
+    pacer?.setDivisor(1);
     // 共享粒子池：一次性特效（命中/爆发/模式切换）统一走这里，不再逐次新建对象+tween
     this.fx = new FxPool(this);
     // 表现随机接入共享池：粒子形态可复现，且不触碰战斗 RunRng（规格 §D）

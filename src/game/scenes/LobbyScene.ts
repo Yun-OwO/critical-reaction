@@ -83,10 +83,14 @@ export class LobbyScene extends Phaser.Scene {
     // （表现为「别的字变大了、地上的标签还是很小」）。
     this.computeScales();
 
-    // 【帧率策略 2026-10-25】大厅目标 ≥60fps，但不做 setFPSLimit(60) 封顶：
-    // 真机实测封顶后步进间隔被 rAF 网格（8.33ms）量化成 8/25ms 交替
-    // （p90 24.8ms、19% 超 16.7ms），比不封顶（中位 8.9ms、~7% 尖峰）顿挫更重。
-    // 不封顶时大厅本来就能跑 110–120fps，「稳 60」靠压尖峰而不是降上限。
+    // 【帧率策略 2026-10-25 修订（用户指令）】大厅目标 60fps 写成限制，确保稳定。
+    // 实现走 FramePacer（visual/FramePacer.ts）的确定性分频：每 2 个 rAF 拍
+    // 步进一次 = 稳定 60fps 呈现。不用 setFPSLimit——它的累加器+取模在
+    // 120Hz rAF 网格上锁 60 会产生 2 拍/3 拍翻转与拍频抖动（实测
+    // p90 24.8ms、~18% 超 16.7，偏置限制值也救不回来）。
+    // 余量原则（用户定）：无限制态帧率须高于目标——大厅未受限 ≈115fps ✓。
+    const pacer = (window as unknown as { __framePacer?: { setDivisor(n: number): void } }).__framePacer;
+    pacer?.setDivisor(2);
 
     this.drawDiamondBoundary();
     this.createAtmosphere();
