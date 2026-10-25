@@ -33,17 +33,47 @@ import { describeLoad } from '../combat/load';
  * `profileState.loadout` 与 `warehouse`（等价 HTML 面板的行为），
  * 效果聚合在存档/进局时由现有管线读取，不在此重复计算。
  */
+/** 一条状态读数：图标 + 数值（用户 2026-10-25：纯图标+值避免文字重叠）。 */
+export interface InventoryStat {
+  /** IconBaker 图标名（iconPaths.ts 的键）。 */
+  icon: string;
+  /** 数值/短语（如 `1 / 5`、`×1.33`、`20° 稳定`）。 */
+  value: string;
+}
+
+/** 状态面板的快照数据（GameScene 每次 open 时传入，避免反向依赖场景内部）。 */
+export interface InventorySnapshot {
+  /** 图标+数值读数（3 列网格渲染）。 */
+  stats: InventoryStat[];
+  /** 祝福（名称 + 等级）。 */
+  boons: Array<{ name: string; level: number; icon?: string }>;
+  /** 当前武器描述。 */
+  weapon: string;
+  /** 温度读数。 */
+  temperature: string;
+}
+
 export class InventoryUI {
   private readonly scene: Phaser.Scene;
   private container: Phaser.GameObjects.Container | null = null;
   /** 打开时选中的槽位（null = 无）。 */
   private selected: GearSlot | null = null;
   private itemGridY = 0;
-  private readonly W = 900;
-  private readonly H = 620;
+  private readonly W = 1000;
+  private readonly H = 660;
+  private snapshot: InventorySnapshot | null = null;
 
   public constructor(scene: Phaser.Scene) {
-    this.scene = scene;
+    // 渲染挂在 UIScene（scene.pause(GameScene) 会连渲染一起停，容器会消失）；
+    // 相机尺寸也从 UIScene 取
+    const ui = scene.scene.get('UIScene');
+    this.scene = ui && ui.sys.isActive() ? ui : scene;
+  }
+
+  /** 带快照打开（状态面板语义：打开即暂停，由调用方 pause/resume）。 */
+  public openWith(snapshot: InventorySnapshot): void {
+    this.snapshot = snapshot;
+    this.open();
   }
 
   public get isOpen(): boolean {
@@ -53,6 +83,7 @@ export class InventoryUI {
   public open(): void {
     if (this.container) return;
     this.build();
+    // 与 TAB 状态面板同语义：打开即暂停战斗（GameScene 调用方负责 pause/resume）
   }
 
   public close(): void {
@@ -256,6 +287,46 @@ export class InventoryUI {
     c.add(s.add.text(rx - 155 * scale, curY - 16 * scale, '样本（局内）', {
       color: '#5C8FA6', fontFamily: 'monospace', fontSize: `${Math.round(9 * fs)}px`
     }));
+
+    // 状态读数（快照）：**图标+数值**网格（用户 2026-10-25），3 列 × N 行
+    const snap = this.snapshot;
+    if (snap) {
+      const sx = rx - 150 * scale;
+      const gridTop = this.itemGridY + 2 * (62 * scale) + 6 * scale;
+      const colW = 150 * scale;
+      const cellH = 36 * scale;
+      snap.stats.forEach((stat, i) => {
+        const col = i % 3;
+        const row = Math.floor(i / 3);
+        const x = sx + col * colW;
+        const y = gridTop + row * cellH;
+        const iconKey = iconTextureKey(resolveIconName(stat.icon));
+        if (s.textures.exists(iconKey)) {
+          c.add(s.add.image(x + 11 * scale, y, iconKey).setDisplaySize(20 * scale, 20 * scale).setTint(0x9fd8e8).setOrigin(0, 0.5));
+        }
+        // 数值走 Text（非位图字体）：hud-mono 在 11px 小字号 + 非 HUD 场景下
+        // 渲染异常（真机实测数值空白）；Text 面板期存留无性能顾虑
+        c.add(s.add.text(x + 26 * scale, y, stat.value, {
+          color: '#D4E8EE', fontFamily: 'monospace', fontSize: `${Math.round(11 * fs)}px`
+        }).setOrigin(0, 0.5));
+      });
+      // 祝福行（网格下方，图标+Lv）
+      if (snap.boons.length > 0) {
+        const by = gridTop + Math.ceil(snap.stats.length / 3) * cellH + 10 * scale;
+        c.add(s.add.text(sx, by, `祝福 ${snap.boons.length}/4`, { color: '#9FE8F5', fontFamily: 'monospace', fontSize: `${Math.round(11 * fs)}px` }));
+        snap.boons.forEach((b, i) => {
+          const col = i % 4;
+          const row = Math.floor(i / 4);
+          const bx = sx + col * 88 * scale;
+          const byy = by + 20 * scale + row * 30 * scale;
+          const bk = iconTextureKey(resolveIconName(b.icon ?? 'vitality'));
+          if (s.textures.exists(bk)) {
+            c.add(s.add.image(bx + 10 * scale, byy, bk).setDisplaySize(18 * scale, 18 * scale).setTint(0xfde047).setOrigin(0, 0.5));
+          }
+          c.add(s.add.text(bx + 24 * scale, byy, `L${b.level + 1}`, { color: '#9FD8E8', fontFamily: 'monospace', fontSize: `${Math.round(10 * fs)}px` }).setOrigin(0, 0.5));
+        });
+      }
+    }
   }
 
   /** 携带物品格：图标 + 稀有度描边；点击 = 穿上（替换同槽位回仓库）。 */

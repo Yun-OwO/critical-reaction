@@ -30,7 +30,7 @@ import type Phaser from 'phaser';
  * ≈115fps（余量 2 倍）✓；战斗需未受限 >120（B2-2c 完成前贴线）。
  */
 export class FramePacer {
-  private divisor = 1;
+  private divisor: number = 1;
   private counter = 0;
   private raf: unknown | null = null;
   private origStart: ((callback: (time: number) => void, forceSetTimeOut?: boolean, delay?: number) => unknown) | null = null;
@@ -45,6 +45,21 @@ export class FramePacer {
     const pacer = this;
     const wrap = (cb: (time: number) => void): ((time: number) => void) => {
       return function paced(time: number): void {
+        // 自适应兜底：连续慢帧（供给不足/帧时间超预算）时升 N=2 锁 60 呈现；
+        // 连续快帧则回到 N=1。滞回（±3 帧）防止在阈值上抖动。
+        if (pacer.autoFallback && pacer.divisor === 1) {
+          const gap = time - pacer.lastStepAt;
+          if (gap > pacer.minTickInterval * 1.35) {
+            pacer.slowRun++;
+            pacer.fastRun = 0;
+            if (pacer.slowRun >= 3) { pacer.divisor = 2; pacer.slowRun = 0; }
+          } else if (gap < pacer.minTickInterval) {
+            pacer.fastRun++;
+            pacer.slowRun = 0;
+            if (pacer.fastRun >= 12 && (pacer.divisor as number) !== 1) { pacer.divisor = 1; pacer.fastRun = 0; }
+          }
+        }
+        if (pacer.divisor === 1) pacer.lastStepAt = time;
         pacer.counter = (pacer.counter + 1) % pacer.divisor;
         if (pacer.counter === 0) cb(time);
       };
@@ -65,6 +80,26 @@ export class FramePacer {
     this.divisor = Math.max(1, Math.floor(n));
     this.counter = 0;
   }
+
+  /**
+   * 自适应兜底（针对 45fps 驻留，用户 2026-10-25 报告）：当步进帧率持续
+   * 低于 55fps（真实供给不足/帧时间超预算）时自动 N=2——把呈现锁在
+   * 稳定 60（每 2 个 vsync 一帧），比 45 抖动顺滑；恢复后回 N=1。
+   *
+   * 只对「目标 120」的场景生效（N=1 挂钩时注册）；大厅 N=2 已锁 60 不参与。
+   * 挂在包装后的 tick 上：本分频计数之外的独立滑窗。
+   */
+  public enableAutoFallback(minFps = 55): void {
+    if (this.autoFallback) return;
+    this.autoFallback = true;
+    this.minTickInterval = 1000 / minFps;
+  }
+
+  private autoFallback = false;
+  private minTickInterval = 18.2;
+  private lastStepAt = 0;
+  private slowRun = 0;
+  private fastRun = 0;
 
   /** 解除包裹（一般不需要；pacer 是 app 级单例）。 */
   public release(): void {

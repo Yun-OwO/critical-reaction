@@ -102,6 +102,7 @@ import { DeathResidue } from '../fx/DeathResidue';
 import { WorldLayer, bakeWorldAtlas, ENEMY_ATLAS_KEYS, WL_TEX, MemberSprite, DISC_FRAME_PX, DISC_CONTENT_R, type EnemyViewLike } from '../fx/WorldLayer';
 import { ShapeBatch } from '../fx/ShapeBatch';
 import { iconTextureKey } from '../visual/IconBaker';
+import { InventoryUI, type InventorySnapshot } from '../ui/InventoryUI';
 import { HUD_FONT } from '../visual/bitmapFont';
 import { planIdleSway } from '../fx/presentation';
 import { LoadMonitor } from '../utils/Quality';
@@ -740,8 +741,8 @@ export class GameScene extends Phaser.Scene {
   };
 
   public toggleStatusPanel(): void {
-    const overlay = document.getElementById('status-overlay');
-    if (!overlay) return;
+    // 状态面板改 Phaser 渲染（用户 2026-10-25：Tab 弹出面板做成游戏式背包，
+    // 左人物/装备槽/属性，右携带物品/货币——Phaser 渲染同时解决 HTML 动画卡顿）
     if (this.statusPanelOpen) {
       this.closeStatusPanel();
       return;
@@ -749,8 +750,8 @@ export class GameScene extends Phaser.Scene {
     if (this.playerDying || this.upgradeSelectionActive) return;
     // 其它 DOM 面板（设置/染色/遗物/装备库）打开时不叠加
     if (document.querySelector('.ui-panel:not([hidden])')) return;
-    this.buildStatusPanel();
-    overlay.classList.add('show');
+    if (!this.inventoryUI) this.inventoryUI = new InventoryUI(this);
+    this.inventoryUI.openWith(this.buildInventorySnapshot());
     this.statusPanelOpen = true;
     this.tutorial?.notifyStatusPanel();
     this.scene.pause();
@@ -758,10 +759,47 @@ export class GameScene extends Phaser.Scene {
 
   private closeStatusPanel(): void {
     if (!this.statusPanelOpen) return;
+    this.inventoryUI?.close();
     document.getElementById('status-overlay')?.classList.remove('show');
     this.statusPanelOpen = false;
     this.scene.resume();
   }
+
+  /** 状态面板快照（InventoryUI 数据源）：聚合原 buildStatusPanel 的读数。 */
+  private buildInventorySnapshot(): InventorySnapshot {
+    const st = this.electronState;
+    const load = describeLoad(gameState.samples, gameState.bagCapacity);
+    const pressure = 1 + this.electronPressureBonus(gameState.mode);
+    const moveBonus = Math.round(this.boonMoveSpeedBonus + this.relicMoveSpeedBonus + this.gearMoveSpeedPct + st.moveSpeedBonus);
+    const cdRed = Math.min(80, Math.round(this.boonCdReduction + this.relicCdReduction + this.gearCdReduction * 100 + st.cdReduction));
+    const critPct = Math.round((this.boonCritChanceVal + this.relicCritChance / 100) * 100);
+    const tempState = gameState.temperature >= 95 ? '熔毁' : gameState.temperature >= 80 ? '临界' : gameState.temperature >= 60 ? '过热' : gameState.temperature >= 20 ? '稳定' : '低温';
+    const weapon = getWeapon(gameState.currentWeapon);
+    const wLevel = getWeaponLevel(gameState.currentWeapon);
+    // 图标+数值（用户 2026-10-25）：icon 名来自 iconPaths.ts，3 列网格渲染
+    return {
+      stats: [
+        { icon: 'reactor', value: `${gameState.valence} / ${gameState.maxValence}` },
+        { icon: 'vitality', value: `${Math.max(0, Math.ceil(gameState.ehp))} / ${gameState.ehpMax}${gameState.shieldHp > 0 ? ` +${Math.ceil(gameState.shieldHp)}` : ''}` },
+        { icon: 'attack', value: `×${(st.damageMult * this.evolutionStats.damageMult * this.gearDamageMult * this.weaponMods.damageMult).toFixed(2)}` },
+        { icon: 'schoolO', value: `${gameState.freeElectrons} / ${gameState.maxFreeElectrons}${st.overloaded ? '！' : ''}` },
+        { icon: 'schoolC', value: `${gameState.reactionLayers} / ${BALANCE.reaction.layerCap}` },
+        { icon: 'invest', value: `${gameState.coupons}` },
+        { icon: 'swift', value: `+${moveBonus}%` },
+        { icon: 'dash', value: `${cdRed}%` },
+        { icon: 'might', value: `${(critPct + this.evolutionStats.critRateBonus * 100).toFixed(0)}%` },
+        { icon: 'bag', value: `${load.percent}% ${load.band.label}` },
+        { icon: 'burner', value: `${Math.round(gameState.temperature)}° ${tempState}` },
+        { icon: 'schoolH', value: pressure.toFixed(2) }
+      ],
+      boons: gameState.equippedBoons.map((b) => ({ name: b.name, level: b.level, icon: b.icon })),
+      weapon: `${weapon.name} Lv.${wLevel + 1}`,
+      temperature: `${Math.round(gameState.temperature)}°`
+    };
+  }
+
+  /** 状态面板的 Phaser 渲染层（InventoryUI）。 */
+  private inventoryUI: InventoryUI | null = null;
 
   /** 构建状态面板快照：电子状态 → 属性 → 祝福 → 装备 → 武器。 */
   private buildStatusPanel(): void {
@@ -885,8 +923,10 @@ export class GameScene extends Phaser.Scene {
     // FramePacer 分频 N=1 = 每个 rAF 拍步进（= 引擎默认全速，120 呈现）。
     // 余量原则：无限制态须高于 120——B2-2c 完成前实战 p90 仍超 8.33，
     // 锁定 120 的呈现率依赖后续优化把未受限帧时间整体压进 8.33。
-    const pacer = (window as unknown as { __framePacer?: { setDivisor(n: number): void } }).__framePacer;
+    const pacer = window.__framePacer;
     pacer?.setDivisor(1);
+    // 45fps 驻留兜底（天玑 9400 报告）：真实帧率持续 <55fps 时自动锁 60 呈现
+    pacer?.enableAutoFallback(55);
     // 共享粒子池：一次性特效（命中/爆发/模式切换）统一走这里，不再逐次新建对象+tween
     this.fx = new FxPool(this);
     // 表现随机接入共享池：粒子形态可复现，且不触碰战斗 RunRng（规格 §D）

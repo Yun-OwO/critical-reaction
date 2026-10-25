@@ -9,6 +9,10 @@ import { mountMenuUi } from './ui/Menu';
 import { flushHaptic } from './game/utils/haptic';
 import { getSettings, getResolutionForAspectRatio } from './game/state/SettingsState';
 
+declare global {
+  interface Window { __framePacer?: FramePacer }
+}
+
 const settings = getSettings();
 const resolution = getResolutionForAspectRatio(settings.aspectRatio);
 
@@ -22,7 +26,12 @@ const gameConfig: Phaser.Types.Core.GameConfig = {
     activePointers: 4
   },
   fps: {
-    target: 60,
+    // target 120（= 面板 vsync 周期）：smoothDelta 的 10 帧历史以 target 为
+    // 初始/钳制值，target=60 时会把「真实 120Hz 供给」的 8.3ms 帧间隔
+    // 平均拖向 16.7ms（报告-19 双态供给 × 10 帧滑动平均），表现为 45fps
+    // 驻留（天玑 9400 实报）。target 对齐面板后平滑器不再拖帧；
+    // FramePacer 负责呈现频率（大厅 N=2 = 60）。
+    target: 120,
     forceSetTimeOut: false
   },
   render: {
