@@ -16,9 +16,36 @@ public class MainActivity extends BridgeActivity {
     registerPlugin(NativeHapticsPlugin.class);
     super.onCreate(savedInstanceState);
     applyImmersiveMode();
+    applyWebViewPerfTweaks();
     // preferHighRefreshRate() 实验结论（2026-10-25 真机 A/B）：强制声明
     // preferredDisplayModeId 反而让合成器调度变差（实战 over16.7ms 帧从 ~1%
     // 涨到 ~21%），面板本来就在 120 模式（dumpsys display 实证）。不启用。
+  }
+
+  /**
+   * WebView 性能向原生设置（2026-10-25 用户指令：安卓原生桥优化）。
+   *
+   * 1. setRendererPriorityPolicy(IMPORTANT, true)：渲染进程保持「重要」
+   *    优先级且不被空闲降级——WebView 在页面静止/切后台后被系统降级，
+   *    是实测 rAF 供给劣化的候选原因之一（报告-19 供给双态）。
+   * 2. setSafeBrowsingEnabled(false)：跳过 Safe Browsing 的 URL 检查
+   *    （本作全部资源本地打包，无外部导航；省一点每请求开销）。
+   */
+  private void applyWebViewPerfTweaks() {
+    try {
+      android.webkit.WebView webView = this.bridge != null ? this.bridge.getWebView() : null;
+      if (webView == null) return;
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        webView.setRendererPriorityPolicy(
+            android.webkit.WebView.RENDERER_PRIORITY_IMPORTANT, true);
+      }
+      android.webkit.WebSettings settings = webView.getSettings();
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        settings.setSafeBrowsingEnabled(false);
+      }
+    } catch (Exception ignored) {
+      // 个别 ROM 行为差异：拿不到 WebView 就跳过，不影响启动
+    }
   }
 
   /**
