@@ -37,6 +37,15 @@ import Phaser from 'phaser';
 /** 世界图集纹理键。`WL_TEX` 里的名字是它的**帧名**，不是独立纹理键。 */
 export const WORLD_ATLAS = 'world-atlas';
 
+/**
+ * 烘进 world-atlas 走成员位的敌人纹理（rooms.ts 全部非 Boss 敌人）。
+ * 精英与 Boss 不在列：它们的 view 必须是真 Image（Glow 滤镜需要）。
+ */
+export const ENEMY_ATLAS_KEYS = [
+  'free-radical', 'oxidizer', 'polymer', 'reducer',
+  'acid-drop', 'photom', 'monomer', 'catalyst'
+] as const;
+
 /** 图集帧名（布局见 `bakeWorldAtlas` 顶部注释）。 */
 export const WL_TEX = {
   /** 纯白硬边圆盘（64px 内 r30）：残渣碎屑/焦痕/敌人 glow 共用，颜色走成员 tint。 */

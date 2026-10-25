@@ -99,7 +99,7 @@ import { SfxLimiter } from '../utils/SfxLimiter';
 import { FxPool, FX_TEX } from '../utils/Fx';
 import { ArcBatch } from '../fx/ArcBatch';
 import { DeathResidue } from '../fx/DeathResidue';
-import { WorldLayer, bakeWorldAtlas, WL_TEX, MemberSprite, DISC_FRAME_PX, DISC_CONTENT_R, type EnemyViewLike } from '../fx/WorldLayer';
+import { WorldLayer, bakeWorldAtlas, ENEMY_ATLAS_KEYS, WL_TEX, MemberSprite, DISC_FRAME_PX, DISC_CONTENT_R, type EnemyViewLike } from '../fx/WorldLayer';
 import { ShapeBatch } from '../fx/ShapeBatch';
 import { iconTextureKey } from '../visual/IconBaker';
 import { HUD_FONT } from '../visual/bitmapFont';
@@ -109,15 +109,6 @@ import { generateTerrain } from '../world/biomes';
 import { addLayers, claimMilestones, isRunawayCancel, reactionDamageMult } from '../combat/reaction';
 import { TutorialController } from '../tutorial/TutorialController';
 import { FONT_STACK } from '../visual/fontStack';
-
-/**
- * 烘进 world-atlas 走成员位的敌人纹理（rooms.ts 全部非 Boss 敌人）。
- * 精英与 Boss 不在列：它们的 view 必须是真 Image（Glow 滤镜需要）。
- */
-const ENEMY_ATLAS_KEYS = [
-  'free-radical', 'oxidizer', 'polymer', 'reducer',
-  'acid-drop', 'photom', 'monomer', 'catalyst'
-] as const;
 
 interface RuntimeEnemy {
   // 普通敌人 = MemberSprite 成员位（零显示对象）；精英 = 真 Image（Glow 滤镜需要）。

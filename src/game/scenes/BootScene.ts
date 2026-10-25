@@ -1,4 +1,6 @@
 import Phaser from 'phaser';
+import { gpuPrewarm } from '../visual/GpuPrewarm';
+import { bakeWorldAtlas, ENEMY_ATLAS_KEYS } from '../fx/WorldLayer';
 import { loadGameAssets } from '../utils/AssetLoader';
 import { loadProfileFromStorage } from '../state/ProfileState';
 import { bakeIconTextures, type IconBakeReport } from '../visual/IconBaker';
@@ -79,6 +81,13 @@ export class BootScene extends Phaser.Scene {
     if (!this.iconBakeReport.ok) {
       console.warn('[icon] 烘焙失败：', this.iconBakeReport.failed);
     }
+
+    // GPU 预热（用户 2026-10-25 指令）：着色器编译/纹理上传/FBO 分配全部
+    // 在加载遮罩下完成——冷启动首战不再吃懒编译尖峰（见 visual/GpuPrewarm.ts）。
+    // world-atlas 也在这里烘（原先首次进战斗才烘：canvas 绘制 + 上传的
+    // 一次性尖峰；bakeWorldAtlas 有 exists 守卫，GameScene 里的调用会自然跳过）。
+    bakeWorldAtlas(this, ENEMY_ATLAS_KEYS);
+    gpuPrewarm(this);
 
     // 内置字体已移除（用户要求回退到系统默认字体，见 visual/fontStack.ts）：
     // 族名随时可用，不再需要「等字体加载完再建文本」，也就没有异步竞态。
