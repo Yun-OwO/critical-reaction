@@ -13,6 +13,10 @@ import { profileState, toggleRelic, equipDyePair, upgradeRelic, getRelicLevel, r
 import { MAX_WEAPON_LEVEL, weaponUpgradeCost, weapons } from '../game/data/weapons';
 import { GEAR_RARITY_META, GEAR_SLOTS, GEAR_SLOT_META, gearsForSlot, getGear, warehouseCount, type GearSlot } from '../game/data/gear';
 
+declare global {
+  interface Window { __panelBackdropGate?: boolean }
+}
+
 type Tab = '画面' | '声音' | '操作' | '游戏性' | '开发者';
 const tabs: Tab[] = ['画面', '声音', '操作', '游戏性'];
 let activeTab: Tab = '画面';
@@ -645,7 +649,51 @@ function uiSfx(key: string, volume = 0.7): void {
   uiAudio.play({ event: key, volume, local: true });
 }
 
+/**
+ * 面板动画期的 backdrop 门控（用户 2026-10-25「HTML UI 动画卡顿」）：
+ * backdrop-filter 在 220ms 开启动画的每一帧都对全屏战斗画面重跑高斯模糊
+ * （真机 1080×2400 双 pass），是面板弹出卡顿的根因。这里给每个面板挂
+ * animationstart/animationend：动画进行中加 .is-anim（CSS 侧禁 backdrop、
+ * 加深底色兜底），结束后恢复磨砂。静态期的磨砂观感不变。
+ */
+export function attachPanelBackdropGate(): void {
+  if (window.__panelBackdropGate) return;
+  window.__panelBackdropGate = true;
+  document.addEventListener('animationstart', (e) => {
+    const t = e.target as HTMLElement | null;
+    if (t && t.classList && (t.classList.contains('ui-panel') || t.classList.contains('event-panel')
+      || t.classList.contains('report-panel') || t.classList.contains('upgrade-card'))
+      && (e.animationName === 'panel-in' || e.animationName === 'card-in' || e.animationName === 'report-in')) {
+      t.classList.add('is-anim');
+    }
+  });
+  document.addEventListener('animationend', (e) => {
+    const t = e.target as HTMLElement | null;
+    if (t && t.classList && (e.animationName === 'panel-in' || e.animationName === 'card-in' || e.animationName === 'report-in')) {
+      t.classList.remove('is-anim');
+    }
+  });
+}
+
+/**
+ * 把「CSS 视口 / 游戏内部分辨率宽」的比例写进 --cr-ui-scale：
+ * HTML 面板按此整体缩放，与画布（FIT 到窗口的 1920 内部分辨率）视觉比例一致，
+ * 消除「DOM UI 与游戏 UI 观感突变」（用户 2026-10-25）。resize 时同步。
+ */
+export function syncPanelUiScale(game: Phaser.Game): void {
+  const write = (): void => {
+    const cssW = window.innerWidth || 1;
+    const designW = game.scale.width || 1920;
+    const scale = Phaser.Math.Clamp(cssW / designW, 0.4, 1.4);
+    document.documentElement.style.setProperty('--cr-ui-scale', scale.toFixed(4));
+  };
+  write();
+  game.scale.on(Phaser.Scale.Events.RESIZE, write);
+}
+
 export function mountMenuUi(game: Phaser.Game): void {
+  syncPanelUiScale(game);
+  attachPanelBackdropGate();
   uiGame = game;
   // 音频宿主用当前活跃场景（大厅），随 mountMenuUi 生命周期存在
   const host = game.scene.getScenes(true)[0];

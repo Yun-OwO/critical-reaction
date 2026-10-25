@@ -353,6 +353,14 @@
         100% { opacity: 0; transform: translate(-50%, calc(-50% - 30px)) scale(.95); }
       }
 
+      /* 分辨率统一（用户 2026-10-25）：游戏内部分辨率 1920×N 经 FIT 缩放到
+         屏幕，HTML 面板若按 CSS px 排版则与游戏 UI 的视觉比例脱节。
+         --cr-ui-scale 由 JS 写入 = (CSS 视口宽 / 1920) × 面板设计缩放，
+         面板整体 transform: scale —— 与画布同比例，观感连续。 */
+      .ui-panel, .event-panel, .report-panel {
+        transform: translate(-50%, -50%) scale(var(--cr-ui-scale, 1));
+        transform-origin: center center;
+      }
       .ui-panel {
         position: absolute; inset: 50% auto auto 50%;
         width: min(680px, calc(100vw - 24px));
@@ -360,16 +368,21 @@
         transform: translate(-50%, -50%);
         padding: 28px 24px;
         color: #D4E8EE;
-        background: linear-gradient(145deg, rgba(6,17,29,.92) 0%, rgba(10,14,26,.96) 100%);
+        background: linear-gradient(145deg, rgba(6,17,29,.94) 0%, rgba(10,14,26,.97) 100%);
         border: 1px solid rgba(103,232,249,.15);
         border-radius: 16px;
         box-shadow: 0 0 40px rgba(103,232,249,.06), inset 0 1px 0 rgba(255,255,255,.04);
+        /* backdrop-filter 在动画期间是帧率杀手：每帧对全屏战斗画面重跑高斯模糊
+           （真机 1080×2400 双 pass）。策略：面板带 .is-anim 时禁用 backdrop、
+           用更实的底色兜底，动画结束（animationend）后移除类再开磨砂。
+           JS 侧见 attachPanelBackdropGate()。 */
         backdrop-filter: blur(20px);
         font-family: var(--cr-font-body); text-align: center;
         pointer-events: auto;
         animation: panel-in 220ms ease-out;
         -webkit-overflow-scrolling: touch;
       }
+      .ui-panel.is-anim { backdrop-filter: none; -webkit-backdrop-filter: none; }
       .ui-panel[hidden] { display: none; }
       .ui-panel.is-exiting { animation: panel-out 180ms ease-in forwards; pointer-events: none; }
       .ui-panel h1 {
@@ -419,8 +432,8 @@
       .ui-button.primary:hover, .ui-button.primary:focus-visible { background: #fff19a; }
       .ui-button:active { transform: scale(.96); }
       .ui-hint { color: rgba(145,168,184,.5); font-size: clamp(10px, 2.2vw, 12px); margin-top: 16px; }
-      @keyframes panel-in { from { opacity: 0; transform: translate(-50%, calc(-50% + 12px)); } to { opacity: 1; transform: translate(-50%, -50%); } }
-      @keyframes panel-out { from { opacity: 1; transform: translate(-50%, -50%); } to { opacity: 0; transform: translate(-50%, calc(-50% - 10px)); } }
+      @keyframes panel-in { from { opacity: 0; transform: translate(-50%, -50%) scale(var(--cr-ui-scale, 1)) translateY(12px); } to { opacity: 1; transform: translate(-50%, -50%) scale(var(--cr-ui-scale, 1)) translateY(0); } }
+      @keyframes panel-out { from { opacity: 1; transform: translate(-50%, -50%) scale(var(--cr-ui-scale, 1)); } to { opacity: 0; transform: translate(-50%, -50%) scale(var(--cr-ui-scale, 1)) translateY(-10px); } }
 
       /* ===== 面板内容分区滚动：缩小 UI 面积，移动端更紧凑 ===== */
       .ui-panel { display: flex; flex-direction: column; align-items: center; overflow: hidden; }
@@ -973,6 +986,8 @@
       .ui-panel, .event-panel, .report-panel, .upgrade-card {
         -webkit-backdrop-filter: blur(var(--cr-glass-blur)) saturate(var(--cr-glass-saturate));
         backdrop-filter: blur(var(--cr-glass-blur)) saturate(var(--cr-glass-saturate));
+        /* will-change: 让 backdrop 层独立合成，减少动画期间的重排 */
+        will-change: transform, opacity;
         background: linear-gradient(158deg, rgba(8,20,34,.80) 0%, rgba(5,10,20,.88) 100%);
         box-shadow:
           /* 外扩霓虹辉光 */
@@ -984,6 +999,11 @@
           inset 0 -22px 40px -24px rgba(0,0,0,.72);
       }
       /* 事件面板自带品红身份色，辉光也跟着换色 */
+      .event-panel.is-anim, .report-panel.is-anim, .upgrade-card.is-anim,
+      .ui-panel.is-anim {
+        backdrop-filter: none !important;
+        -webkit-backdrop-filter: none !important;
+      }
       .event-panel {
         -webkit-backdrop-filter: blur(var(--cr-glass-blur)) saturate(var(--cr-glass-saturate));
         background: linear-gradient(165deg, rgba(30,14,48,.80) 0%, rgba(8,5,16,.88) 100%);
