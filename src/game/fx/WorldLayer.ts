@@ -295,6 +295,8 @@ export interface EnemyViewLike {
   scale: number;
   displayWidth: number;
   displayHeight: number;
+  /** 帧标识：MemberSprite 是图集帧名字符串；Image 是 Phaser Frame 对象。 */
+  frame?: unknown;
   setPosition(x: number, y: number): unknown;
   setVisible(visible: boolean): unknown;
   setAlpha(alpha: number): unknown;

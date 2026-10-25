@@ -100,6 +100,7 @@ import { FxPool, FX_TEX } from '../utils/Fx';
 import { ArcBatch } from '../fx/ArcBatch';
 import { DeathResidue } from '../fx/DeathResidue';
 import { WorldLayer, bakeWorldAtlas, ENEMY_ATLAS_KEYS, WL_TEX, MemberSprite, DISC_FRAME_PX, DISC_CONTENT_R, type EnemyViewLike } from '../fx/WorldLayer';
+import { MotionTrail, type TrailSource } from '../fx/MotionTrail';
 import { ShapeBatch } from '../fx/ShapeBatch';
 import { iconTextureKey } from '../visual/IconBaker';
 import { InventoryUI, type InventorySnapshot } from '../ui/InventoryUI';
@@ -419,6 +420,10 @@ export class GameScene extends Phaser.Scene {
   private shotBatch: ShapeBatch | null = null;
   /** 前摇标记的 SDF 批（B2-2c）：近战预警圈 + 坦克冲撞指向线，深度 103，全 ADD。 */
   private markBatch: ShapeBatch | null = null;
+  /** 运动拖影（用户 2026-10-26）：高速实体的发光残影，弥补低帧的运动跳跃感。 */
+  private motionTrail: MotionTrail | null = null;
+  /** 拖影源复用数组（每帧重建内容，零分配）。 */
+  private readonly trailSources: Array<TrailSource & { key: object }> = [];
 
   /** 弹体数据记录构造（B2-2a：无显示对象）。 */
   private enemyShotData(x: number, y: number, angle: number, speed: number, color: number, r: number, strokeW: number, strokeColor: number, glowR: number, glowA: number): RuntimeEnemyProjectile {
@@ -1465,6 +1470,7 @@ export class GameScene extends Phaser.Scene {
       this.motionTrailTimer = 0;
     }
     this.updateEnemies(dt);
+    this.updateMotionTrail(dt);
     this.updateProjectiles(dt);
     this.updateEnemyProjectiles(dt);
     this.updateShieldWalls(dt);
@@ -1967,8 +1973,12 @@ export class GameScene extends Phaser.Scene {
       // 容量按「全部敌人都落在同一侧」的最坏情况给满。
       { key: 'enemyBack', depth: 99.4, blend: Phaser.BlendModes.NORMAL, capacity: 48 },
       { key: 'enemyFront', depth: 100.5, blend: Phaser.BlendModes.NORMAL, capacity: 48 },
-      { key: 'enemyView', depth: 0, blend: Phaser.BlendModes.NORMAL, capacity: 48, splitBack: 'enemyBack', splitFront: 'enemyFront' }
+      { key: 'enemyView', depth: 0, blend: Phaser.BlendModes.NORMAL, capacity: 48, splitBack: 'enemyBack', splitFront: 'enemyFront' },
+      // 运动拖影残影（MotionTrail）：ADD 发光残影，压在敌人主体之下、光晕之上
+      { key: MotionTrail.BAND, depth: 99.3, blend: Phaser.BlendModes.ADD, capacity: 160 }
     ]);
+    this.motionTrail?.clear();
+    this.motionTrail = new MotionTrail(this.world);
     // 玩家光晕三件套（M3a）：3 个 ADD Arc → enemyFx 带成员（加法可交换，与敌人
     // aura/glow 同带无顺序问题）。wl-disc 白盘 × tint 等价原 fill 圆，半径按
     // r30 内容换算。depth 是带内排序键（ADD 下无视觉意义，仅保持语义）。
@@ -6141,6 +6151,45 @@ export class GameScene extends Phaser.Scene {
         this.startMeleeWindup(enemy, 76, BALANCE.combat.contactWindupSeconds);
       }
     });
+  }
+
+  /**
+   * 运动拖影（用户 2026-10-26）：采集高速实体 → MotionTrail 生成发光残影。
+   * 源 = 玩家 + 全部可见敌人（精英/Boss 的 view 是真 Image，frame 取纹理键）。
+   * 开关（设置·画面·运动模糊）即时生效。
+   */
+  private updateMotionTrail(dt: number): void {
+    const trail = this.motionTrail;
+    if (!trail) return;
+    const on = getSettings().motionBlur;
+    if (trail.isEnabled !== on) trail.setEnabled(on);
+    if (!on) return;
+    const src = this.trailSources;
+    src.length = 0;
+    if (this.player?.visible) {
+      src.push({
+        key: this.player,
+        x: this.player.x, y: this.player.y, visible: true,
+        width: this.player.displayWidth, height: this.player.displayHeight,
+        frame: 'hydrogen-core', tint: this.orbitColor
+      });
+    }
+    for (const e of this.enemies) {
+      if (!e.view.visible || e.dead) continue;
+      const frame = (e.view as unknown as { frame?: unknown }).frame;
+      src.push({
+        key: e.view,
+        x: e.view.x, y: e.view.y, visible: true,
+        width: e.view.displayWidth, height: e.view.displayHeight,
+        // 成员位：frame 是 world-atlas 帧名；精英 Image：frame 是纹理帧对象，取 key
+        frame: typeof e.view.frame === 'string'
+          ? e.view.frame
+          : ((e.view as unknown as { texture?: { key?: string } }).texture?.key ?? 'free-radical'),
+        tint: e.glowTint
+      });
+      void frame;
+    }
+    trail.update(dt * 1000, src);
   }
 
   private pulseEnemyOrbit(target: RuntimeEnemy): void {

@@ -52,9 +52,10 @@ export interface GameSettings {
   devOverlayEnabled: boolean;
   /** 开发者选项：显示物理碰撞箱 */
   devHitboxEnabled: boolean;
-  /** 运动模糊：不清屏渲染 + 每帧衰减遮罩，弥补低帧的运动闪烁（用户 2026-10-25） */
   /** 战斗帧率上限（30/45/60/90/120）；大厅恒 ≤60（取 min(60, 本值)）。 */
   frameCap: 30 | 45 | 60 | 90 | 120;
+  /** 运动模糊（实体拖影）：高速移动的玩家/敌人留下发光残影，弥补低帧跳跃感。 */
+  motionBlur: boolean;
 }
 
 const DEFAULTS: GameSettings = {
@@ -71,7 +72,8 @@ const DEFAULTS: GameSettings = {
   aspectRatio: 'auto',
   devOverlayEnabled: false,
   devHitboxEnabled: false,
-  frameCap: 120
+  frameCap: 120,
+  motionBlur: false
 };
 
 /**
@@ -111,7 +113,8 @@ export function getSettings(): GameSettings {
     aspectRatio: readString('aspect-ratio', DEFAULTS.aspectRatio) as AspectRatio,
     devOverlayEnabled: readBool('dev-overlay', DEFAULTS.devOverlayEnabled),
     devHitboxEnabled: readBool('dev-hitbox', DEFAULTS.devHitboxEnabled),
-    frameCap: readFrameCap()
+    frameCap: readFrameCap(),
+    motionBlur: readBool('motion-blur', DEFAULTS.motionBlur)
   };
 }
 
@@ -148,6 +151,7 @@ const SHORT_KEY_MAP: Record<string, keyof GameSettings> = {
   'dash-sound': 'dashSoundEnabled',
   'dev-overlay': 'devOverlayEnabled',
   'dev-hitbox': 'devHitboxEnabled',
+  'motion-blur': 'motionBlur'
 };
 
 export function toggleSetting(key: string): void {
