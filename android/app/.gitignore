@@ -1,2 +1,4 @@
 /build/*
 !/build/.npmkeep
+# release 签名密钥不入库（口令在 build.gradle；丢失可用 keytool 重生成）
+release.keystore
