@@ -98,10 +98,13 @@ describe('渲染规则：主体普通混合，发光层 ADD', () => {
   });
 
   it('敌人主体不是 ADD', () => {
-    // 精确定位 spawnEnemy 里 enemy 的创建链（文件有 BOM，别处也有 .setAlpha(0)）
-    const m = /const enemy = this\.add\.image\(pos\.x, pos\.y, key\)[\s\S]*?\.setBlendMode\(([^)]*)\)/.exec(src);
-    expect(m, '未找到敌人创建链').not.toBeNull();
+    // 精英：真 Image 创建链上显式 NORMAL（M1 后精英仍走 Image 保 Glow 滤镜）；
+    // 普通敌人：成员位，所在 enemyBack/enemyFront 世界带必须 NORMAL（fx/WorldLayer.ts）。
+    const m = /const viewImage = this\.add\.image\(pos\.x, pos\.y, key\)[\s\S]*?\.setBlendMode\(([^)]*)\)/.exec(src);
+    expect(m, '未找到精英创建链').not.toBeNull();
     expect(m![1]).toBe('Phaser.BlendModes.NORMAL');
+    expect(src).toContain("{ key: 'enemyBack', depth: 99.4, blend: Phaser.BlendModes.NORMAL, capacity: 48 }");
+    expect(src).toContain("{ key: 'enemyFront', depth: 100.5, blend: Phaser.BlendModes.NORMAL, capacity: 48 }");
   });
 
   it('Boss 主体不是 ADD（tint 在 ADD 下会被冲到发灰）', () => {

@@ -39,45 +39,63 @@ export const WORLD_ATLAS = 'world-atlas';
 
 /** 图集帧名（布局见 `bakeWorldAtlas` 顶部注释）。 */
 export const WL_TEX = {
-  /** 纯白硬边圆盘（64px 内 r30）：残渣碎屑/焦痕/地面光晕共用，颜色走成员 tint。 */
+  /** 纯白硬边圆盘（64px 内 r30）：残渣碎屑/焦痕/敌人 glow 共用，颜色走成员 tint。 */
   disc: 'wl-disc',
   /** 纯白圆盘（48px 内 r22）：自由电子光晕（tint 0x67e8f9 + alpha 0.1）。 */
   halo: 'wl-halo',
   /** 自由电子主体（32px 内 r13 青色填充 + 3px 淡描边，按原 Arc 参数烘焙成色）。 */
-  electron: 'wl-electron'
+  electron: 'wl-electron',
+  /** 敌人多层电子圆点（16px 内 r4 蓝芯 + 1.5px 淡描边，按原 Arc 参数烘焙成色）。 */
+  pip: 'wl-pip'
 } as const;
 
-/** 各帧的整框尺寸（`MemberSprite.displayWidth` 的换算基准，与图集布局常量对齐）。 */
+/**
+ * 各帧的整框尺寸（`MemberSprite.displayWidth` 的换算基准）。
+ * 固定装饰帧在下面手写；敌人帧由 `bakeWorldAtlas` 按**源纹理尺寸**登记——
+ * 必须与原 Image 的自然尺寸一致，`displayWidth` 的全部读数（轨道半径、
+ * 判定盒等）才不会漂移。所以敌人帧矩形取内容原尺寸，不用统一的 112 格。
+ */
 const FRAME_SIZE: Record<string, { w: number; h: number }> = {
   [WL_TEX.disc]: { w: 64, h: 64 },
   [WL_TEX.halo]: { w: 48, h: 48 },
-  [WL_TEX.electron]: { w: 32, h: 32 }
+  [WL_TEX.electron]: { w: 32, h: 32 },
+  [WL_TEX.pip]: { w: 16, h: 16 }
 };
 
 /** wl-disc 帧内实际圆盘的像素半径（`spawnDisc` 按它换算显示尺寸）。 */
 export const DISC_FRAME_PX = 64;
 export const DISC_CONTENT_R = 30;
 
+/** 敌人帧格：112px 内容 + 16px 侧向留白（防采样接缝），纵向再留一格。 */
+const ENEMY_CELL = 112;
+const ENEMY_PITCH = 128;
+const ENEMY_GRID_Y = 128;
+
 /**
- * 烘焙世界图集：128×128（两个维度都是 2 的幂，避免 GPU 采样接缝）。
+ * 烘焙世界图集：512×512（两个维度都是 2 的幂，避免 GPU 采样接缝）。
  *
- * 布局（帧间留白 ≥2px 防接缝；帧矩形不得越出画布——曾把 32px 帧放在 x=48
- * 导致圆被 64 宽的画布裁成半圆，真机截图一眼就拆穿了）：
- *   (0,0)   64×64 wl-disc     纯白 r30 硬边圆盘
- *   (0,64)  48×48 wl-halo     纯白 r22 圆盘
- *   (64,64) 32×32 wl-electron r13 青填充 α0.35 + 3px 淡描边
+ * 布局：
+ *   (0,0)    64×64 wl-disc     纯白 r30 硬边圆盘
+ *   (0,64)   48×48 wl-halo     纯白 r22 圆盘
+ *   (64,64)  32×32 wl-electron r13 青填充 α0.35 + 3px 淡描边
+ *   (96,64)  16×16 wl-pip      r4 蓝芯 α0.9 + 1.5px 淡描边
+ *   (x,128+) 敌人帧：源纹理原尺寸居中放进 112 格（4 列，格距 128）
  *
  * 圆盘保持纯白：颜色由成员 tint 提供（乘积语义），一套纹理覆盖所有残渣配色。
- * `wl-electron` 是唯一的例外——它的填充与描边是两种颜色，单个 tint 无法从白图
- * 调出来，且自由电子配色恒定，故直接按 `spawnElectronDrop` 的原 Arc 参数烘成色。
- * 路线 A（敌人入层）时在 128×128 里继续排帧，装不下再开第二张图集。
+ * `wl-electron`/`wl-pip` 是例外——填充与描边是两种颜色，单个 tint 无法从白图
+ * 调出来，且配色恒定，故直接按原 Arc 参数烘成色。
+ * 敌人帧从已加载的 SVG 纹理 `drawImage` 进来，**帧名 = 原纹理键**，尺寸登记
+ * 源尺寸（见 FRAME_SIZE 注释）。缺纹理的键跳过（降级占位逻辑在别处兜底）。
+ *
+ * 坑（真机踩过）：帧矩形绝不能越出画布——初版把 32px 帧放在 64 宽画布的
+ * x=48 处，圆被裁成半圆。改完布局务必真机拉回图集看一眼（probe_atlas.mjs）。
  */
-export function bakeWorldAtlas(scene: Phaser.Scene): void {
+export function bakeWorldAtlas(scene: Phaser.Scene, enemyKeys: readonly string[] = []): void {
   if (scene.textures.exists(WORLD_ATLAS)) return;
-  const tex = scene.textures.createCanvas(WORLD_ATLAS, 128, 128);
+  const tex = scene.textures.createCanvas(WORLD_ATLAS, 512, 512);
   if (!tex) return;
   const ctx = tex.getContext();
-  ctx.clearRect(0, 0, 128, 128);
+  ctx.clearRect(0, 0, 512, 512);
 
   ctx.fillStyle = '#ffffff';
   ctx.beginPath();
@@ -97,9 +115,33 @@ export function bakeWorldAtlas(scene: Phaser.Scene): void {
   ctx.lineWidth = 3;
   ctx.stroke();
 
+  // 多层电子圆点：fill 0x5a8bff α0.9 + stroke 1.5px 0xbae6fd（原 spawnEnemy 参数）
+  ctx.fillStyle = 'rgba(90, 139, 255, 0.9)';
+  ctx.beginPath();
+  ctx.arc(104, 72, 4, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#bae6fd';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
   if (!tex.has(WL_TEX.disc)) tex.add(WL_TEX.disc, 0, 0, 0, 64, 64);
   if (!tex.has(WL_TEX.halo)) tex.add(WL_TEX.halo, 0, 0, 64, 48, 48);
   if (!tex.has(WL_TEX.electron)) tex.add(WL_TEX.electron, 0, 64, 64, 32, 32);
+  if (!tex.has(WL_TEX.pip)) tex.add(WL_TEX.pip, 0, 96, 64, 16, 16);
+
+  enemyKeys.forEach((key, i) => {
+    if (!scene.textures.exists(key) || tex.has(key)) return;
+    const img = scene.textures.get(key).getSourceImage() as CanvasImageSource & { width: number; height: number };
+    if (!img || !img.width || !img.height) return;
+    const w = img.width;
+    const h = img.height;
+    const cellX = (i % 4) * ENEMY_PITCH;
+    const cellY = ENEMY_GRID_Y + Math.floor(i / 4) * ENEMY_PITCH;
+    ctx.drawImage(img, cellX + (ENEMY_CELL - w) / 2, cellY + (ENEMY_CELL - h) / 2);
+    tex.add(key, 0, cellX + (ENEMY_CELL - w) / 2, cellY + (ENEMY_CELL - h) / 2, w, h);
+    FRAME_SIZE[key] = { w, h };
+  });
+
   tex.refresh();
 }
 
@@ -123,6 +165,14 @@ export interface WorldBandSpec {
   blend: Phaser.BlendModes;
   /** 成员槽硬上限，构造时一次铺满。装不下时 FIFO 逐出最旧的活跃成员。 */
   capacity: number;
+  /**
+   * 虚拟分带（如敌人主体）：自身不渲染，flush 时按锚点把成员分进 back/front
+   * 两个实体带——「夹住」某个必须是真实 GameObject 的实体（玩家，固定深度）。
+   * 比较**量化到 10px 桶**（与 depthFromXZ 同粒度），同桶归 front（与旧显示
+   * 列表「同深度后建者在上」的插入序一致）。
+   */
+  splitBack?: string;
+  splitFront?: string;
 }
 
 /**
@@ -211,17 +261,55 @@ function compareMembers(a: MemberSprite, b: MemberSprite): number {
   return a.seq - b.seq;
 }
 
+/**
+ * 敌人视觉体的最小接口（渲染重构 M1 路线 A 的类型接缝）。
+ *
+ * 普通敌人的 view/aura/glow 是 `MemberSprite`（成员位，零显示对象）；精英与
+ * Boss 的 view 是真 `Phaser.GameObjects.Image`（Glow 滤镜需要真实 GameObject）。
+ * 两者的**实际 API 面极小**（全仓 grep 清点过），收进这个接口后：
+ * `RuntimeEnemy.view/aura/glow` 用它做类型，`Image` 与 `MemberSprite` 都天然满足，
+ * 约 400 处 `enemy.view.*` 引用无需逐个改动，编译器守住边界。
+ *
+ * 成员清单就是全仓实际用到的全部：x/y/visible/alpha/scale/displayWidth/
+ * displayHeight + setPosition/setVisible/setAlpha/setTint/clearTint/setDepth/destroy。
+ * glow 的 `fillColor` 读数不在接口里——击杀取色改走 `RuntimeEnemy.glowTint` 字段。
+ */
+export interface EnemyViewLike {
+  x: number;
+  y: number;
+  visible: boolean;
+  alpha: number;
+  scale: number;
+  displayWidth: number;
+  displayHeight: number;
+  setPosition(x: number, y: number): unknown;
+  setVisible(visible: boolean): unknown;
+  setAlpha(alpha: number): unknown;
+  setTint(tint: number): unknown;
+  clearTint(): unknown;
+  setDepth(depth: number): unknown;
+  destroy(): void;
+}
+
 class WorldBand {
-  public readonly layer: SpriteGPULayerLike;
+  /** 虚拟分带没有自己的层（成员被分发进 back/front）。 */
+  public readonly layer: SpriteGPULayerLike | null;
   /** 活跃 + 待压实的成员（创建序）。flush 时剔除已销毁并按遮挡关系重排。 */
   public readonly members: MemberSprite[] = [];
+  /** 本帧待写槽的成员（复用数组，flush 开头清空——虚拟带分发 / 实体带直收）。 */
+  public readonly pending: MemberSprite[] = [];
   /** 上一帧实际写入的槽数，用于把缩水后的尾巴清成「不铺像素」。 */
   public written = 0;
   public readonly capacity: number;
+  public readonly splitBack?: string;
+  public readonly splitFront?: string;
 
-  public constructor(spec: WorldBandSpec, layer: SpriteGPULayerLike) {
+  public constructor(spec: WorldBandSpec, layer: SpriteGPULayerLike | null) {
     this.layer = layer;
     this.capacity = Math.max(1, spec.capacity);
+    this.splitBack = spec.splitBack;
+    this.splitFront = spec.splitFront;
+    if (!layer) return;
     layer.setDepth(spec.depth);
     layer.setBlendMode(spec.blend);
     // 成员槽一次铺满：之后只 editMember（按段更新），add/remove 会让整块缓冲重传。
@@ -237,22 +325,32 @@ export class WorldLayer {
   private readonly bands = new Map<string, WorldBand>();
   private readonly scratch: Partial<Phaser.Types.GameObjects.SpriteGPULayer.Member> = {};
   private seqCounter = 0;
+  /** 分带锚点（玩家 y）。每帧由场景写入；比较时量化到 10px 桶。 */
+  private splitAnchorY = 0;
   private readonly onFlush = (): void => this.flush();
   private readonly onShutdown = (): void => {
     this.scene.events.off(Phaser.Scenes.Events.PRE_RENDER, this.onFlush);
     this.clear();
   };
 
-  public constructor(scene: Phaser.Scene, specs: WorldBandSpec[], layerFactory?: (spec: WorldBandSpec) => SpriteGPULayerLike) {
+  public constructor(scene: Phaser.Scene, specs: WorldBandSpec[], layerFactory?: (spec: WorldBandSpec) => SpriteGPULayerLike | null) {
     this.scene = scene;
     for (const spec of specs) {
-      const layer = layerFactory
-        ? layerFactory(spec)
-        : scene.add.spriteGPULayer(WORLD_ATLAS, spec.capacity);
+      const virtual = Boolean(spec.splitBack);
+      const layer = virtual
+        ? null
+        : layerFactory
+          ? layerFactory(spec)
+          : scene.add.spriteGPULayer(WORLD_ATLAS, spec.capacity);
       this.bands.set(spec.key, new WorldBand(spec, layer));
     }
     scene.events.on(Phaser.Scenes.Events.PRE_RENDER, this.onFlush);
     scene.events.once(Phaser.Scenes.Events.SHUTDOWN, this.onShutdown);
+  }
+
+  /** 每帧调用（update 内任意时刻）：分带锚点取玩家当前 y。 */
+  public setSplitAnchorY(y: number): void {
+    this.splitAnchorY = y;
   }
 
   public getBandCount(key: string): number {
@@ -301,23 +399,43 @@ export class WorldLayer {
 
   /** 每帧一次：把所有带的成员按遮挡关系写进缓冲，尾巴清零。挂在 PRE_RENDER。 */
   public flush(): void {
+    const qAnchor = Math.round(this.splitAnchorY * 0.01);
+    // pass 0：清空全部 pending（虚拟带的分发可能发生在任意带处理顺序之后）
+    for (const band of this.bands.values()) band.pending.length = 0;
+    // pass 1：压实已销毁成员；虚拟带按锚点把成员分发进 back/front 实体带
     for (const band of this.bands.values()) {
       const members = band.members;
-      // 压实已销毁成员（保持创建序），随后原地重排——全程零分配
       let w = 0;
-      for (let i = 0; i < members.length; i += 1) {
-        const s = members[i];
-        if (s.alive) {
+      if (band.splitBack) {
+        const back = this.bands.get(band.splitBack);
+        const front = this.bands.get(band.splitFront ?? '');
+        if (!back || !front) continue;
+        for (let i = 0; i < members.length; i += 1) {
+          const s = members[i];
+          if (!s.alive) continue;
           members[w] = s;
           w += 1;
+          (Math.round(s.y * 0.01) >= qAnchor ? front : back).pending.push(s);
+        }
+      } else {
+        for (let i = 0; i < members.length; i += 1) {
+          const s = members[i];
+          if (!s.alive) continue;
+          members[w] = s;
+          w += 1;
+          band.pending.push(s);
         }
       }
       members.length = w;
-      if (w > 1) members.sort(compareMembers);
-
+    }
+    // pass 2：实体带写槽（全程零分配）
+    for (const band of this.bands.values()) {
+      if (!band.layer) continue;
+      const list = band.pending;
+      if (list.length > 1) list.sort(compareMembers);
       const m = this.scratch;
-      for (let i = 0; i < w; i += 1) {
-        const s = members[i];
+      for (let i = 0; i < list.length; i += 1) {
+        const s = list[i];
         m.x = s.x;
         m.y = s.y;
         m.rotation = s.rotation;
@@ -334,7 +452,7 @@ export class WorldLayer {
         band.layer.editMember(i, m);
       }
       // 缩水后的尾巴清零：否则上一帧的数据会以最后一帧的样子留在屏幕上
-      if (w < band.written) {
+      if (list.length < band.written) {
         m.x = 0;
         m.y = 0;
         m.rotation = 0;
@@ -346,9 +464,9 @@ export class WorldLayer {
         m.tintTopLeft = 0xffffff;
         m.tintBottomRight = 0xffffff;
         m.tintTopRight = 0xffffff;
-        for (let i = w; i < band.written; i += 1) band.layer.editMember(i, m);
+        for (let i = list.length; i < band.written; i += 1) band.layer.editMember(i, m);
       }
-      band.written = w;
+      band.written = list.length;
     }
   }
 
@@ -357,6 +475,7 @@ export class WorldLayer {
     for (const band of this.bands.values()) {
       for (const m of band.members) m.alive = false;
       band.members.length = 0;
+      band.pending.length = 0;
       // written 不在这里归零：下一帧 flush 依据它把 [0, written) 清成空槽；
       // 归零会让那些槽保留最后一帧的画面（swap 时闪出旧残渣/旧掉落物）。
     }
@@ -365,7 +484,9 @@ export class WorldLayer {
   public destroy(): void {
     this.scene.events.off(Phaser.Scenes.Events.PRE_RENDER, this.onFlush);
     this.clear();
-    for (const band of this.bands.values()) band.layer.destroy();
+    for (const band of this.bands.values()) {
+      if (band.layer) band.layer.destroy();
+    }
     this.bands.clear();
   }
 }

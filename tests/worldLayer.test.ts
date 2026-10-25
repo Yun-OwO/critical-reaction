@@ -311,3 +311,93 @@ describe('PRE_RENDER 挂钩', () => {
     expect(drops().edits.length).toBe(editsBefore);
   });
 });
+
+/** 分带夹具：enemyView 虚拟带 → enemyBack(99.4) / enemyFront(100.5)，锚点可逐帧写。 */
+function setupSplit() {
+  const layers = new Map<string, FakeLayer>();
+  const { scene, emit } = makeFakeScene();
+  const specs: WorldBandSpec[] = [
+    { key: 'enemyBack', depth: 99.4, blend: BLEND_NORMAL, capacity: 8 },
+    { key: 'enemyFront', depth: 100.5, blend: BLEND_NORMAL, capacity: 8 },
+    { key: 'enemyView', depth: 0, blend: BLEND_NORMAL, capacity: 8, splitBack: 'enemyBack', splitFront: 'enemyFront' }
+  ];
+  const world = new WorldLayer(scene, specs, (spec) => {
+    if (spec.splitBack) return null;
+    const layer = new FakeLayer();
+    layers.set(spec.key, layer);
+    return layer;
+  });
+  return {
+    world,
+    emit,
+    back: () => layers.get('enemyBack') as FakeLayer,
+    front: () => layers.get('enemyFront') as FakeLayer
+  };
+}
+
+describe('虚拟分带（敌人主体夹住固定深度的玩家）', () => {
+  it('量化 y < 锚点 → back，≥ 锚点 → front（同桶归前，与旧插入序一致）', () => {
+    const { world, back, front } = setupSplit();
+    world.setSplitAnchorY(1000);
+    // 桶边界：round(y*0.01)——940→9（上一桶→back）；960/1000→10（同桶→front）
+    world.spawn('enemyView', WL_TEX.disc, 0, 940);
+    world.spawn('enemyView', WL_TEX.disc, 10, 960);
+    world.spawn('enemyView', WL_TEX.disc, 20, 1000);
+    world.flush();
+    expect(back().edits.length).toBe(1);
+    expect(front().edits.length).toBe(2);
+  });
+
+  it('锚点逐帧更新：成员随玩家移动跨带，原侧尾巴清零', () => {
+    const { world, back, front } = setupSplit();
+    const s = world.spawn('enemyView', WL_TEX.disc, 0, 800);
+    world.setSplitAnchorY(500);
+    world.flush();
+    expect(back().edits.length).toBe(0);
+    expect(front().edits.length).toBe(1);
+    // 玩家走到 1200：敌人（800）落到玩家上方 → back；front 本帧只剩尾巴清零
+    world.setSplitAnchorY(1200);
+    world.flush();
+    expect(back().edits.length).toBe(1);
+    expect(front().edits.length).toBe(2); // 上一帧的写入 + 尾巴清零
+    expect(front().slot(0).alpha).toBe(0);
+    // 玩家走回 300 → 又跨回 front（front: 1 原写 + 1 清零 + 1 重写 = 3）
+    world.setSplitAnchorY(300);
+    world.flush();
+    expect(s.alive).toBe(true);
+    expect(front().edits.length).toBe(3);
+    expect(front().slot(0).y).toBe(800);
+    // back 本帧只剩尾巴清零（清掉第二帧写入的成员）
+    expect(back().edits.length).toBe(2);
+    expect(back().slot(0).alpha).toBe(0);
+  });
+
+  it('虚拟带成员销毁后两个实体带都不再写它', () => {
+    const { world, back, front } = setupSplit();
+    world.setSplitAnchorY(1000);
+    const a = world.spawn('enemyView', WL_TEX.disc, 0, 500);
+    world.spawn('enemyView', WL_TEX.disc, 0, 1500);
+    world.flush();
+    const backEdits1 = back().edits.length;
+    const frontEdits1 = front().edits.length;
+    expect(backEdits1).toBe(1);
+    expect(frontEdits1).toBe(1);
+    a.destroy();
+    world.flush();
+    expect(world.getBandCount('enemyView')).toBe(1);
+    // back 本帧零写入；front 重写存活成员（每帧全量重写是既定语义）
+    expect(back().edits.length).toBe(backEdits1 + 1); // +1 = 尾巴清零
+    expect(back().slot(0).alpha).toBe(0);
+    expect(front().edits.length).toBe(frontEdits1 + 1);
+  });
+
+  it('虚拟带内排序键仍生效（同侧成员按 depth→y→seq 排）', () => {
+    const { world, back } = setupSplit();
+    world.setSplitAnchorY(2000);
+    world.spawn('enemyView', WL_TEX.disc, 0, 100).setDepth(105);
+    world.spawn('enemyView', WL_TEX.disc, 0, 150).setDepth(101);
+    world.flush();
+    expect(back().slot(0).y).toBe(150);
+    expect(back().slot(1).y).toBe(100);
+  });
+});

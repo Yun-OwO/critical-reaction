@@ -99,7 +99,7 @@ import { SfxLimiter } from '../utils/SfxLimiter';
 import { FxPool, FX_TEX } from '../utils/Fx';
 import { ArcBatch } from '../fx/ArcBatch';
 import { DeathResidue } from '../fx/DeathResidue';
-import { WorldLayer, bakeWorldAtlas, WL_TEX, MemberSprite } from '../fx/WorldLayer';
+import { WorldLayer, bakeWorldAtlas, WL_TEX, MemberSprite, DISC_FRAME_PX, DISC_CONTENT_R, type EnemyViewLike } from '../fx/WorldLayer';
 import { planIdleSway } from '../fx/presentation';
 import { LoadMonitor } from '../utils/Quality';
 import { generateTerrain } from '../world/biomes';
@@ -107,10 +107,21 @@ import { addLayers, claimMilestones, isRunawayCancel, reactionDamageMult } from 
 import { TutorialController } from '../tutorial/TutorialController';
 import { FONT_STACK } from '../visual/fontStack';
 
+/**
+ * 烘进 world-atlas 走成员位的敌人纹理（rooms.ts 全部非 Boss 敌人）。
+ * 精英与 Boss 不在列：它们的 view 必须是真 Image（Glow 滤镜需要）。
+ */
+const ENEMY_ATLAS_KEYS = [
+  'free-radical', 'oxidizer', 'polymer', 'reducer',
+  'acid-drop', 'photom', 'monomer', 'catalyst'
+] as const;
+
 interface RuntimeEnemy {
-  view: Phaser.GameObjects.Image;
-  aura: Phaser.GameObjects.Image;
-  glow: Phaser.GameObjects.Arc;
+  // 普通敌人 = MemberSprite 成员位（零显示对象）；精英 = 真 Image（Glow 滤镜需要）。
+  // 两者都满足 EnemyViewLike（见 fx/WorldLayer.ts 的接口说明）。
+  view: EnemyViewLike;
+  aura: EnemyViewLike;
+  glow: EnemyViewLike;
   hp: number;
   maxHp: number;
   speed: number;
@@ -118,7 +129,9 @@ interface RuntimeEnemy {
   /** 多层电子：当前剩余层数（每层独立满血，最多 3 层，类似 Boss 多段）。 */
   electronLayers: number;
   /** 多层电子可视圆点（随破层减少）。 */
-  layerPips: Phaser.GameObjects.Arc[];
+  layerPips: MemberSprite[];
+  /** 敌人光晕色（击杀残渣/碎屑取色用；原先读 glow.fillColor，成员位后改走这里）。 */
+  glowTint: number;
   attackTimer: number;
   shotTimer: number;
   stunTimer: number;
@@ -1476,11 +1489,15 @@ export class GameScene extends Phaser.Scene {
     // 阴影偏移与 alpha 沿用 AoBaker 的接地模型，保证创建时与逐帧更新一致
     // （此前两处各写一套常量，是这类「看起来没对齐」的典型来源）。
     const csNow = contactShadow(0, 92, { radius: 16, strength: 0.28, contactAlpha: sa });
-    const sd = depthFromXZ(this.player.y, 80);
+    // 渲染重构 M1：玩家深度栈整体**固定**（阴影 96.4 → 光晕 97.4/98.4/98.6 →
+    // 主体 100）。敌人的世界带是固定深度（back 99.4 / front 100.5），无法与
+    // 「100+q」动态深度交错；固定后由 WorldLayer 按玩家 y 把敌人分进两侧，
+    // 相对遮挡关系（阴影<光晕<玩家）与旧的动态公式在共屏范围内完全一致。
+    const sd = 96.4;
     this.playerShadowOuter.setPosition(this.player.x, this.player.y + csNow.outer.offsetY).setAlpha(csNow.outer.alpha).setDepth(sd);
     this.playerShadowMid.setPosition(this.player.x, this.player.y + csNow.inner.offsetY).setAlpha(csNow.inner.alpha * 0.55).setDepth(sd);
     this.playerShadowInner.setPosition(this.player.x, this.player.y + csNow.inner.offsetY).setAlpha(csNow.inner.alpha).setDepth(sd);
-    this.playerGlow.setPosition(this.player.x, this.player.y).setFillStyle(this.orbitColor, playerGlow(0.12)).setDepth(depthFromXZ(this.player.y, 98));
+    this.playerGlow.setPosition(this.player.x, this.player.y).setFillStyle(this.orbitColor, playerGlow(0.12)).setDepth(98.4);
     // 六边形光晕跟随玩家，并跟随状态色（氧化/还原/染色）
     this.playerHexHalo.setPosition(this.player.x, this.player.y);
     this.playerHexHalo.setColor(this.orbitColor);
@@ -1491,9 +1508,11 @@ export class GameScene extends Phaser.Scene {
     this.playerLightPool.setPosition(this.player.x, this.player.y + 36);
     this.playerLightPool.setColor(this.orbitColor);
     this.playerLightPool.setIntensityScale(profile.glowAlpha * (settings.ambientEnabled ? 1 : 0));
-    this.playerInnerGlow.setPosition(this.player.x, this.player.y).setFillStyle(this.orbitColor, playerGlow(0.18)).setDepth(depthFromXZ(this.player.y, 98));
-    this.playerGlowOuter.setPosition(this.player.x, this.player.y).setFillStyle(this.orbitColor, playerGlow(0.06)).setDepth(depthFromXZ(this.player.y, 97));
-    this.player.setDepth(depthFromXZ(this.player.y, 100));
+    this.playerInnerGlow.setPosition(this.player.x, this.player.y).setFillStyle(this.orbitColor, playerGlow(0.18)).setDepth(98.6);
+    this.playerGlowOuter.setPosition(this.player.x, this.player.y).setFillStyle(this.orbitColor, playerGlow(0.06)).setDepth(97.4);
+    this.player.setDepth(100);
+    // 敌人分带锚点（PRE_RENDER flush 前的最新玩家位置）
+    this.world?.setSplitAnchorY(this.player.y);
     // Glow 滤镜颜色随状态色（氧化/还原/染色）实时同步
     if (this.playerFilterGlow) this.playerFilterGlow.color = this.orbitColor;
   }
@@ -1511,7 +1530,7 @@ export class GameScene extends Phaser.Scene {
     view.setScale(baseScale * projected.scale);
   }
 
-  private applyDepthLayer(view: Phaser.GameObjects.GameObject & { setDepth: (depth: number) => unknown }, y: number, layer: number): void {
+  private applyDepthLayer(view: { setDepth: (depth: number) => unknown }, y: number, layer: number): void {
     view.setDepth(depthFromXZ(y, layer));
   }
 
@@ -1859,16 +1878,25 @@ export class GameScene extends Phaser.Scene {
     // 每个显示对象约 0.066 ms，42 个圆就是 2.8 ms，而它们合起来只需要 2 个对象。
     this.arcBatch?.destroy();
     this.arcBatch = new ArcBatch(this, -4, 7, 119);
-    // 世界实体批处理层（M1 路线 B）：掉落物/贴花收进 SpriteGPULayer。
+    // 世界实体批处理层（M1）：掉落物/贴花/敌人收进 SpriteGPULayer。
     // 必须在 drawGrid 之后创建：掉落带深度 0，靠创建序压在网格之上。
     // 场景重启会重跑 create：先销毁上一轮的层再重建，避免对象翻倍累积。
-    bakeWorldAtlas(this);
+    bakeWorldAtlas(this, ENEMY_ATLAS_KEYS);
     this.world?.destroy();
     this.world = new WorldLayer(this, [
       // 残渣贴花（焦痕 11 < 碎屑 12，带内按 depth 排序）：上限 = ResidueBuffer 60 + 余量
       { key: 'ground', depth: 12, blend: Phaser.BlendModes.NORMAL, capacity: 64 },
       // 自由电子掉落（view+halo 同带，ADD 顺序可交换）：每颗 2 成员，囤积上限内富余
-      { key: 'drops', depth: 0, blend: Phaser.BlendModes.ADD, capacity: 240 }
+      { key: 'drops', depth: 0, blend: Phaser.BlendModes.ADD, capacity: 240 },
+      // 敌人发光（aura/glow/多层电子点，全 ADD——加法可交换，单带即够）。
+      // 深度 96.8：压在敌人主体带之下（aura 必须垫在自己 view 下面）、
+      // 玩家接触阴影（96.4）之上——与旧的 90/89 动态层在共屏范围内等价。
+      { key: 'enemyFx', depth: 96.8, blend: Phaser.BlendModes.ADD, capacity: 192 },
+      // 敌人主体：虚拟带按玩家 y 把成员分进 back/front，夹住固定在 100 的玩家。
+      // 容量按「全部敌人都落在同一侧」的最坏情况给满。
+      { key: 'enemyBack', depth: 99.4, blend: Phaser.BlendModes.NORMAL, capacity: 48 },
+      { key: 'enemyFront', depth: 100.5, blend: Phaser.BlendModes.NORMAL, capacity: 48 },
+      { key: 'enemyView', depth: 0, blend: Phaser.BlendModes.NORMAL, capacity: 48, splitBack: 'enemyBack', splitFront: 'enemyFront' }
     ]);
     for (let i = 0; i < GameScene.ORBIT_ELECTRON_SLOTS; i += 1) {
       const glow = this.dataCircle(18, this.orbitColor, profile.glowAlpha * 0.35)
@@ -2070,34 +2098,46 @@ export class GameScene extends Phaser.Scene {
     const layers = Math.min(3, Math.max(1, layer + 1));
     const size = key === 'polymer' ? 132 : 116;
     const eliteScale = isElite ? 1.16 : 1;
-    const aura = this.add.image(pos.x, pos.y, key)
-      .setDisplaySize((size + 16) * eliteScale, (size + 16) * eliteScale)
-      .setAlpha(0)
-      .setBlendMode(Phaser.BlendModes.ADD);
-    const enemy = this.add.image(pos.x, pos.y, key)
-      .setDisplaySize(size * eliteScale, size * eliteScale)
-      .setAlpha(0)
-      // 主体普通混合（计划 §4.3）：敌人与玩家同规则，都要有体积。
-      // 发光保留在 aura/glow 两层上，那些层继续 ADD。
-      .setBlendMode(Phaser.BlendModes.NORMAL);
     const glowColor = isElite
       ? 0xffb020
       : kind === 'chaser' ? 0xff5c7a : kind === 'ranged' ? 0xff8a4c : kind === 'tank' ? 0x5cffb1 : kind === 'healer' ? 0x67e8f9 : 0xfde047;
-    const enemyGlow = this.add.circle(pos.x, pos.y, size * 0.75, glowColor, 0)
-      .setBlendMode(Phaser.BlendModes.ADD);
-    // 内外光晕（0.03-0.04 的 ADD 大圆）整层删除：真机冻帧 A/B 实测「开/关它们」
-    // 只改变 0.02% 的采样像素（>2 色阶），肉眼不可见，却要付 2 个绘制对象 × N 只怪
-    // —— 14 只怪实测 44.6 → 46.4 fps（+1.8 fps / 约 0.9 ms）。
-    // 单只怪的存在感由 aura（贴图）与 glow 承担。
-    // 出生反馈：原来是「描边圆环从 0.3 放大到 4」（用户要求去掉的圆环扩散），
-    // 改成一小撮向上飘的碎片 + 几片亮晶，读作「这只怪是**聚拢**出来的」。
+    const world = this.world;
+    if (!world) return;
+    // 渲染重构 M1：普通敌人的 view/aura/glow 全部是 WorldLayer 成员位
+    // （0 个显示对象）；精英的 view 保留真 Image——Glow 滤镜需要真实 GameObject。
+    // aura（贴图 ADD）与 glow（填充圆 ADD）两种身份都进 enemyFx 带。
+    let view: EnemyViewLike;
+    if (isElite) {
+      const viewImage = this.add.image(pos.x, pos.y, key)
+        .setDisplaySize(size * eliteScale, size * eliteScale)
+        .setAlpha(0)
+        // 主体普通混合（计划 §4.3）：敌人与玩家同规则，都要有体积。
+        .setBlendMode(Phaser.BlendModes.NORMAL);
+      view = viewImage;
+      this.attachGlowFor(viewImage, 0xffb020, 5);
+    } else {
+      view = world.spawn('enemyView', key, pos.x, pos.y)
+        .setDisplaySize(size * eliteScale, size * eliteScale)
+        .setAlpha(0);
+    }
+    const aura = world.spawn('enemyFx', key, pos.x, pos.y)
+      .setDisplaySize((size + 16) * eliteScale, (size + 16) * eliteScale)
+      .setAlpha(0);
+    // glow 原是 add.circle(size*0.75)：直径 = 1.5×size，按 wl-disc 的 r30 内容换算
+    const glow = world.spawn('enemyFx', WL_TEX.disc, pos.x, pos.y)
+      .setDisplaySize(DISC_FRAME_PX * (size * 0.75) / DISC_CONTENT_R, DISC_FRAME_PX * (size * 0.75) / DISC_CONTENT_R)
+      .setTint(glowColor)
+      .setAlpha(0);
+    // 内外光晕（innerHalo/outerHalo）已于 `3054d29` 整层删除：真机冻帧 A/B 实测
+    // 只改变 0.02% 的采样像素，肉眼不可见。单只怪的存在感由 aura 与 glow 承担。
+    // 出生反馈：一小撮向上飘的碎片 + 几片亮晶，读作「这只怪是**聚拢**出来的」。
     this.shatterAt(pos.x, pos.y, glowColor, 12, { size: 70, life: 0.6, up: 0.9, speed: 2.2 });
     this.shatterAt(pos.x, pos.y, 0xd8f4ff, 3, { size: 48, life: 0.4, up: 1.1, speed: 2.8 });
-    this.tweens.add({ targets: [enemy, aura], alpha: 1, scale: { from: 0.4, to: 1 }, duration: 400, ease: 'Back.out' });
-    this.tweens.add({ targets: enemyGlow, alpha: 0.08, duration: 400 });
+    this.tweens.add({ targets: [view, aura], alpha: 1, scale: { from: 0.4, to: 1 }, duration: 400, ease: 'Back.out' });
+    this.tweens.add({ targets: glow, alpha: 0.08, duration: 400 });
     const sway = planIdleSway(this.fxRng, eliteScale);
     this.tweens.add({
-      targets: [enemy, aura],
+      targets: [view, aura],
       scale: { from: sway.scaleFrom, to: sway.scaleTo },
       angle: { from: sway.angleFrom, to: sway.angleTo },
       // 相位（delay）/周期（duration）/幅度逐个体打散：同屏多敌不再像节拍器同步摆动
@@ -2107,34 +2147,29 @@ export class GameScene extends Phaser.Scene {
       ease: 'Sine.inOut',
       delay: sway.delayMs
     });
-    // 多层电子：层数 ≥2 时在怪上方生成可视圆点
-    const layerPips: Phaser.GameObjects.Arc[] = [];
+    // 多层电子：层数 ≥2 时在怪上方生成可视圆点（成员位，wl-pip 帧已按原参数烘成色）
+    const layerPips: MemberSprite[] = [];
     if (layers > 1) {
       for (let i = 0; i < layers; i++) {
-        const pip = this.add.circle(pos.x, pos.y - size * 0.62 - 8, 4, 0x5a8bff, 0.9)
-          .setStrokeStyle(1.5, 0xbae6fd, 1)
-          .setBlendMode(Phaser.BlendModes.ADD)
-          .setDepth(101);
-        layerPips.push(pip);
+        layerPips.push(world.spawn('enemyFx', WL_TEX.pip, pos.x, pos.y - size * 0.62 - 8));
       }
     }
-    // 精英怪：旋转金色标识环
+    // 精英怪：旋转金色标识环（真 Rectangle，深度由 updateEnemies 随锚定逐帧写）
     let eliteRing: Phaser.GameObjects.Rectangle | null = null;
     if (isElite) {
       eliteRing = this.add.rectangle(pos.x, pos.y, size * eliteScale * 0.95, size * eliteScale * 0.95, 0xffb020, 0)
         .setStrokeStyle(2.5, 0xffb020, 0.85)
         .setAngle(45)
         .setBlendMode(Phaser.BlendModes.ADD)
-        .setDepth(100);
+        .setDepth(99.5);
       this.tweens.add({ targets: eliteRing, angle: 405, duration: 3600, repeat: -1, ease: 'Linear' });
       this.showFloatingText(pos.x, pos.y - size, '精英', '#FFB020');
-      // 精英怪数量少（每波 2-3 只），值得挂真实 Glow 滤镜与普通怪拉开质感差距
-      this.attachGlowFor(enemy, 0xffb020, 5);
     }
     this.enemies.push({
-      view: enemy,
+      view,
       aura,
-      glow: enemyGlow,
+      glow,
+      glowTint: glowColor,
       hp,
       maxHp: hp,
       electronLayers: layers,
@@ -5367,7 +5402,7 @@ export class GameScene extends Phaser.Scene {
           projectile.bossTarget = true;
         }
       }
-      const aim: Phaser.GameObjects.Image | undefined = projectile.bossTarget
+      const aim: EnemyViewLike | undefined = projectile.bossTarget
         ? this.boss?.view
         : projectile.target?.view;
       if (aim && aim.visible) {
@@ -5957,7 +5992,17 @@ export class GameScene extends Phaser.Scene {
       }
       const inside = projectInside(this.diamond, enemy.view.x, enemy.view.y, 0.96);
       enemy.view.setPosition(inside.x, inside.y);
-      this.applyDepthLayer(enemy.view, enemy.view.y, 100);
+      if (enemy.isElite) {
+        // 精英仍是真 Image（Glow 滤镜），深度**锚定**到玩家两侧而不是 100+q 动态：
+        // 固定深度的敌人带无法与动态深度交错，锚定保住「精英在玩家前/后」的遮挡。
+        // 量化粒度与 depthFromXZ 一致（10px 桶），同桶归前（与旧插入序一致）。
+        const eliteFront = Math.round(enemy.view.y * 0.01) >= Math.round(this.player.y * 0.01);
+        enemy.view.setDepth(eliteFront ? 100.6 : 99.6);
+        if (enemy.eliteRing) enemy.eliteRing.setDepth(eliteFront ? 100.5 : 99.5);
+      } else {
+        // 成员位：setDepth 只是 flush 的带内排序键（depth→y→seq），不再是显示树深度
+        this.applyDepthLayer(enemy.view, enemy.view.y, 100);
+      }
       if (enemy.eliteRing) {
         enemy.eliteRing.setPosition(enemy.view.x, enemy.view.y);
       }
@@ -6455,7 +6500,7 @@ export class GameScene extends Phaser.Scene {
     target.dead = true;
     // 死亡残渣：地面留一撮暗色碎屑 + 一块焦痕（搜打撤的「搜」记忆锚点）。
     // 取敌人光晕色作底，读起来是「这只怪留下的灰」而不是通用白点。
-    this.deathResidue.spawn(x, y, target.glow.fillColor || 0x8a94a6, target.isElite ? 1.16 : 1);
+    this.deathResidue.spawn(x, y, target.glowTint || 0x8a94a6, target.isElite ? 1.16 : 1);
     // 击杀前把窗口内累加的伤害数字吐出来，否则最后一段伤害会随敌人消失而丢失
     this.flushDamageNumber(target);
     // 蓄力被打断：预警圈跟着一起收掉，不能留一个"要打人"的红圈在空地上
@@ -6508,7 +6553,7 @@ export class GameScene extends Phaser.Scene {
       // 参数取向：整批都用 `fx-shard`（10×10 多边形，不是柔边圆点），
       // 上抛 0.5 让几片先飞起来，重力 900 让它们砸回地面，寿命 0.55s。
       // 精英怪多给 10 片（26 vs 16），尺寸同档 —— 数量而不是体积表达「更强」。
-      const shardColor = target.glow.fillColor || 0x8a94a6;
+      const shardColor = target.glowTint || 0x8a94a6;
       this.shatterAt(x, y, shardColor, target.isElite ? 26 : 16, { size: 96, life: 0.55, up: 0.5 });
       // 少数几片亮色晶体在碎屑里闪一下，避免整批碎屑色发闷（仍不是圆环）
       this.fx.burst(x, y, 64 * SHATTER_SPREAD_SCALE, target.isElite ? 6 : 4, 0xd8f4ff, {
