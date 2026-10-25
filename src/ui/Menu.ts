@@ -48,7 +48,7 @@ function updateHints(): void {
   const settingsHint = element<HTMLElement>('settings-hint');
   const mobile = isMobile();
   if (settingsHint) {
-    settingsHint.textContent = (mobile ? '点击右侧数值修改' : '点击右侧数值修改 · ←/→ 调整画面质量 · Esc 返回') + ' · UI-03';
+    settingsHint.textContent = (mobile ? '点击右侧数值修改' : '点击右侧数值修改 · ←/→ 调整画面质量 · Esc 返回') + ' · 渲染始终垂直同步于面板刷新（rAF）' + ' · UI-03';
   }
 }
 
@@ -67,8 +67,12 @@ function renderSettings(): void {
         ['Bloom 光晕', boolLabel(settings.bloomEnabled), 'bloom'],
         ['动态环境光', boolLabel(settings.ambientEnabled), 'ambient'],
         ['动态阴影', boolLabel(settings.shadowEnabled), 'shadow'],
-        ['屏幕震动', boolLabel(settings.shakeEnabled), 'shake']
+        ['屏幕震动', boolLabel(settings.shakeEnabled), 'shake'],
+        ['运动模糊', boolLabel(settings.motionBlur), 'motion-blur'],
+        ['战斗帧率上限', `${settings.frameCap} FPS`, 'frame-cap']
       ]
+    // 帧率行 hint：垂直同步说明（rAF 天然与面板 vsync 锁定，无独立开关）——
+    // 由 renderSettings 的 hints 机制标注
     : activeTab === '声音'
       ? [['主音量', numLabel(settings.volume, '%'), 'volume'], ['音效', boolLabel(settings.effectsEnabled), 'effects'], ['环境音', boolLabel(settings.ambientSoundEnabled), 'ambient-sound'], ['冲刺反馈', boolLabel(settings.dashSoundEnabled), 'dash-sound']]
       : activeTab === '操作'
@@ -80,8 +84,16 @@ function renderSettings(): void {
             ]
           : [['自动瞄准', '视野内单位', 'aim'], ['电子反馈', boolLabel(settings.electronFeedbackEnabled), 'electron-feedback'], ['辅助提示', boolLabel(settings.hintsEnabled), 'hints']];
   content.innerHTML = rows.map(([label, value, key]) => `<div class="setting-row"><span class="setting-label">${label}</span><button class="setting-value" type="button" data-setting="${key}">${value}<span class="setting-chevron">›</span></button></div>`).join('');
+  const rowHints: Record<string, string> = {
+    'motion-blur': '低帧时用残影平滑运动轨迹 · 面板与发光物会带轻微拖尾',
+    'frame-cap': '仅战斗生效 · 大厅恒为 60（低于 60 时跟随）· 实际帧率 = 面板刷新的整数分频（90 档在 120Hz 面板实际 60）'
+  };
   content.querySelectorAll<HTMLButtonElement>('[data-setting]').forEach((button) => {
     button.addEventListener('click', () => adjustSetting(button.dataset.setting ?? ''));
+    button.addEventListener('pointerenter', () => {
+      const hint = document.getElementById('settings-hint');
+      if (hint && rowHints[button.dataset.setting ?? '']) hint.textContent = rowHints[button.dataset.setting ?? ''];
+    });
   });
   document.querySelectorAll<HTMLButtonElement>('[data-tab]').forEach((button) => {
     button.classList.toggle('active', button.dataset.tab === activeTab);
@@ -106,9 +118,25 @@ function cycleAspectRatio(): void {
   window.location.reload();
 }
 
+const FRAME_CAP_OPTIONS = [30, 45, 60, 90, 120] as const;
+
+function cycleFrameCap(): void {
+  const s = getSettings();
+  const index = FRAME_CAP_OPTIONS.indexOf(s.frameCap);
+  const next = FRAME_CAP_OPTIONS[(index + 1) % FRAME_CAP_OPTIONS.length];
+  try { localStorage.setItem('critical-reaction-setting-frame-cap', String(next)); } catch { /* noop */ }
+  // 即时生效：设置面板只能在大厅打开——大厅上限 = min(60, 设置值)；
+  // 战斗场景在 create 时读取（下一局生效，与画面比例同一策略）。
+  const pacer = (window as unknown as { __framePacer?: { setCapFps(fps: number): void } }).__framePacer;
+  const lobbyActive = uiGame?.scene.getScene('LobbyScene')?.sys.isActive() ?? false;
+  pacer?.setCapFps(lobbyActive ? Math.min(60, next) : next);
+  renderSettings();
+}
+
 function adjustSetting(key: string): void {
   if (key === 'quality') { cycleQuality(1); return; }
   if (key === 'aspect-ratio') { cycleAspectRatio(); return; }
+  if (key === 'frame-cap') { cycleFrameCap(); return; }
   if (key === 'volume') {
     const s = getSettings();
     const next = s.volume >= 100 ? 0 : s.volume + 25;
@@ -116,7 +144,7 @@ function adjustSetting(key: string): void {
     renderSettings();
     return;
   }
-  if (['bloom', 'shadow', 'ambient', 'shake', 'effects', 'ambient-sound', 'electron-feedback', 'hints', 'dash-sound', 'dev-overlay', 'dev-hitbox'].includes(key)) {
+  if (['bloom', 'shadow', 'ambient', 'shake', 'effects', 'ambient-sound', 'electron-feedback', 'hints', 'dash-sound', 'dev-overlay', 'dev-hitbox', 'motion-blur'].includes(key)) {
     toggleSetting(key);
     renderSettings();
     return;

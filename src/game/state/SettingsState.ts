@@ -52,6 +52,10 @@ export interface GameSettings {
   devOverlayEnabled: boolean;
   /** 开发者选项：显示物理碰撞箱 */
   devHitboxEnabled: boolean;
+  /** 运动模糊：不清屏渲染 + 每帧衰减遮罩，弥补低帧的运动闪烁（用户 2026-10-25） */
+  motionBlur: boolean;
+  /** 战斗帧率上限（30/45/60/90/120）；大厅恒 ≤60（取 min(60, 本值)）。 */
+  frameCap: 30 | 45 | 60 | 90 | 120;
 }
 
 const DEFAULTS: GameSettings = {
@@ -67,7 +71,9 @@ const DEFAULTS: GameSettings = {
   dashSoundEnabled: true,
   aspectRatio: 'auto',
   devOverlayEnabled: false,
-  devHitboxEnabled: false
+  devHitboxEnabled: false,
+  motionBlur: false,
+  frameCap: 120
 };
 
 /**
@@ -106,7 +112,9 @@ export function getSettings(): GameSettings {
     dashSoundEnabled: readBool('dash-sound', DEFAULTS.dashSoundEnabled),
     aspectRatio: readString('aspect-ratio', DEFAULTS.aspectRatio) as AspectRatio,
     devOverlayEnabled: readBool('dev-overlay', DEFAULTS.devOverlayEnabled),
-    devHitboxEnabled: readBool('dev-hitbox', DEFAULTS.devHitboxEnabled)
+    devHitboxEnabled: readBool('dev-hitbox', DEFAULTS.devHitboxEnabled),
+    motionBlur: readBool('motion-blur', DEFAULTS.motionBlur),
+    frameCap: readFrameCap()
   };
 }
 
@@ -124,6 +132,13 @@ export function applyAdaptiveResolution(game: Phaser.Game): void {
   game.scale.setGameSize(res.width, res.height);
 }
 
+const FRAME_CAPS = [30, 45, 60, 90, 120] as const;
+
+function readFrameCap(): 30 | 45 | 60 | 90 | 120 {
+  const raw = parseInt(readString('frame-cap', String(DEFAULTS.frameCap)), 10);
+  return (FRAME_CAPS as readonly number[]).includes(raw) ? (raw as 30 | 45 | 60 | 90 | 120) : DEFAULTS.frameCap;
+}
+
 const SHORT_KEY_MAP: Record<string, keyof GameSettings> = {
   bloom: 'bloomEnabled',
   shadow: 'shadowEnabled',
@@ -136,6 +151,7 @@ const SHORT_KEY_MAP: Record<string, keyof GameSettings> = {
   'dash-sound': 'dashSoundEnabled',
   'dev-overlay': 'devOverlayEnabled',
   'dev-hitbox': 'devHitboxEnabled',
+  'motion-blur': 'motionBlur'
 };
 
 export function toggleSetting(key: string): void {

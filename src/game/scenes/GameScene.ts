@@ -415,6 +415,8 @@ export class GameScene extends Phaser.Scene {
   private isTouch = false;
   /** 帧奇偶（0/1 交替）：AO 重建每 2 帧一次的分频器。 */
   private frameParity = 0;
+  /** 运动模糊衰减遮罩（motionBlur 开启时创建，深度 -9999 每帧先画 = 衰减旧帧）。 */
+  private motionFadeRect: Phaser.GameObjects.Rectangle | null = null;
   private orbitSegments = 48;
   private enemyProjectiles: RuntimeEnemyProjectile[] = [];
   /** 敌方弹体的 SDF 批（B2-2a）：深度 0、动态插入语义（同深度最上），全 ADD。 */
@@ -930,8 +932,23 @@ export class GameScene extends Phaser.Scene {
     // FramePacer 分频 N=1 = 每个 rAF 拍步进（= 引擎默认全速，120 呈现）。
     // 余量原则：无限制态须高于 120——B2-2c 完成前实战 p90 仍超 8.33，
     // 锁定 120 的呈现率依赖后续优化把未受限帧时间整体压进 8.33。
+    // 战斗帧上限 = 设置值（30/45/60/90/120，用户 2026-10-25）
     const pacer = window.__framePacer;
-    pacer?.setDivisor(1);
+    pacer?.setCapFps(getSettings().frameCap);
+    // 运动模糊（用户 2026-10-25）：不清屏 + 相机透明 + 每帧衰减遮罩 = 帧残影，
+    // 弥补低帧的运动闪烁/抽搐感。仅战斗场景生效（大厅保持清晰）。
+    if (getSettings().motionBlur) {
+      this.cameras.main.setBackgroundColor('rgba(10,14,26,0)');
+      // 运行时开关必须改**渲染器的 config 副本**（preRender 每帧读它）——
+      // game.config 是 Config 实例，与渲染器副本是两个对象（真机踩坑）
+      const renderer = this.game.renderer as unknown as { config: { clearBeforeRender: boolean } } | null;
+      if (renderer) renderer.config.clearBeforeRender = false;
+      this.motionFadeRect = this.add.rectangle(
+        this.cameras.main.width / 2, this.cameras.main.height / 2,
+        this.cameras.main.width * 1.2, this.cameras.main.height * 1.2,
+        0x0a0e1a, 0.42
+      ).setOrigin(0.5).setScrollFactor(0).setDepth(-9999);
+    }
     // 共享粒子池：一次性特效（命中/爆发/模式切换）统一走这里，不再逐次新建对象+tween
     this.fx = new FxPool(this);
     // 表现随机接入共享池：粒子形态可复现，且不触碰战斗 RunRng（规格 §D）
@@ -1054,7 +1071,11 @@ export class GameScene extends Phaser.Scene {
     this.fontScale = computeFontScale(gMetrics);
     // 轨道细分按质量档（低 24 / 中 36 / 高 48），减少每帧 Graphics 重建成本
     this.orbitSegments = getVisualProfile().orbitSegments;
-    this.cameras.main.setBackgroundColor('#0A0E1A');
+    // 运动模糊开启时相机底色必须透明（alpha 0）：不透明底色每帧填充会擦掉
+    // 前帧残影（FillCamera 填充逻辑），残影衰减交给 motionFadeRect
+    this.cameras.main.setBackgroundColor(
+      getSettings().motionBlur ? 'rgba(10, 14, 26, 0)' : '#0A0E1A'
+    );
     this.ambientLight = this.add.rectangle(this.diamondCx, this.diamondCy, this.worldWidth, this.worldHeight, 0x10253a, getVisualProfile().ambientAlpha * 1.8)
       .setBlendMode(Phaser.BlendModes.SCREEN)
       .setDepth(-3);

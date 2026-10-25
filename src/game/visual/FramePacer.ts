@@ -64,6 +64,7 @@ export class FramePacer {
           pacer.rafFps = pacer.rafFps === 0 ? fps : pacer.rafFps * 0.5 + fps * 0.5;
           pacer.rafCount = 0;
           pacer.rafWindowStart = time;
+          pacer.recomputeDivisor();
         }
         pacer.counter = (pacer.counter + 1) % pacer.divisor;
         if (pacer.counter === 0) {
@@ -95,6 +96,30 @@ export class FramePacer {
   public setDivisor(n: number): void {
     this.divisor = Math.max(1, Math.floor(n));
     this.counter = 0;
+  }
+
+  /**
+   * 帧率上限（用户 2026-10-25：30/45/60/90/120 可调，设置只影响战斗）。
+   *
+   * 时间基准 + 供给自适应：每 1s 用实测 supply（rafFps）重算分频
+   * divisor = max(1, ceil(supply / cap))——ceil 保证呈现率**不超上限**；
+   * 面板 120Hz 下 90 档实际为 60（120 的整数分频无法命中 90，设置提示已注明）。
+   * cap 未设置（0）= 不限帧。
+   */
+  public setCapFps(cap: number): void {
+    this.capFps = cap;
+    this.recomputeDivisor();
+  }
+
+  private capFps = 0;
+
+  private recomputeDivisor(): void {
+    if (this.capFps <= 0 || this.rafFps <= 5) return;
+    const d = Math.max(1, Math.ceil(this.rafFps / this.capFps));
+    if (d !== this.divisor) {
+      this.divisor = d;
+      this.counter = 0;
+    }
   }
 
 

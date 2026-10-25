@@ -89,8 +89,9 @@ export class LobbyScene extends Phaser.Scene {
     // 120Hz rAF 网格上锁 60 会产生 2 拍/3 拍翻转与拍频抖动（实测
     // p90 24.8ms、~18% 超 16.7，偏置限制值也救不回来）。
     // 余量原则（用户定）：无限制态帧率须高于目标——大厅未受限 ≈115fps ✓。
-    const pacer = (window as unknown as { __framePacer?: { setDivisor(n: number): void } }).__framePacer;
-    pacer?.setDivisor(2);
+    // 大厅帧上限 = min(60, 设置帧上限)（用户 2026-10-25：统一 60，设置低于 60 时跟随）
+    const pacer = (window as unknown as { __framePacer?: { setCapFps(fps: number): void } }).__framePacer;
+    pacer?.setCapFps(Math.min(60, getSettings().frameCap));
 
     this.drawDiamondBoundary();
     this.createAtmosphere();
