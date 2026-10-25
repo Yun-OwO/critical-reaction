@@ -10,6 +10,7 @@ import { computeUiScale, currentViewportMetrics, isTouchDevice } from '../ui/uiS
 import { TutorialController } from '../tutorial/TutorialController';
 import { BgmManager } from '../utils/BgmManager';
 import { FONT_STACK } from '../visual/fontStack';
+import { InventoryUI } from '../ui/InventoryUI';
 import { LightPool, PLAYER_LIGHT_POOL, createLightPoolTexture } from '../visual/LightPool';
 import { WorldPostFx } from '../visual/WorldPostFx';
 import { contactShadow } from '../visual/AoBaker';
@@ -60,6 +61,8 @@ export class LobbyScene extends Phaser.Scene {
   /** 新手引导（大厅段：武器架/染色台/装备库） */
   private tutorial: TutorialController | null = null;
   private prompt!: Phaser.GameObjects.Text;
+  /** 游戏式背包（用户 2026-10-25：替代 HTML 装备库面板，Phaser 渲染）。 */
+  private inventory: InventoryUI | null = null;
   /** update 复用：移动方向向量（避免逐帧分配）。 */
   private readonly tmpDir = new Phaser.Math.Vector2();
   /** update 复用：上帧交互提示文案（避免逐帧模板串分配）。 */
@@ -174,6 +177,14 @@ export class LobbyScene extends Phaser.Scene {
     this.updatePlayerAnimation(dt);
     this.enforceDiamondBounds();
 
+    if (this.inventory?.isOpen) {
+      // 背包打开时冻结大厅交互提示（E 再按一次关闭）
+      if (Phaser.Input.Keyboard.JustDown(this.interactKey) || mobileInput.interactQueued) {
+        mobileInput.interactQueued = false;
+        this.inventory.close();
+      }
+      return;
+    }
     const nearest = this.findNearestPoint();
     // 文案不变不重设（setText 内部有同值保护，但模板串本身每帧都在分配）
     const promptText = nearest ? `${nearest.label}　[E]` : '';
@@ -542,7 +553,10 @@ export class LobbyScene extends Phaser.Scene {
     } else if (action === 'weapon') {
       document.getElementById('open-weapon-panel')?.click();
     } else if (action === 'gear') {
-      document.getElementById('open-gear-panel')?.click();
+      // 游戏式背包（Phaser 渲染）取代 HTML 装备库（用户 2026-10-25）
+      if (!this.inventory) this.inventory = new InventoryUI(this);
+      this.inventory.toggle();
+      if (this.inventory.isOpen) this.prompt.setText('');
     }
   }
 }
