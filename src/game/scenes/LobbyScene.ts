@@ -60,6 +60,10 @@ export class LobbyScene extends Phaser.Scene {
   /** 新手引导（大厅段：武器架/染色台/装备库） */
   private tutorial: TutorialController | null = null;
   private prompt!: Phaser.GameObjects.Text;
+  /** update 复用：移动方向向量（避免逐帧分配）。 */
+  private readonly tmpDir = new Phaser.Math.Vector2();
+  /** update 复用：上帧交互提示文案（避免逐帧模板串分配）。 */
+  private lastPromptText = '';
   private points: LobbyPoint[] = [];
   private selectedDye = 0;
   private lastDirection = new Phaser.Math.Vector2(1, 0);
@@ -78,6 +82,11 @@ export class LobbyScene extends Phaser.Scene {
     // 于是交互点标签读到的是初始值 1，字号补偿对它们完全不生效
     // （表现为「别的字变大了、地上的标签还是很小」）。
     this.computeScales();
+
+    // 【帧率策略 2026-10-25】大厅目标 ≥60fps，但不做 setFPSLimit(60) 封顶：
+    // 真机实测封顶后步进间隔被 rAF 网格（8.33ms）量化成 8/25ms 交替
+    // （p90 24.8ms、19% 超 16.7ms），比不封顶（中位 8.9ms、~7% 尖峰）顿挫更重。
+    // 不封顶时大厅本来就能跑 110–120fps，「稳 60」靠压尖峰而不是降上限。
 
     this.drawDiamondBoundary();
     this.createAtmosphere();
@@ -149,7 +158,8 @@ export class LobbyScene extends Phaser.Scene {
     const kbY = Number(this.keys.down.isDown) - Number(this.keys.up.isDown);
     const moveX = kbX || mobileInput.moveX;
     const moveY = kbY || mobileInput.moveY;
-    const direction = new Phaser.Math.Vector2(moveX, moveY);
+    // 复用字段向量：每帧 new Vector2 是无谓的 GC 压力（profile 里 GC 占 2.2%）
+    const direction = this.tmpDir.set(moveX, moveY);
     if (direction.lengthSq() > 0.001) {
       direction.normalize();
       this.lastDirection.copy(direction);
@@ -161,7 +171,12 @@ export class LobbyScene extends Phaser.Scene {
     this.enforceDiamondBounds();
 
     const nearest = this.findNearestPoint();
-    this.prompt.setText(nearest ? `${nearest.label}　[E]` : '');
+    // 文案不变不重设（setText 内部有同值保护，但模板串本身每帧都在分配）
+    const promptText = nearest ? `${nearest.label}　[E]` : '';
+    if (promptText !== this.lastPromptText) {
+      this.lastPromptText = promptText;
+      this.prompt.setText(promptText);
+    }
     if (nearest && (Phaser.Input.Keyboard.JustDown(this.interactKey) || mobileInput.interactQueued)) {
       mobileInput.interactQueued = false;
       this.interact(nearest.action);

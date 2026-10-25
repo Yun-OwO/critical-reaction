@@ -187,8 +187,12 @@ export class ElectronCoreWidget {
     if (this.countText.text !== countLabel) this.countText.setText(countLabel);
     const label = `${Math.max(0, Math.round(state.maxValence))}`;
     if (this.maxText.text !== `/${label}`) this.maxText.setText(`/${label}`);
-    this.maxText.setColor(`#${state.ringColor.toString(16).padStart(6, '0')}`);
-    this.freeLabel.setColor(`#${state.ringColor.toString(16).padStart(6, '0')}`);
+    // setColor 与 setText 一样会触发整块 canvas 重光栅化 + 纹理上传
+    // （真机实测：无守卫时这两个 Text 每帧重渲染，6s 761 次，是大厅
+    // p99 尖峰的直接来源）——颜色没变就别碰。
+    const ringCss = `#${state.ringColor.toString(16).padStart(6, '0')}`;
+    if (this.maxText.style.color !== ringCss) this.maxText.setColor(ringCss);
+    if (this.freeLabel.style.color !== ringCss) this.freeLabel.setColor(ringCss);
   }
 
   private ensureDotCapacity(need: number): void {
