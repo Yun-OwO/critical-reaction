@@ -105,6 +105,8 @@ export class UIScene extends Phaser.Scene {
   private devOverlayTextAt = 0;
   /** HUD 连续数值（温度/冷却读秒）上次重画的时刻（毫秒）—— 见 refresh 里的节流说明。 */
   private hudTextAt = 0;
+  /** 帧计数（%3）：屏外指示器每 3 帧重画一次的分频器。 */
+  private indicatorFrame = 0;
   private tempLabel!: Phaser.GameObjects.BitmapText;
   private tempStateLabel!: Phaser.GameObjects.Text;
   // ---- EHP 血条 ----
@@ -440,7 +442,10 @@ export class UIScene extends Phaser.Scene {
     this.refresh();
     this.refreshBossBar();
     this.refreshDangerVignette();
-    this.drawOffscreenIndicators();
+    // 屏外指示器分帧（M3b）：每 3 帧重画——箭头位置 40Hz 更新视觉不可辨，
+    // 省掉两次 Graphics 清理+重描（指示器画布是逐帧重画的 Graphics）。
+    this.indicatorFrame = (this.indicatorFrame + 1) % 3;
+    if (this.indicatorFrame === 0) this.drawOffscreenIndicators();
     this.updateDevOverlay();
   }
 

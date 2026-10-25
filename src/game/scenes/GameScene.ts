@@ -373,6 +373,8 @@ export class GameScene extends Phaser.Scene {
     b: this.diamondB
   };
   private isTouch = false;
+  /** 帧奇偶（0/1 交替）：AO 重建每 2 帧一次的分频器。 */
+  private frameParity = 0;
   private orbitSegments = 48;
   private enemyProjectiles: RuntimeEnemyProjectile[] = [];
   private acidPools: AcidPool[] = [];
@@ -593,13 +595,13 @@ export class GameScene extends Phaser.Scene {
   private playerShadowOuter!: Phaser.GameObjects.Ellipse;
   private playerShadowMid!: Phaser.GameObjects.Ellipse;
   private playerShadowInner!: Phaser.GameObjects.Ellipse;
-  private playerGlow!: Phaser.GameObjects.Arc;
+  private playerGlow!: MemberSprite;
   private playerHexHalo!: HexHalo;
   /** 跟随模式色的地面局部补光（ADD 近似）。 */
   private playerLightPool!: LightPool;
   private worldPostFx!: WorldPostFx;
-  private playerGlowOuter!: Phaser.GameObjects.Arc;
-  private playerInnerGlow!: Phaser.GameObjects.Arc;
+  private playerGlowOuter!: MemberSprite;
+  private playerInnerGlow!: MemberSprite;
   private waveIndex = 0;
   private waveTimer = 0;
   private waveSpawnCooldown = 0;
@@ -998,12 +1000,8 @@ export class GameScene extends Phaser.Scene {
     ).setBlendMode(Phaser.BlendModes.MULTIPLY).setDepth(-1);
     // 真实 Glow 滤镜（WebGL + 中高质量档）：在既有硬边 ADD 光晕之上再叠一层柔和外发光
     this.playerFilterGlow = this.attachGlow(this.player);
-    this.playerGlowOuter = this.add.circle(this.player.x, this.player.y, 80, this.orbitColor, playerGlow(0.06))
-      .setBlendMode(Phaser.BlendModes.ADD).setDepth(99);
-    this.playerInnerGlow = this.add.circle(this.player.x, this.player.y, 32, this.orbitColor, playerGlow(0.18))
-      .setBlendMode(Phaser.BlendModes.ADD).setDepth(99);
-    this.playerGlow = this.add.circle(this.player.x, this.player.y, 56, this.orbitColor, playerGlow(0.12))
-      .setBlendMode(Phaser.BlendModes.ADD).setDepth(99);
+    // 光晕三件套（M3a）改在 WorldLayer 就绪后以成员位创建（见 createOrbitSystem 下方），
+    // 此处不再各占一个 ADD Arc。
 
     // 六边形光晕（Hades 光影母题）：正圆内核 + 棱角外圈，
     // 同时覆盖 R01 的「正圆 + 棱角分明」。纯几何 + ADD，无光照计算。
@@ -1137,7 +1135,10 @@ export class GameScene extends Phaser.Scene {
     this.deathResidue.update(delta);
     // T07 共享 AO 合成：一帧一次纹理上传 + 一个 draw call，与场上物体数无关。
     // 深度固定在地面(0)之上、地面光池(1)之下 —— 灯芯在绘制顺序上免疫。
-    this.renderOcclusion();
+    // AO 重建分帧（M3b）：每 2 帧一次——AO 本身是柔和遮蔽，30–60Hz 更新
+    // 视觉不可辨（真机验证），而每次重建是一整张纹理的上传。
+    this.frameParity ^= 1;
+    if (this.frameParity === 0) this.renderOcclusion();
     if (this.playerDying) {
       this.playerBody.setAcceleration(0, 0);
       return;
@@ -1502,7 +1503,7 @@ export class GameScene extends Phaser.Scene {
     this.playerShadowOuter.setPosition(this.player.x, this.player.y + csNow.outer.offsetY).setAlpha(csNow.outer.alpha).setDepth(sd);
     this.playerShadowMid.setPosition(this.player.x, this.player.y + csNow.inner.offsetY).setAlpha(csNow.inner.alpha * 0.55).setDepth(sd);
     this.playerShadowInner.setPosition(this.player.x, this.player.y + csNow.inner.offsetY).setAlpha(csNow.inner.alpha).setDepth(sd);
-    this.playerGlow.setPosition(this.player.x, this.player.y).setFillStyle(this.orbitColor, playerGlow(0.12)).setDepth(98.4);
+    this.playerGlow.setPosition(this.player.x, this.player.y).setTint(this.orbitColor).setAlpha(playerGlow(0.12));
     // 六边形光晕跟随玩家，并跟随状态色（氧化/还原/染色）
     this.playerHexHalo.setPosition(this.player.x, this.player.y);
     this.playerHexHalo.setColor(this.orbitColor);
@@ -1513,8 +1514,8 @@ export class GameScene extends Phaser.Scene {
     this.playerLightPool.setPosition(this.player.x, this.player.y + 36);
     this.playerLightPool.setColor(this.orbitColor);
     this.playerLightPool.setIntensityScale(profile.glowAlpha * (settings.ambientEnabled ? 1 : 0));
-    this.playerInnerGlow.setPosition(this.player.x, this.player.y).setFillStyle(this.orbitColor, playerGlow(0.18)).setDepth(98.6);
-    this.playerGlowOuter.setPosition(this.player.x, this.player.y).setFillStyle(this.orbitColor, playerGlow(0.06)).setDepth(97.4);
+    this.playerInnerGlow.setPosition(this.player.x, this.player.y).setTint(this.orbitColor).setAlpha(playerGlow(0.18));
+    this.playerGlowOuter.setPosition(this.player.x, this.player.y).setTint(this.orbitColor).setAlpha(playerGlow(0.06));
     this.player.setDepth(100);
     // 敌人分带锚点（PRE_RENDER flush 前的最新玩家位置）
     this.world?.setSplitAnchorY(this.player.y);
@@ -1863,9 +1864,11 @@ export class GameScene extends Phaser.Scene {
       { radius: 72, tiltX: 1.08, spinSpeed: -0.85, speed: 2.4, phase: 2.1 },
       { radius: 112, tiltX: 0.78, spinSpeed: 0.32, speed: 1.05, phase: 4.3 }
     ];
+    // 三条环共用**一个** Graphics（M3a：Graphics ≈0.28ms/对象，且每帧
+    // clear+strokePoints 重三角化；合并后一次 clear 画三条投影环，3 对象 → 1）
+    const ringGfx = this.add.graphics().setDepth(-2);
     configs.forEach((config) => {
-      const graphics = this.add.graphics().setDepth(-2);
-      this.orbitRings.push({ ...config, spin: 0, graphics });
+      this.orbitRings.push({ ...config, spin: 0, graphics: ringGfx });
     });
     // 场景重启会重跑 create：销毁上一轮卫星再重建，避免池翻倍累积
     for (const sat of this.orbitElectrons) {
@@ -1903,6 +1906,19 @@ export class GameScene extends Phaser.Scene {
       { key: 'enemyFront', depth: 100.5, blend: Phaser.BlendModes.NORMAL, capacity: 48 },
       { key: 'enemyView', depth: 0, blend: Phaser.BlendModes.NORMAL, capacity: 48, splitBack: 'enemyBack', splitFront: 'enemyFront' }
     ]);
+    // 玩家光晕三件套（M3a）：3 个 ADD Arc → enemyFx 带成员（加法可交换，与敌人
+    // aura/glow 同带无顺序问题）。wl-disc 白盘 × tint 等价原 fill 圆，半径按
+    // r30 内容换算。depth 是带内排序键（ADD 下无视觉意义，仅保持语义）。
+    const glowDisc = (r: number, alpha: number, depth: number): MemberSprite =>
+      this.world!.spawn('enemyFx', WL_TEX.disc, this.player.x, this.player.y)
+        .setDisplaySize(DISC_FRAME_PX * r / DISC_CONTENT_R, DISC_FRAME_PX * r / DISC_CONTENT_R)
+        .setTint(this.orbitColor)
+        .setAlpha(alpha)
+        .setDepth(depth);
+    this.playerGlowOuter = glowDisc(80, playerGlow(0.06), 97.4);
+    this.playerInnerGlow = glowDisc(32, playerGlow(0.18), 98.6);
+    this.playerGlow = glowDisc(56, playerGlow(0.12), 98.4);
+
     for (let i = 0; i < GameScene.ORBIT_ELECTRON_SLOTS; i += 1) {
       const glow = this.dataCircle(18, this.orbitColor, profile.glowAlpha * 0.35)
         .setBlendMode(Phaser.BlendModes.ADD)
@@ -1971,9 +1987,10 @@ export class GameScene extends Phaser.Scene {
     const electronAlpha = Phaser.Math.Clamp((0.55 + 0.45 * hpRatio) * params.electronAlpha, 0, 1);
     const jx = params.jitter > 0 ? Phaser.Math.FloatBetween(-params.jitter, params.jitter) : 0;
     const jy = params.jitter > 0 ? Phaser.Math.FloatBetween(-params.jitter, params.jitter) : 0;
+    // 共用画布：整帧只 clear 一次（三条环的 spin/倾角已各自烘进投影点里）
+    if (this.orbitRings.length > 0) this.orbitRings[0].graphics.clear();
     this.orbitRings.forEach((ring) => {
       ring.spin += ring.spinSpeed * params.spinMultiplier * dt;
-      ring.graphics.clear();
       ring.graphics.lineStyle(2.5, lineColor, params.lineAlpha);
       // 复用预分配的点数组，避免每帧分配 3×(segments+1) 个 Vector2
       if (this.orbitPts.length !== this.orbitSegments + 1) {
@@ -8015,18 +8032,24 @@ export class GameScene extends Phaser.Scene {
 
     // 化学几何地物已移除（用户要求）：原纹理改作房间图标与大厅交互点图标。
 
+    // 光柱已前移至 WorldLayer 创建处以成员位生成（drops 带，视差 0.4）。
     for (const x of [800, 2400]) {
-      const column = this.add.rectangle(x, this.worldHeight / 2, 50, this.worldHeight, 0x06b6d4, 0.03)
-        .setBlendMode(Phaser.BlendModes.ADD).setScrollFactor(0.4);
-      this.tweens.add({
-        targets: column,
-        alpha: { from: 0.02, to: 0.1 },
-        scaleX: { from: 0.7, to: 1.4 },
-        duration: 2800,
-        yoyo: true,
-        repeat: -1,
-        ease: 'Sine.inOut'
-      });
+      const column = this.world?.spawn('drops', WL_TEX.disc, x, this.worldHeight / 2)
+        ?.setDisplaySize(50, this.worldHeight)
+        ?.setTint(0x06b6d4)
+        ?.setAlpha(0.03)
+        ?.setScrollFactor(0.4);
+      if (column) {
+        this.tweens.add({
+          targets: column,
+          alpha: { from: 0.02, to: 0.1 },
+          scaleX: { from: 0.7, to: 1.4 },
+          duration: 2800,
+          yoyo: true,
+          repeat: -1,
+          ease: 'Sine.inOut'
+        });
+      }
     }
     // 体积雾的「雾团」与「水平雾带」已移除（用户 m03170 第 1 条）：这两段在高配档下
     // 合计约 12 + 5×14 = 82 个 ADD 圆，每个都挂 x/y/alpha/scale 四条无限补间，

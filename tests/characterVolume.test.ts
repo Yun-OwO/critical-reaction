@@ -114,10 +114,12 @@ describe('渲染规则：主体普通混合，发光层 ADD', () => {
   });
 
   it('光晕层仍然是 ADD（发光是辅助，不是主体）', () => {
-    // playerGlow / playerGlowOuter / playerInnerGlow 保持 ADD
+    // playerGlow 三件套（M3a 后是 enemyFx 带成员）：带必须 ADD；
     // α 经 playerGlow() 配平（玩家 −50%），数值仍是 0.06 基础值
-    expect(src).toContain('this.playerGlowOuter = this.add.circle(this.player.x, this.player.y, 80, this.orbitColor, playerGlow(0.06))');
-    expect(src).toContain('.setBlendMode(Phaser.BlendModes.ADD).setDepth(99)');
+    expect(src).toContain("{ key: 'enemyFx', depth: 96.8, blend: Phaser.BlendModes.ADD, capacity: 192 }");
+    expect(src).toContain("glowDisc(80, playerGlow(0.06), 97.4)");
+    expect(src).toContain("glowDisc(32, playerGlow(0.18), 98.6)");
+    expect(src).toContain("glowDisc(56, playerGlow(0.12), 98.4)");
   });
 
   it('Boss aura 层仍然是 ADD', () => {

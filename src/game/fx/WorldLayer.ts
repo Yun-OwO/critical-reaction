@@ -193,6 +193,9 @@ export class MemberSprite {
   alpha = 1;
   visible = true;
   tint = 0xffffff;
+  /** 视差系数（默认 1 = 跟随相机；<1 = 远景慢速，如光柱 0.4）。 */
+  scrollFactorX = 1;
+  scrollFactorY = 1;
   /** flush 排序键（带内没有成员级 depth，靠排序实现遮挡关系）。 */
   depth = 0;
   frame: string;
@@ -246,6 +249,7 @@ export class MemberSprite {
   public setRotation(rad: number): this { this.rotation = rad; return this; }
   public setTint(tint: number): this { this.tint = tint; return this; }
   public clearTint(): this { this.tint = 0xffffff; return this; }
+  public setScrollFactor(x: number, y = x): this { this.scrollFactorX = x; this.scrollFactorY = y; return this; }
   public setDepth(depth: number): this { this.depth = depth; return this; }
 
   /** 幂等：重复销毁（拾取 + tween 完成回调竞争）是常态，不允许二次副作用。 */
@@ -445,6 +449,8 @@ export class WorldLayer {
         // 后面的成员会顶上来改变其它成员的槽位索引（无增量、但语义更脆）
         m.alpha = s.visible ? s.alpha : 0;
         m.frame = s.frame;
+        m.scrollFactorX = s.scrollFactorX;
+        m.scrollFactorY = s.scrollFactorY;
         m.tintBottomLeft = s.tint;
         m.tintTopLeft = s.tint;
         m.tintBottomRight = s.tint;
