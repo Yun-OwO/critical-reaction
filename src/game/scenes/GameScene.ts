@@ -19,7 +19,7 @@ import { contactShadow } from '../visual/AoBaker';
 import { HexHalo, DEFAULT_HEX_HALO, DEFAULT_PLAYER_HEX_HALO } from '../visual/HexHalo';
 import { LightPool, PLAYER_LIGHT_POOL, createLightPoolTexture } from '../visual/LightPool';
 import { createBoonBeamTexture } from '../visual/lightBeam';
-import { OcclusionComposer, type Occluder } from '../visual/OcclusionComposer';
+
 import { WorldPostFx } from '../visual/WorldPostFx';
 import { iconSvg, resolveIconName } from '../visual/iconPaths';
 import { canSpend, couponsForChest, couponsForRoom, nextSpectrumGoal, rollShop, settleCoupons, spendCoupons, unlockedSpectrum, type ShopSlot } from '../data/shop';
@@ -413,10 +413,6 @@ export class GameScene extends Phaser.Scene {
     b: this.diamondB
   };
   private isTouch = false;
-  /** 帧奇偶（0/1 交替）：AO 重建每 2 帧一次的分频器。 */
-  private frameParity = 0;
-  /** 运动模糊衰减遮罩（motionBlur 开启时创建，深度 -9999 每帧先画 = 衰减旧帧）。 */
-  private motionFadeRect: Phaser.GameObjects.Rectangle | null = null;
   private orbitSegments = 48;
   private enemyProjectiles: RuntimeEnemyProjectile[] = [];
   /** 敌方弹体的 SDF 批（B2-2a）：深度 0、动态插入语义（同深度最上），全 ADD。 */
@@ -937,18 +933,6 @@ export class GameScene extends Phaser.Scene {
     pacer?.setCapFps(getSettings().frameCap);
     // 运动模糊（用户 2026-10-25）：不清屏 + 相机透明 + 每帧衰减遮罩 = 帧残影，
     // 弥补低帧的运动闪烁/抽搐感。仅战斗场景生效（大厅保持清晰）。
-    if (getSettings().motionBlur) {
-      this.cameras.main.setBackgroundColor('rgba(10,14,26,0)');
-      // 运行时开关必须改**渲染器的 config 副本**（preRender 每帧读它）——
-      // game.config 是 Config 实例，与渲染器副本是两个对象（真机踩坑）
-      const renderer = this.game.renderer as unknown as { config: { clearBeforeRender: boolean } } | null;
-      if (renderer) renderer.config.clearBeforeRender = false;
-      this.motionFadeRect = this.add.rectangle(
-        this.cameras.main.width / 2, this.cameras.main.height / 2,
-        this.cameras.main.width * 1.2, this.cameras.main.height * 1.2,
-        0x0a0e1a, 0.42
-      ).setOrigin(0.5).setScrollFactor(0).setDepth(-9999);
-    }
     // 共享粒子池：一次性特效（命中/爆发/模式切换）统一走这里，不再逐次新建对象+tween
     this.fx = new FxPool(this);
     // 表现随机接入共享池：粒子形态可复现，且不触碰战斗 RunRng（规格 §D）
@@ -962,12 +946,6 @@ export class GameScene extends Phaser.Scene {
     const fxProfile = getVisualProfile();
     this.fx.setBudget(fxProfile.maxParticles, fxProfile.particleScale);
     // 共享 AO 合成层（T07）。地面材质默认走 §C3 的「地面金属」参数。
-    this.occlusion = new OcclusionComposer(this, { cellSize: 22 });
-    this.occlusion.setMaterial('floorMetal');
-    // 地面高光带暂不启用：AO 层本身已经有可测的压暗，而整屏叠一条宽高光带
-    // 会在暗底场景里把地砖对比压平（实测两者叠起来整屏亮度差 28.9/765）。
-    // 材质参数仍然完整生效（setMaterial 换纹理），A/B 见 tools/occlusion-check.mjs。
-    this.occlusion.setSheenVisible(false);
     resetRun();
     // 本局禁用祝福（卫戍协议「每局禁用盟约」简化版）：强制换 build 防背版
     gameState.disabledBoons = sampleDisabledBoons(BOON_POOL, BALANCE.upgrades.runDisabledCount);
@@ -1071,11 +1049,7 @@ export class GameScene extends Phaser.Scene {
     this.fontScale = computeFontScale(gMetrics);
     // 轨道细分按质量档（低 24 / 中 36 / 高 48），减少每帧 Graphics 重建成本
     this.orbitSegments = getVisualProfile().orbitSegments;
-    // 运动模糊开启时相机底色必须透明（alpha 0）：不透明底色每帧填充会擦掉
-    // 前帧残影（FillCamera 填充逻辑），残影衰减交给 motionFadeRect
-    this.cameras.main.setBackgroundColor(
-      getSettings().motionBlur ? 'rgba(10, 14, 26, 0)' : '#0A0E1A'
-    );
+    this.cameras.main.setBackgroundColor('#0A0E1A');
     this.ambientLight = this.add.rectangle(this.diamondCx, this.diamondCy, this.worldWidth, this.worldHeight, 0x10253a, getVisualProfile().ambientAlpha * 1.8)
       .setBlendMode(Phaser.BlendModes.SCREEN)
       .setDepth(-3);
@@ -1256,10 +1230,9 @@ export class GameScene extends Phaser.Scene {
     this.deathResidue.update(delta);
     // T07 共享 AO 合成：一帧一次纹理上传 + 一个 draw call，与场上物体数无关。
     // 深度固定在地面(0)之上、地面光池(1)之下 —— 灯芯在绘制顺序上免疫。
-    // AO 重建分帧（M3b）：每 2 帧一次——AO 本身是柔和遮蔽，30–60Hz 更新
-    // 视觉不可辨（真机验证），而每次重建是一整张纹理的上传。
-    this.frameParity ^= 1;
-    if (this.frameParity === 0) this.renderOcclusion();
+    // 环境光遮蔽已移除（用户 2026-10-25 指令）：AO 的暗化与 ADD 辉光在
+    // 低帧 + 运动模糊场景下会累积成黑色方块，且每 2 帧一整张纹理上传的
+    // 成本不再值得。玩家接地阴影（contactShadow）保留。
     if (this.playerDying) {
       this.playerBody.setAcceleration(0, 0);
       return;
@@ -1669,42 +1642,6 @@ export class GameScene extends Phaser.Scene {
    * 由 `shouldOccludeEmissive()` 在合成层统一剔除——
    * 规则只有一处，而不是每个生成点各自判断。
    */
-  private renderOcclusion(): void {
-    const cam = this.cameras.main;
-    const zoom = cam.zoom || 1;
-    // 同样按 worldView 算，而不是 scale.width/zoom：
-    // worldView 才是相机真正看到的世界范围（含 zoom 后的换算）。
-    const spanX = cam.worldView.width / 2 + 140;
-    const spanY = cam.worldView.height / 2 + 140;
-    void zoom;
-    const occluders: Occluder[] = [];
-    const profile = getVisualProfile();
-    const add = (x: number, y: number, radius: number, strength: number, emissive = false): void => {
-      if (!Number.isFinite(x) || !Number.isFinite(y)) return;
-      occluders.push({ x, y, radius, strength, emissive });
-    };
-    // AO 强度不再借用 shadowAlpha（见 quality.ts 的 aoStrength 说明）：
-    // 精灵脚下那圈阴影要压得轻，地面 AO 要压得够重，两者是相反诉求。
-    // 半径也走 aoRadiusScale，让接触阴影摊开成软过渡而不是一小块硬暗斑。
-    const aoS = profile.aoStrength;
-    const aoR = profile.aoRadiusScale;
-    if (this.player) {
-      const cs = contactShadow(0, 92, { radius: 16, strength: 0.28, contactAlpha: profile.shadowAlpha });
-      add(this.player.x, this.player.y + cs.outer.offsetY, cs.outer.displayWidth / 2 * aoR, cs.outer.alpha * aoS);
-    }
-    for (const e of this.enemies) {
-      if (!e.view.visible) continue;
-      add(e.view.x, e.view.y + e.view.displayHeight * 0.34, e.view.displayWidth * 0.34 * aoR, profile.shadowAlpha * 0.8 * aoS);
-    }
-    const boss = this.boss;
-    if (boss?.view.visible) {
-      add(boss.view.x, boss.view.y + boss.view.displayHeight * 0.34, boss.view.displayWidth * 0.32 * aoR, profile.shadowAlpha * 0.9 * aoS);
-    }
-    for (const pr of this.projectiles) {
-      add(pr.x, pr.y + 8, 14 * aoR, profile.shadowAlpha * 0.45 * aoS);
-    }
-    this.occlusion.render(cam.scrollX + cam.width / 2, cam.scrollY + cam.height / 2, spanX, spanY, occluders);
-  }
 
   /**
    * 屏震请求。强度与时长分级来自 feedback.ts，并交由 ShakeGovernor 治理：
@@ -1788,7 +1725,7 @@ export class GameScene extends Phaser.Scene {
    */
   private readonly clock = new DualClock();
   /** 共享 AO 合成层（T07）：一张 MULTIPLY 精灵，不逐物体加 filter。 */
-  private occlusion!: OcclusionComposer;
+
   /** 反应层数全局伤害倍率 */
   private reactionDamageMult(): number {
     return reactionDamageMult(gameState.reactionLayers, BALANCE.reaction.damagePerLayer, this.reactionMilestoneBonus);
@@ -8049,10 +7986,6 @@ export class GameScene extends Phaser.Scene {
     // T07：把地形块烘成房间级静态 AO（墙脚 / 凹角）。
     // 障碍块在屏幕平面上是「宽 w、高 h 的矩形」，取其半宽作为足迹半径。
     // 只在这里烘一次，运行期只做子窗口拷贝 + 动态接触 splat。
-    this.occlusion.bakeRoom(
-      0, 0, this.worldWidth, this.worldHeight,
-      terrain.blocks.filter(b => b.collidable).map(b => ({ x: b.x, z: b.y, half: Math.max(b.w, b.h) / 2 }))
-    );
     const terrainGfx = this.add.graphics().setDepth(-1.5); // 网格之下、环境光之上：透过半透明网格读出地形
     for (const t of terrain.tints) {
       terrainGfx.fillStyle(t.color, t.alpha);

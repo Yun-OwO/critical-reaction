@@ -68,7 +68,6 @@ function renderSettings(): void {
         ['动态环境光', boolLabel(settings.ambientEnabled), 'ambient'],
         ['动态阴影', boolLabel(settings.shadowEnabled), 'shadow'],
         ['屏幕震动', boolLabel(settings.shakeEnabled), 'shake'],
-        ['运动模糊', boolLabel(settings.motionBlur), 'motion-blur'],
         ['战斗帧率上限', `${settings.frameCap} FPS`, 'frame-cap']
       ]
     // 帧率行 hint：垂直同步说明（rAF 天然与面板 vsync 锁定，无独立开关）——
@@ -85,7 +84,6 @@ function renderSettings(): void {
           : [['自动瞄准', '视野内单位', 'aim'], ['电子反馈', boolLabel(settings.electronFeedbackEnabled), 'electron-feedback'], ['辅助提示', boolLabel(settings.hintsEnabled), 'hints']];
   content.innerHTML = rows.map(([label, value, key]) => `<div class="setting-row"><span class="setting-label">${label}</span><button class="setting-value" type="button" data-setting="${key}">${value}<span class="setting-chevron">›</span></button></div>`).join('');
   const rowHints: Record<string, string> = {
-    'motion-blur': '低帧时用残影平滑运动轨迹 · 面板与发光物会带轻微拖尾',
     'frame-cap': '仅战斗生效 · 大厅恒为 60（低于 60 时跟随）· 实际帧率 = 面板刷新的整数分频（90 档在 120Hz 面板实际 60）'
   };
   content.querySelectorAll<HTMLButtonElement>('[data-setting]').forEach((button) => {
@@ -144,7 +142,7 @@ function adjustSetting(key: string): void {
     renderSettings();
     return;
   }
-  if (['bloom', 'shadow', 'ambient', 'shake', 'effects', 'ambient-sound', 'electron-feedback', 'hints', 'dash-sound', 'dev-overlay', 'dev-hitbox', 'motion-blur'].includes(key)) {
+  if (['bloom', 'shadow', 'ambient', 'shake', 'effects', 'ambient-sound', 'electron-feedback', 'hints', 'dash-sound', 'dev-overlay', 'dev-hitbox'].includes(key)) {
     toggleSetting(key);
     renderSettings();
     return;

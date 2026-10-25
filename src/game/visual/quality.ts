@@ -39,18 +39,16 @@ export interface VisualProfile {
    * 角色脚下有一块能读出来的实影。3.0 落在 116–130 区间，是本机实测下
    * 「看得见」与「不至于糊成一团黑」之间的折中。
    */
-  aoStrength: number;
   /** 共享 AO 层的作用半径倍率（相对精灵阴影半径）。同样不影响成本，只改每体覆盖格数。 */
-  aoRadiusScale: number;
 }
 
 const STORAGE_KEY = 'critical-reaction-visual-quality';
 
 const PROFILES: Record<Exclude<VisualQuality, 'auto'>, VisualProfile> = {
   // 低档减采样/数量，不删除画风；Bloom 只由用户开关关闭。
-  low: { glowLayers: 1, glowAlpha: 0.4, shadowAlpha: 0.18, particleScale: 0.55, ambientAlpha: 0.10, bloomEnabled: true, shadowsEnabled: true, orbitSegments: 24, maxParticles: 360, aoStrength: 2.6, aoRadiusScale: 1.5 },
-  medium: { glowLayers: 3, glowAlpha: 0.7, shadowAlpha: 0.32, particleScale: 0.8, ambientAlpha: 0.14, bloomEnabled: true, shadowsEnabled: true, orbitSegments: 36, maxParticles: 800, aoStrength: 3.0, aoRadiusScale: 1.6 },
-  high: { glowLayers: 4, glowAlpha: 1, shadowAlpha: 0.42, particleScale: 1, ambientAlpha: 0.18, bloomEnabled: true, shadowsEnabled: true, orbitSegments: 48, maxParticles: 1400, aoStrength: 3.4, aoRadiusScale: 1.7 }
+  low: { glowLayers: 1, glowAlpha: 0.4, shadowAlpha: 0.18, particleScale: 0.55, ambientAlpha: 0.10, bloomEnabled: true, shadowsEnabled: true, orbitSegments: 24, maxParticles: 360 },
+  medium: { glowLayers: 3, glowAlpha: 0.7, shadowAlpha: 0.32, particleScale: 0.8, ambientAlpha: 0.14, bloomEnabled: true, shadowsEnabled: true, orbitSegments: 36, maxParticles: 800 },
+  high: { glowLayers: 4, glowAlpha: 1, shadowAlpha: 0.42, particleScale: 1, ambientAlpha: 0.18, bloomEnabled: true, shadowsEnabled: true, orbitSegments: 48, maxParticles: 1400 }
 };
 
 let selectedQuality: VisualQuality = 'auto';
