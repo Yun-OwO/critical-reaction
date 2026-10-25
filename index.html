@@ -1000,9 +1000,11 @@
       }
       /* 事件面板自带品红身份色，辉光也跟着换色 */
       .event-panel.is-anim, .report-panel.is-anim, .upgrade-card.is-anim,
-      .ui-panel.is-anim {
+      .ui-panel.is-anim, .status-panel.is-anim {
         backdrop-filter: none !important;
         -webkit-backdrop-filter: none !important;
+        background: linear-gradient(165deg, rgba(8,18,30,.97) 0%, rgba(6,11,20,.985) 100%) padding-box,
+          linear-gradient(160deg, rgba(103,232,249,.55) 0%, rgba(103,232,249,.08) 38%, rgba(103,232,249,.05) 70%, rgba(167,139,250,.35) 100%) border-box;
       }
       .event-panel {
         -webkit-backdrop-filter: blur(var(--cr-glass-blur)) saturate(var(--cr-glass-saturate));

@@ -25,6 +25,12 @@ android {
         }
     }
     buildTypes {
+        debug {
+            // debug 构建保持可调试（Capacitor 依 FLAG_DEBUGGABLE 打开 WebView
+            // 远程调试——真机测量链路依赖它；实测显式声明才稳定）
+            debuggable true
+            signingConfig signingConfigs.release
+        }
         release {
             signingConfig signingConfigs.release
             minifyEnabled false

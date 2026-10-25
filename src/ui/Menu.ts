@@ -663,13 +663,13 @@ export function attachPanelBackdropGate(): void {
     const t = e.target as HTMLElement | null;
     if (t && t.classList && (t.classList.contains('ui-panel') || t.classList.contains('event-panel')
       || t.classList.contains('report-panel') || t.classList.contains('upgrade-card'))
-      && (e.animationName === 'panel-in' || e.animationName === 'card-in' || e.animationName === 'report-in')) {
+      && /^(panel-in|panel-out|card-in|report-in|lab-reveal|lab-reveal-center|overlay-fade-out)/.test(e.animationName)) {
       t.classList.add('is-anim');
     }
   });
   document.addEventListener('animationend', (e) => {
     const t = e.target as HTMLElement | null;
-    if (t && t.classList && (e.animationName === 'panel-in' || e.animationName === 'card-in' || e.animationName === 'report-in')) {
+    if (t && t.classList && /^(panel-in|panel-out|card-in|report-in|lab-reveal|lab-reveal-center)/.test(e.animationName)) {
       t.classList.remove('is-anim');
     }
   });
