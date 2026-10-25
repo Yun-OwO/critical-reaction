@@ -2,7 +2,6 @@ import Phaser from 'phaser';
 import { on } from '../events/EventBus';
 import { gameState } from '../state/GameState';
 import { mobileInput } from '../input/mobileInput';
-import { haptic } from '../utils/haptic';
 import { degradedTextureKeys } from '../utils/TextureGuard';
 import { getWeapon } from '../data/weapons';
 import { ROOM_THEMES, getLayerName } from '../data/rooms';
@@ -382,19 +381,16 @@ export class UIScene extends Phaser.Scene {
     }).setOrigin(1, 0).setScrollFactor(0).setDepth(9998).setVisible(false);
 
     this.unlisten = [
-      on('reaction', (payload) => { const p = payload as { type?: string }; haptic(20); this.showEvent(p?.type === 'runaway' ? '⚠ 临界失控 · 反应取消' : '反应触发 · 温度上升'); }),
+      on('reaction', (payload) => { const p = payload as { type?: string }; this.showEvent(p?.type === 'runaway' ? '⚠ 临界失控 · 反应取消' : '反应触发 · 温度上升'); }),
       on('extraction', (payload) => {
-        haptic(25);
         const result = payload as { success?: boolean };
         this.showEvent(result.success ? '撤离成功 · 样本已保存' : '撤离稳定化开始');
       }),
       on('boss', (payload) => {
         const data = payload as { type: string; name?: string; bossId?: string; phase?: number };
         if (data.type === 'spawn') {
-          haptic(50);
           this.showEvent(`${data.name ?? 'Boss'} 出现！`);
         } else if (data.type === 'phase') {
-          haptic(30);
           const phaseNames: Record<string, string> = {
             titration: '中和态 · 全屏爆炸',
             electrolysis: '短路 · 全屏麻痹',
@@ -403,7 +399,6 @@ export class UIScene extends Phaser.Scene {
           };
           this.showEvent(`${data.name ?? 'Boss'} 进入阶段${data.phase ?? 2} · ${phaseNames[data.bossId ?? ''] ?? '强化'}`);
         } else if (data.type === 'defeat') {
-          haptic(60);
           this.showEvent('Boss 已击败 · 样本 +5');
         }
       }),

@@ -4583,7 +4583,6 @@ export class GameScene extends Phaser.Scene {
     if (gameState.weaponSwitchCd > 0) return;
     gameState.weaponSwitchCd = 0.35;
     gameState.currentWeapon = gameState.currentWeapon === 'platinum-knife' ? 'reaction-cannon' : 'platinum-knife';
-    haptic(15);
     this.playSfx('weapon-swap', 0.7);
     const flash = this.add.circle(this.player.x, this.player.y, 40, 0xffffff, 0.35)
       .setBlendMode(Phaser.BlendModes.ADD).setDepth(100);
@@ -7769,7 +7768,6 @@ export class GameScene extends Phaser.Scene {
   }
 
   private toggleMode(): void {
-    haptic(20);
     this.tutorial?.notifyModeSwitched();
     this.reactionPairs.forEach((p) => { p.mine.destroy(); p.theirs.destroy(); });
     this.reactionPairs = [];
