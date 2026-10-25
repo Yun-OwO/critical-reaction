@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type Phaser from 'phaser';
 import { HudCache, buildHudSignature } from '../src/game/ui/HudCache';
+import { tempColorAt } from '../src/game/scenes/UIScene';
 
 /**
  * 渲染重构 M2（HUD 缓存纹理）的行为测试。
@@ -232,5 +233,29 @@ describe('buildHudSignature 量化粒度（纯函数）', () => {
       const mutated = { ...base, [k]: alt };
       expect(buildHudSignature(mutated), `字段 ${k} 应参与签名`).not.toBe(buildHudSignature(base));
     }
+  });
+});
+
+describe('tempColorAt 温度连续渐变（用户 2026-10-25）', () => {
+  // 冷 0x67e8f9 → 稳 0x5cffb1 → 过热 0xfde047 → 临界 0xff8a4c → 熔毁 0xff4d6d
+  it('锚点温度精确命中档位色', () => {
+    expect(tempColorAt(0)).toBe(0x67e8f9);
+    expect(tempColorAt(20)).toBe(0x5cffb1);
+    expect(tempColorAt(60)).toBe(0xfde047);
+    expect(tempColorAt(80)).toBe(0xff8a4c);
+    expect(tempColorAt(95)).toBe(0xff4d6d);
+    expect(tempColorAt(100)).toBe(0xff4d6d);
+  });
+
+  it('档位间连续插值（无跳变）且越热越红', () => {
+    const mid = tempColorAt(40); // 稳↔过热中点：绿黄之间
+    const r = (mid >> 16) & 0xff, g = (mid >> 8) & 0xff;
+    expect(r).toBeGreaterThan(0x5c); // 比稳态更红
+    expect(g).toBeLessThan(0xff);
+    // 60→80 之间：红分量单调上升
+    expect(((tempColorAt(70) >> 16) & 0xff)).toBeGreaterThan(((tempColorAt(62) >> 16) & 0xff));
+    // 越界夹紧
+    expect(tempColorAt(-5)).toBe(tempColorAt(0));
+    expect(tempColorAt(120)).toBe(tempColorAt(100));
   });
 });

@@ -59,7 +59,6 @@ export class ElectronCoreWidget {
   private readonly orbitRing: Phaser.GameObjects.Arc;
   private readonly shieldArc: Phaser.GameObjects.Graphics;
   /** 价电子的光晕层与本体，两层一一对应。 */
-  private readonly dotGlows: Phaser.GameObjects.Arc[] = [];
   private readonly dots: Phaser.GameObjects.Arc[] = [];
   private readonly freeDots: Phaser.GameObjects.Arc[] = [];
   private readonly nucleus: Phaser.GameObjects.Arc;
@@ -100,10 +99,12 @@ export class ElectronCoreWidget {
     // 护盾环（金色弧，按护盾值绘制）
     this.shieldArc = scene.add.graphics().setDepth(depth + 1);
 
-    // 原子核
-    this.nucleus = scene.add.circle(cx, cy, radius * 0.42, 0x67e8f9, 0.9).setDepth(depth + 2);
-    this.nucleusHi = scene.add.circle(cx - radius * 0.12, cy - radius * 0.14, radius * 0.17, 0xffffff, 0.5)
-      .setBlendMode(Phaser.BlendModes.ADD).setDepth(depth + 3);
+    // 原子核（勾线语言，2026-10-25 用户指令）：深底 + 亮描边 + 中心小亮点，
+    // 取代原先的实心辉光核 + ADD 白色高光（与本作实体「深色底 + 霓虹勾线」统一）
+    this.nucleus = scene.add.circle(cx, cy, radius * 0.42, 0x0b1e2d, 0.85)
+      .setStrokeStyle(2.5, 0x67e8f9, 1)
+      .setDepth(depth + 2);
+    this.nucleusHi = scene.add.circle(cx, cy, radius * 0.16, 0x67e8f9, 0.9).setDepth(depth + 3);
 
     this.countText = scene.add.text(cx, cy, '', {
       color: '#FFFFFF', fontFamily: 'monospace', fontSize: `${Math.round(radius * 0.62)}px`, fontStyle: 'bold'
@@ -132,19 +133,15 @@ export class ElectronCoreWidget {
     const dotR = Math.max(2.6, this.r * 0.13);
     dots.forEach((dot, i) => {
       const arc = this.dots[i];
-      const glow = this.dotGlows[i];
       const px = this.cx + dot.x;
       const py = this.cy + dot.y;
       arc.setVisible(true).setPosition(px, py);
-      glow.setVisible(true).setPosition(px, py);
       if (dot.active) {
+        // 勾线语言：白芯 + 态色描边（原背后的 ADD 软光斑随勾线化退役）
         arc.setRadius(dotR).setFillStyle(0xffffff, 1).setStrokeStyle(1.6, state.ringColor, 1);
-        glow.setRadius(dotR * 2.1).setFillStyle(state.ringColor, profile.glowAlpha * 0.4);
-        glow.setScale(1 + 0.18 * Math.sin(this.phase * 2 + i));
       } else {
         // 失去的价电子：空心剪影，让"缺了几颗"一眼可见
         arc.setRadius(dotR * 0.82).setFillStyle(0x0b1e2d, 0.85).setStrokeStyle(1.2, state.ringColor, 0.28);
-        glow.setVisible(false);
       }
     });
 
@@ -182,7 +179,9 @@ export class ElectronCoreWidget {
     }
 
     // 原子核与数字（Text.setText 会重光栅化，值没变就别碰）
-    this.nucleus.setFillStyle(state.coreColor, 0.9);
+    // 勾线语言：描边与中心亮点跟随核色，填充保持深底
+    this.nucleus.setStrokeStyle(2.5, state.coreColor, 1);
+    this.nucleusHi.setFillStyle(state.coreColor, 0.9);
     const countLabel = String(Math.max(0, Math.round(state.valence)));
     if (this.countText.text !== countLabel) this.countText.setText(countLabel);
     const label = `${Math.max(0, Math.round(state.maxValence))}`;
@@ -196,18 +195,12 @@ export class ElectronCoreWidget {
   }
 
   private ensureDotCapacity(need: number): void {
-    const profile = getVisualProfile();
     while (this.dots.length < need) {
-      const glow = this.scene.add.circle(this.cx, this.cy, 6, 0x67e8f9, profile.glowAlpha * 0.35)
-        .setBlendMode(Phaser.BlendModes.ADD).setDepth(11);
-      const arc = this.scene.add.circle(this.cx, this.cy, 3, 0xffffff, 1).setDepth(13);
-      this.dotGlows.push(glow);
-      this.dots.push(arc);
+      this.dots.push(this.scene.add.circle(this.cx, this.cy, 3, 0xffffff, 1).setDepth(13));
     }
     // 多余的隐藏而非销毁（上限受 MAX_VALENCE_DOTS 约束，数量恒定）
     for (let i = need; i < this.dots.length; i += 1) {
       this.dots[i].setVisible(false);
-      this.dotGlows[i].setVisible(false);
     }
   }
 

@@ -35,6 +35,31 @@ import {
 let persistentTouchEnabled = false;
 
 /** 仅是值变化时才 setText（Phaser Text.setText 会无条件重光栅化画布，每帧调用是严重 CPU 浪费）。 */
+/** 温度→颜色连续渐变（用户 2026-10-25）：档位锚点间 RGB 线性插值。 */
+export function tempColorAt(temp: number): number {
+  const stops: Array<[number, number]> = [
+    [0, STATE_COLORS.tempCold],
+    [20, STATE_COLORS.tempStable],
+    [60, STATE_COLORS.tempOverheat],
+    [80, STATE_COLORS.tempCritical],
+    [95, STATE_COLORS.tempMeltdown],
+    [100, STATE_COLORS.tempMeltdown]
+  ];
+  const t = Phaser.Math.Clamp(temp, 0, 100);
+  for (let i = 1; i < stops.length; i += 1) {
+    if (t <= stops[i][0]) {
+      const [t0, c0] = stops[i - 1];
+      const [t1, c1] = stops[i];
+      const k = t1 === t0 ? 0 : (t - t0) / (t1 - t0);
+      const lerp = (a: number, b: number): number => Math.round(Phaser.Math.Linear(a, b, k));
+      return (lerp((c0 >> 16) & 0xff, (c1 >> 16) & 0xff) << 16)
+        | (lerp((c0 >> 8) & 0xff, (c1 >> 8) & 0xff) << 8)
+        | lerp(c0 & 0xff, c1 & 0xff);
+    }
+  }
+  return STATE_COLORS.tempMeltdown;
+}
+
 function setTextSafe(text: Phaser.GameObjects.Text | Phaser.GameObjects.BitmapText, value: string): void {
   if (text.text !== value) text.setText(value);
 }
@@ -213,7 +238,8 @@ export class UIScene extends Phaser.Scene {
     // 但元素占位必须按屏宽封顶（见 hudMaxWidth 注释）。
     this.ehpBarW = hudMaxWidth((this.isMobile ? 260 : 340) * s, W, this.isMobile ? 0.36 : 0.26);
     const barX = 40 * s;
-    const coreR = Math.min((this.isMobile ? 26 : 32) * s, W * 0.028);
+    // 勾线化重绘伴随增大约 40%（用户 2026-10-25：原尺寸偏小）
+    const coreR = Math.min((this.isMobile ? 36 : 44) * s, W * 0.04);
     // 底部状态栏**固定贴屏幕下沿**（用户指令 2026-10-17）。
     // 原实现让 barY 跟随摇杆位置上下浮动：同一局里只要摇杆半径或触控布局有变化，
     // 血条/核心/冲刺提示这一整组元素就会整体位移；再加上不同文本行数（提示文字
@@ -534,7 +560,9 @@ export class UIScene extends Phaser.Scene {
     const tempH = Math.max(0.5, (this.thermoH - 4 * this.s) * roundedRatio);
     if (this.tempFill.height !== tempH) this.tempFill.height = tempH;
     const tempState = TEMP_STATES.find((s) => gameState.temperature < s.max) ?? TEMP_STATES[TEMP_STATES.length - 1];
-    const fillColor = gameState.temperature >= 95 ? STATE_COLORS.tempMeltdown : gameState.temperature >= 80 ? STATE_COLORS.tempCritical : gameState.temperature >= 60 ? STATE_COLORS.tempOverheat : gameState.temperature >= 20 ? STATE_COLORS.tempStable : STATE_COLORS.tempCold;
+    // 填充随温度**连续渐变**（用户 2026-10-25）：冷→稳→过热→临界→熔毁
+    // 在相邻档间线性插值，取代原先的四段跳变；描边同步（勾线语言）。
+    const fillColor = tempColorAt(gameState.temperature);
     if (this.tempFill.fillColor !== fillColor) {
       this.tempFill.fillColor = fillColor;
       this.tempFill.setStrokeStyle(2, fillColor, 1);
