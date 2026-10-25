@@ -261,7 +261,11 @@ export class FxPool {
     const q = this.scaledCount(n);
     const speed = o.speed ?? 2.2;
     const up = o.up ?? 0;
-    const g = (o.g ?? 0) * s;
+    // g 按 FxOpts 的声明取**绝对 px/s²**，不乘尺寸 s：调用方（shatterAt 的
+    // 900 / 击杀晶体的 700）都是按「温和下坠」标定的绝对值。曾按 `* s` 缩放，
+    // 命中时 s≈168 ⇒ 有效重力 151200 px/s²、末速 5 万 px/s——整批碎片
+    // 0.1s 内 streak 出屏幕底部，读作「一团光雾快速向下飞出视野」。
+    const g = o.g ?? 0;
     const life = o.life ?? 0.35;
     const size = (s / 64) * (o.size ?? 0.45);
     for (let i = 0; i < q; i += 1) {
