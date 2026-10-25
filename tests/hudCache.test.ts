@@ -1,0 +1,214 @@
+import { describe, expect, it } from 'vitest';
+import type Phaser from 'phaser';
+import { HudCache, buildHudSignature } from '../src/game/ui/HudCache';
+
+/**
+ * 渲染重构 M2（HUD 缓存纹理）的行为测试。
+ *
+ * 用假场景/假 DynamicTexture 执行真实的 add/flush/destroy 路径：
+ * 「移出显示列表」「脏了才重画」「隐藏成员跳过」「SHUTDOWN 清理」都可断言。
+ * buildHudSignature 是纯函数，直接测量化粒度。
+ */
+
+interface FakeObject {
+  type: string;
+  visible: boolean;
+  destroyed: boolean;
+  setVisible(v: boolean): FakeObject;
+  destroy(): void;
+}
+
+function makeObj(type: string): FakeObject {
+  const o: FakeObject = {
+    type,
+    visible: true,
+    destroyed: false,
+    setVisible(v: boolean) {
+      o.visible = v;
+      return o;
+    },
+    destroy() {
+      o.destroyed = true;
+    }
+  };
+  return o;
+}
+
+function makeFakeScene() {
+  const displayList: FakeObject[] = [];
+  const removed: FakeObject[] = [];
+  const drawn: FakeObject[] = [];
+  let clears = 0;
+  let textureDestroyed = false;
+  const listeners = new Map<string, Array<() => void>>();
+  const events = {
+    on: (e: string, fn: () => void) => {
+      const list = listeners.get(e) ?? [];
+      list.push(fn);
+      listeners.set(e, list);
+    },
+    once: (e: string, fn: () => void) => events.on(e, fn),
+    off: (e: string, fn: () => void) => {
+      const list = listeners.get(e) ?? [];
+      const at = list.indexOf(fn);
+      if (at >= 0) list.splice(at, 1);
+    },
+    emit: (e: string) => {
+      for (const fn of listeners.get(e) ?? []) fn();
+    }
+  };
+  const img: { destroyed: boolean; setOrigin(): unknown; setDepth(): unknown; destroy(): void } = {
+    destroyed: false,
+    setOrigin: () => img,
+    setDepth: () => img,
+    destroy: () => {
+      img.destroyed = true;
+    }
+  };
+  const scene = {
+    events,
+    children: {
+      remove(o: unknown) {
+        const at = displayList.indexOf(o as FakeObject);
+        if (at >= 0) displayList.splice(at, 1);
+        removed.push(o as FakeObject);
+      }
+    },
+    textures: {
+      exists: () => false,
+      remove: () => {},
+      addDynamicTexture: () => ({
+        clear: () => {
+          clears += 1;
+        },
+        draw: (o: unknown) => {
+          drawn.push(o as FakeObject);
+        },
+        destroy: () => {
+          textureDestroyed = true;
+        }
+      })
+    },
+    add: {
+      image: () => img
+    }
+  } as unknown as Phaser.Scene;
+  return {
+    scene,
+    displayList,
+    removed,
+    drawn,
+    stats: () => ({ clears, textureDestroyed, imageDestroyed: img.destroyed }),
+    emit: events.emit
+  };
+}
+
+function setup() {
+  const f = makeFakeScene();
+  const cache = new HudCache(f.scene, 'ui-hud-cache', 1920, 864, 11.9);
+  return { cache, ...f };
+}
+
+describe('HudCache 成员管理', () => {
+  it('add() 把成员移出显示列表（主渲染通道不再遍历它）', () => {
+    const { cache, removed } = setup();
+    const o = makeObj('Rectangle');
+    cache.add(o as never);
+    expect(removed).toContain(o);
+    expect(removed.length).toBe(1);
+  });
+
+  it('flush 在 PRE_RENDER 时执行：clear + 可见成员逐个盖章', () => {
+    const { cache, drawn, emit } = setup();
+    const a = cache.add(makeObj('Rectangle') as never);
+    cache.add(makeObj('BitmapText') as never);
+    const hidden = makeObj('Text');
+    hidden.setVisible(false);
+    cache.add(hidden as never);
+    emit('prerender');
+    expect(drawn).toEqual([a, expect.any(Object)]);
+    expect(drawn).not.toContain(hidden);
+    void a;
+  });
+
+  it('非脏帧零重画（clear/draw 都不再调用）', () => {
+    const { cache, drawn, emit } = setup();
+    cache.add(makeObj('Rectangle') as never);
+    emit('prerender');
+    const drawnAfterFirst = drawn.length;
+    emit('prerender');
+    emit('prerender');
+    expect(drawn.length).toBe(drawnAfterFirst);
+  });
+
+  it('markDirty 后下一帧重画全部成员', () => {
+    const { cache, drawn, emit } = setup();
+    cache.add(makeObj('Rectangle') as never);
+    emit('prerender');
+    const first = drawn.length;
+    expect(first).toBe(1);
+    cache.markDirty();
+    emit('prerender');
+    expect(drawn.length).toBe(2);
+  });
+
+  it('SHUTDOWN：解除挂钩、销毁纹理/呈现 Image/全部成员（移出显示列表的成员不会被场景销毁）', () => {
+    const { cache, scene, drawn, emit, stats } = setup();
+    const member = makeObj('Rectangle');
+    cache.add(member as never);
+    emit('shutdown');
+    expect(stats().textureDestroyed).toBe(true);
+    expect(stats().imageDestroyed).toBe(true);
+    expect(member.destroyed).toBe(true);
+    const drawnAt = drawn.length;
+    cache.markDirty();
+    emit('prerender');
+    expect(drawn.length).toBe(drawnAt);
+    void scene;
+  });
+});
+
+describe('buildHudSignature 量化粒度（纯函数）', () => {
+  const base = {
+    ehp: 100, ehpMax: 106, shieldHp: 0, valence: 1, maxValence: 5,
+    freeElectrons: 0, maxFreeElectrons: 5, mode: 'reduced', coupons: 0,
+    temperature: 20, samples: 0, bagCapacity: 120, carriedGearCount: 0,
+    reactionLayers: 0, dashCd: 0, dashReadyLabel: 'r1', boonChipKey: '', bossSig: ''
+  };
+
+  it('温度 0.5° 桶内的抖动不触发重画，跨桶触发（round 边界在 .25/.75）', () => {
+    const a = buildHudSignature({ ...base, temperature: 20.1 });
+    const b = buildHudSignature({ ...base, temperature: 20.2 });
+    expect(a).toBe(b);
+    const c = buildHudSignature({ ...base, temperature: 20.3 });
+    expect(a).not.toBe(c);
+  });
+
+  it('冲刺冷却 0.1s 粒度；就绪态用文案区分（移动端/桌面）', () => {
+    expect(buildHudSignature({ ...base, dashCd: 1.02 }))
+      .toBe(buildHudSignature({ ...base, dashCd: 1.04 }));
+    expect(buildHudSignature({ ...base, dashCd: 1.02 }))
+      .not.toBe(buildHudSignature({ ...base, dashCd: 1.1 }));
+    expect(buildHudSignature({ ...base, dashCd: 0 }))
+      .not.toBe(buildHudSignature({ ...base, dashCd: 0, dashReadyLabel: 'r2' }));
+  });
+
+  it('血量/护盾向上取整（与显示的 Math.ceil 一致）', () => {
+    expect(buildHudSignature({ ...base, ehp: 99.2 }))
+      .toBe(buildHudSignature({ ...base, ehp: 99.9 }));
+    expect(buildHudSignature({ ...base, shieldHp: 0.3 }))
+      .toBe(buildHudSignature({ ...base, shieldHp: 0.9 }));
+    expect(buildHudSignature({ ...base, shieldHp: 0.3 }))
+      .not.toBe(buildHudSignature({ ...base, shieldHp: 1.2 }));
+  });
+
+  it('每个驱动字段都参与签名（改任一字段必变）', () => {
+    const keys = Object.keys(base) as Array<keyof typeof base>;
+    for (const k of keys) {
+      const v = base[k];
+      const alt = typeof v === 'number' ? v + 1 : `${v}x`;
+      const mutated = { ...base, [k]: alt };
+      expect(buildHudSignature(mutated), `字段 ${k} 应参与签名`).not.toBe(buildHudSignature(base));
+    }
+  });
+});

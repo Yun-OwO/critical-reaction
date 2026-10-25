@@ -18,6 +18,7 @@ import { BALANCE } from '../data/balance';
 import { getSettings } from '../state/SettingsState';
 import { describeLoad } from '../combat/load';
 import { HUD_FONT } from '../visual/bitmapFont';
+import { HudCache, buildHudSignature } from '../ui/HudCache';
 import {
   computeGeometryScale,
   computeTouchControlLayout,
@@ -90,6 +91,14 @@ export class UIScene extends Phaser.Scene {
   private boonChipLayer!: Phaser.GameObjects.Container;
   private boonChipKey = '';
   private hudRightVal = 0;
+  /**
+   * HUD 缓存纹理（渲染重构 M2）：静态面板部件收进一张 DynamicTexture，
+   * 显示层只剩 1 个 Image。脏标记由 refresh() 的签名比对驱动。
+   * 留在缓存外的：逐帧动画/重画件、交互件、渐晕与电子核心（见 HudCache 注释）。
+   */
+  private hudCache!: HudCache;
+  /** 上帧的 HUD 签名（值变 ⇔ 画面必变才重画缓存）。 */
+  private hudSig = '';
   /** 开发者调试叠层：右上角 FPS / 敌人数 / 碰撞箱状态（设置面板「开发者」页开关） */
   private devOverlayText!: Phaser.GameObjects.Text;
   /** 叠层文本上次重画的时刻（毫秒）—— 见 updateDevOverlay 里的节流说明。 */
@@ -188,6 +197,12 @@ export class UIScene extends Phaser.Scene {
     // ---- 屏幕外单位指示器 ----
     this.indicatorGfx = this.add.graphics().setDepth(3);
 
+    // ---- HUD 缓存纹理（M2）：以下登记进缓存的部件不再各占一个显示对象 ----
+    // 深度 11.9：压住渐晕(1,2)/指示器(3)，让位给逐帧的电子核心(11–16)。
+    // 逐帧动画件（温度状态标签、事件横幅、电子增量、武器提示）不进缓存。
+    this.hudCache = new HudCache(this, 'ui-hud-cache', W, H, 11.9);
+    const hc = this.hudCache;
+
     // ---- 左下：EHP 血条 + 价电子 + 自由电子 ----
     // 宽度按屏宽封顶：移动端 s 最高 1.6 倍，若把 260 直接乘上去，
     // 窄屏上血条会连同右侧的数值一起顶出屏幕。字变大是为可读性，
@@ -204,19 +219,19 @@ export class UIScene extends Phaser.Scene {
     // 血条底缘下方还有一整行 dashText（约 32px + 间距），上界退一档保证它不出屏。
     const barBottomLimit = H - 8 * s - 32 - 14 * s;
     const barTopLimit = Math.min(barY, barBottomLimit);
-    this.add.rectangle(barX - 3 * s, barY - 3 * s, this.ehpBarW + 6 * s, 26 * s, BASE_COLORS.panel, 0.72)
-      .setStrokeStyle(1.5, BASE_COLORS.panelEdge, 0.9).setDepth(9).setOrigin(0, 0);
-    this.add.rectangle(barX, barY, this.ehpBarW, 20 * s, 0x0b1e2d, 0.9)
-      .setOrigin(0, 0).setDepth(10);
-    this.ehpBarFill = this.add.rectangle(barX + 1, barY + 1, this.ehpBarW - 2, 18 * s, STATE_COLORS.tempCold, 1)
-      .setOrigin(0, 0).setDepth(11);
-    this.shieldBarFill = this.add.rectangle(barX + 1, barY - 6 * s, this.ehpBarW - 2, 5 * s, STATE_COLORS.shield, 0.95)
-      .setOrigin(0, 0).setDepth(11);
+    hc.add(this.add.rectangle(barX - 3 * s, barY - 3 * s, this.ehpBarW + 6 * s, 26 * s, BASE_COLORS.panel, 0.72)
+      .setStrokeStyle(1.5, BASE_COLORS.panelEdge, 0.9).setDepth(9).setOrigin(0, 0));
+    hc.add(this.add.rectangle(barX, barY, this.ehpBarW, 20 * s, 0x0b1e2d, 0.9)
+      .setOrigin(0, 0).setDepth(10));
+    this.ehpBarFill = hc.add(this.add.rectangle(barX + 1, barY + 1, this.ehpBarW - 2, 18 * s, STATE_COLORS.tempCold, 1)
+      .setOrigin(0, 0).setDepth(11));
+    this.shieldBarFill = hc.add(this.add.rectangle(barX + 1, barY - 6 * s, this.ehpBarW - 2, 5 * s, STATE_COLORS.shield, 0.95)
+      .setOrigin(0, 0).setDepth(11));
     // 哈迪斯式血量：条右侧纯数值（护盾以 +N 追加），不再写句子
     // 位图字体：同一张图集，多个读数共用一张纹理，不再逐字段中断批处理。
     // 字号与位置与改造前完全一致（UI 基线冻结），只是渲染方式换了。
-    this.hpValText = this.add.bitmapText(barX + this.ehpBarW + 14 * s, barY + 10 * s, HUD_FONT, '', Math.round(15 * fs))
-      .setOrigin(0, 0.5).setDepth(12).setTint(0xffffff);
+    this.hpValText = hc.add(this.add.bitmapText(barX + this.ehpBarW + 14 * s, barY + 10 * s, HUD_FONT, '', Math.round(15 * fs))
+      .setOrigin(0, 0.5).setDepth(12).setTint(0xffffff));
 
     // ---- 电子轨道生命核心（§14.3）：置于血条左上方，成为左下角的视觉锚点 ----
     const coreX = barX + coreR + 4 * s;
@@ -224,23 +239,23 @@ export class UIScene extends Phaser.Scene {
     this.electronCore = new ElectronCoreWidget(this, coreX, coreY, coreR);
 
     // 哈迪斯式紧凑数值：图标+数值（细节全部收进状态面板 ☰）
-    this.electronValText = this.add.bitmapText(coreX + coreR + 12 * s, coreY, HUD_FONT, '', Math.round(16 * fs))
-      .setOrigin(0, 0.5).setDepth(12).setTint(0xffffff);
-    this.modeChipText = this.add.text(coreX + coreR + 84 * s, coreY, '', {
+    this.electronValText = hc.add(this.add.bitmapText(coreX + coreR + 12 * s, coreY, HUD_FONT, '', Math.round(16 * fs))
+      .setOrigin(0, 0.5).setDepth(12).setTint(0xffffff));
+    this.modeChipText = hc.add(this.add.text(coreX + coreR + 84 * s, coreY, '', {
       color: '#FF8A4C', fontFamily: 'monospace', fontSize: `${Math.round(14 * fs)}px`, fontStyle: 'bold'
-    }).setOrigin(0, 0.5).setDepth(12);
+    }).setOrigin(0, 0.5).setDepth(12));
 
     // 样本读数（局内货币）：必须常驻可见，否则整个投资闭环玩家算不清账。
     // 放在模式芯片正下方，不挤占温度计那一列。
-    this.couponText = this.add.bitmapText(coreX + coreR + 84 * s, coreY + 20 * s, HUD_FONT, '', Math.round(13 * fs))
-      .setOrigin(0, 0.5).setDepth(12).setTint(0x67e8f9);
+    this.couponText = hc.add(this.add.bitmapText(coreX + coreR + 84 * s, coreY + 20 * s, HUD_FONT, '', Math.round(13 * fs))
+      .setOrigin(0, 0.5).setDepth(12).setTint(0x67e8f9));
 
     // dashText 跟着血条底缘走：直接写 barY + 34*s 在 20:9（H=864）上会
     // 距底仅 27px，触屏端再被摇杆/按钮区吃掉就直接出屏。
     // 改成贴着血条底缘下方固定位移，与 barY 的钳制联动。
-    this.dashText = this.add.text(barX, Math.min(barTopLimit + 34 * s, H - 8 * s - 30), '', {
+    this.dashText = hc.add(this.add.text(barX, Math.min(barTopLimit + 34 * s, H - 8 * s - 30), '', {
       color: '#9FD8E8', fontFamily: 'monospace', fontSize: `${Math.round(13 * fs)}px`
-    }).setDepth(12);
+    }).setDepth(12));
 
     // 右下染料槽芯片已移除（v0.2.2：进化等级改由状态面板与主槽徽标呈现）
 
@@ -255,13 +270,13 @@ export class UIScene extends Phaser.Scene {
       : thermoTop + thermoNatural;
     const thermoH = Phaser.Math.Clamp(thermoBottomLimit - thermoTop, 64 * s, thermoNatural);
     const thermoBottom = thermoTop + thermoH;
-    this.add.rectangle(thermoX - 2 * s, thermoTop - 2 * s, 22 * s, thermoH + 4 * s, 0x06131e, 0.72)
-      .setStrokeStyle(1.5, 0x2a6080, 0.9).setDepth(9).setOrigin(0, 0);
-    this.add.rectangle(thermoX, thermoTop, 18 * s, thermoH, 0x0b1e2d, 0.9)
-      .setOrigin(0, 0).setDepth(10);
-    this.tempFill = this.add.rectangle(thermoX + 2 * s, thermoBottom - 2 * s, 14 * s, thermoH - 4 * s, 0x5CFFB1, 1)
-      .setOrigin(0, 1).setDepth(11);
-    this.tempTicks = this.add.graphics().setDepth(12);
+    hc.add(this.add.rectangle(thermoX - 2 * s, thermoTop - 2 * s, 22 * s, thermoH + 4 * s, 0x06131e, 0.72)
+      .setStrokeStyle(1.5, 0x2a6080, 0.9).setDepth(9).setOrigin(0, 0));
+    hc.add(this.add.rectangle(thermoX, thermoTop, 18 * s, thermoH, 0x0b1e2d, 0.9)
+      .setOrigin(0, 0).setDepth(10));
+    this.tempFill = hc.add(this.add.rectangle(thermoX + 2 * s, thermoBottom - 2 * s, 14 * s, thermoH - 4 * s, 0x5CFFB1, 1)
+      .setOrigin(0, 1).setDepth(11));
+    this.tempTicks = hc.add(this.add.graphics().setDepth(12));
     for (const t of [40, 60, 80, 95]) {
       const ty = thermoBottom - (thermoH - 4 * s) * (t / 100);
       const major = t === 80 || t === 95;
@@ -272,8 +287,10 @@ export class UIScene extends Phaser.Scene {
       this.tempTicks.strokePath();
     }
     // 温度读数用位图字体（纯数字 + °）；状态标签含中文，仍走 Text。
-    this.tempLabel = this.add.bitmapText(thermoX + 9 * s, thermoTop - 26 * s, HUD_FONT, '', Math.round(14 * fs))
-      .setOrigin(0.5).setDepth(12).setTint(0x67e8f9);
+    this.tempLabel = hc.add(this.add.bitmapText(thermoX + 9 * s, thermoTop - 26 * s, HUD_FONT, '', Math.round(14 * fs))
+      .setOrigin(0.5).setDepth(12).setTint(0x67e8f9));
+    // 温度状态标签**不进缓存**：≥80° 时有逐帧 alpha 脉冲（"快炸了"的节奏感），
+    // 缓存会把它冻成静止帧。
     this.tempStateLabel = this.add.text(thermoX + 9 * s, thermoBottom + 8 * s, '', {
       color: '#5CFFB1', fontFamily: 'monospace', fontSize: `${Math.round(12 * fs)}px`
     }).setOrigin(0.5).setDepth(12);
@@ -282,19 +299,21 @@ export class UIScene extends Phaser.Scene {
     // 两侧各留 160*s 的对称余量；窄屏上 W-320*s 会退化成负数或极小值，
     // 故再按屏宽比例封一个下限，保证血条在窄屏上仍然可读。
     const bossBarW = Math.max(Math.min(620 * s, W - 320 * s), W * 0.42);
-    this.bossNameText = this.add.text(W / 2, 56 * s, '', {
+    this.bossNameText = hc.add(this.add.text(W / 2, 56 * s, '', {
       color: '#E0AAFF', fontFamily: 'monospace', fontSize: `${Math.round(16 * fs)}px`, fontStyle: 'bold'
-    }).setOrigin(0.5).setDepth(12).setVisible(false);
-    this.bossBarBg = this.add.rectangle(W / 2, 82 * s, bossBarW, 14 * s, 0x06131e, 0.8)
-      .setStrokeStyle(1.5, 0x9d4edd, 0.95).setDepth(11).setOrigin(0.5, 0).setVisible(false);
-    this.bossBarFill = this.add.rectangle(W / 2 - bossBarW / 2 + 2, 82 * s + 2, bossBarW - 4, 10 * s, 0x9d4edd, 1)
-      .setOrigin(0, 0).setDepth(12).setVisible(false);
+    }).setOrigin(0.5).setDepth(12).setVisible(false));
+    this.bossBarBg = hc.add(this.add.rectangle(W / 2, 82 * s, bossBarW, 14 * s, 0x06131e, 0.8)
+      .setStrokeStyle(1.5, 0x9d4edd, 0.95).setDepth(11).setOrigin(0.5, 0).setVisible(false));
+    this.bossBarFill = hc.add(this.add.rectangle(W / 2 - bossBarW / 2 + 2, 82 * s + 2, bossBarW - 4, 10 * s, 0x9d4edd, 1)
+      .setOrigin(0, 0).setDepth(12).setVisible(false));
     for (let i = 0; i < 3; i += 1) {
-      const pip = this.add.circle(W / 2 - 24 * s + i * 24 * s, 104 * s, 5 * s, 0x9d4edd, 0.25)
-        .setStrokeStyle(1.5, 0xe0aaff, 0.9).setDepth(12).setVisible(false);
+      const pip = hc.add(this.add.circle(W / 2 - 24 * s + i * 24 * s, 104 * s, 5 * s, 0x9d4edd, 0.25)
+        .setStrokeStyle(1.5, 0xe0aaff, 0.9).setDepth(12).setVisible(false));
       this.bossPhasePips.push(pip);
     }
 
+    // 三个瞬态提示（事件横幅/电子增量/武器切换）**不进缓存**：出场即 tween 动画
+    //（淡入淡出/缩放），缓存会冻住动画；且平时 alpha 0，常驻成本为零。
     this.eventText = this.add.text(W / 2, 140 * s, '', {
       color: '#FDE047', fontFamily: 'monospace', fontSize: `${Math.round(22 * fs)}px`
     }).setOrigin(0.5).setAlpha(0).setDepth(12);
@@ -304,15 +323,15 @@ export class UIScene extends Phaser.Scene {
       color: '#A0A0A0', fontFamily: 'monospace', fontSize: `${Math.round(14 * fs)}px`
     }).setOrigin(0.5, 1).setAlpha(0).setDepth(12);
     // 哈迪斯式祝福列：左缘垂直图标芯片（菱形底 + 图标 + 等级徽标）
-    this.boonChipLayer = this.add.container(0, 0).setDepth(12);
+    this.boonChipLayer = hc.add(this.add.container(0, 0).setDepth(12));
     this.boonChipKey = '';
     // 哈迪斯式右下数值行：样本 ◆ / 负载 ▲ / 催化 ✦（右对齐链，图标+数值）
-    this.sampleValText = this.add.bitmapText(this.hudRightVal, H - 22 * s, HUD_FONT, '', Math.round(14 * fs))
-      .setOrigin(1, 1).setDepth(12).setTint(0xfde047);
-    this.loadValText = this.add.bitmapText(this.hudRightVal, H - 22 * s, HUD_FONT, '', Math.round(14 * fs))
-      .setOrigin(1, 1).setDepth(12).setTint(0xd4e8ee);
-    this.catalValText = this.add.bitmapText(this.hudRightVal, H - 22 * s, HUD_FONT, '', Math.round(14 * fs))
-      .setOrigin(1, 1).setDepth(12).setTint(0x5cffb1);
+    this.sampleValText = hc.add(this.add.bitmapText(this.hudRightVal, H - 22 * s, HUD_FONT, '', Math.round(14 * fs))
+      .setOrigin(1, 1).setDepth(12).setTint(0xfde047));
+    this.loadValText = hc.add(this.add.bitmapText(this.hudRightVal, H - 22 * s, HUD_FONT, '', Math.round(14 * fs))
+      .setOrigin(1, 1).setDepth(12).setTint(0xd4e8ee));
+    this.catalValText = hc.add(this.add.bitmapText(this.hudRightVal, H - 22 * s, HUD_FONT, '', Math.round(14 * fs))
+      .setOrigin(1, 1).setDepth(12).setTint(0x5cffb1));
     this.hudRightVal = this.hudRightEdge(W, s);
     this.sampleValText.setPosition(this.hudRightVal, H - 22 * s);
     // 开发者调试叠层：右上角小字（FPS / 敌人数 / 碰撞箱），默认隐藏
@@ -583,6 +602,35 @@ export class UIScene extends Phaser.Scene {
         }
       }
     }
+
+    // ---- HUD 缓存的脏标记：签名比对（见 fx 上方 HudCache 注释）----
+    // 签名变 ⇔ 缓存内容必变 → 才重画整张缓存纹理；典型帧零重画。
+    // Boss 段用上一帧的 refreshBossBar 结果（refreshBossBar 在 refresh 之后跑），
+    // Boss 出现/掉电子会晚一帧触发重画，肉眼不可察。
+    const sig = buildHudSignature({
+      ehp: gameState.ehp,
+      ehpMax: gameState.ehpMax,
+      shieldHp: gameState.shieldHp,
+      valence: gameState.valence,
+      maxValence: gameState.maxValence,
+      freeElectrons: gameState.freeElectrons,
+      maxFreeElectrons: gameState.maxFreeElectrons,
+      mode: gameState.mode,
+      coupons: gameState.coupons,
+      temperature: gameState.temperature,
+      samples: gameState.samples,
+      bagCapacity: gameState.bagCapacity,
+      carriedGearCount: gameState.carriedGear.length,
+      reactionLayers: gameState.reactionLayers,
+      dashCd: gameState.dashCd,
+      dashReadyLabel: this.isMobile ? 'r1' : 'r2',
+      boonChipKey: this.boonChipKey,
+      bossSig: this.bossSig
+    });
+    if (sig !== this.hudSig) {
+      this.hudSig = sig;
+      this.hudCache.markDirty();
+    }
   }
 
   /**
@@ -598,11 +646,15 @@ export class UIScene extends Phaser.Scene {
     this.bossBarBg.setVisible(show);
     this.bossBarFill.setVisible(show);
     this.bossPhasePips.forEach((p) => p.setVisible(show));
+    // Boss 段签名（供 HUD 缓存脏标记；refresh 在本方法之前跑，晚一帧生效）
+    const count = boss && show && gs ? this.countBossElectrons(gs) : 0;
+    this.bossSig = boss && show
+      ? `${boss.config.name}:${count}:${this.bossMaxElectrons}:${boss.phase}`
+      : '';
     if (!boss || !show) return;
     const total = boss.config ? 1 : 1;
     void total;
     this.bossNameText.setText(boss.config.name);
-    const count = gs ? this.countBossElectrons(gs) : 0;
     const maxCount = this.bossMaxElectrons ?? Math.max(1, count);
     if (count > (this.bossMaxElectrons ?? 0)) this.bossMaxElectrons = count;
     const ratio = Phaser.Math.Clamp(count / Math.max(1, maxCount), 0, 1);
@@ -613,6 +665,8 @@ export class UIScene extends Phaser.Scene {
   }
 
   private bossMaxElectrons = 0;
+  /** Boss 现场签名（名称/电子数/阶段），refreshBossBar 每帧写入、refresh 消费。 */
+  private bossSig = '';
 
   private countBossElectrons(gs: GameSceneRef): number {
     // 通过运行时 Boss 对象读取轨道电子总数（GameScene.bossElectronCount 的等价内联）
