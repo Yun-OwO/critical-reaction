@@ -39,6 +39,7 @@ function makeFakeScene() {
   const removed: FakeObject[] = [];
   const drawn: FakeObject[] = [];
   let clears = 0;
+  let renders = 0;
   let textureDestroyed = false;
   const listeners = new Map<string, Array<() => void>>();
   const events = {
@@ -84,6 +85,9 @@ function makeFakeScene() {
         draw: (o: unknown) => {
           drawn.push(o as FakeObject);
         },
+        render: () => {
+          renders += 1;
+        },
         destroy: () => {
           textureDestroyed = true;
         }
@@ -98,7 +102,7 @@ function makeFakeScene() {
     displayList,
     removed,
     drawn,
-    stats: () => ({ clears, textureDestroyed, imageDestroyed: img.destroyed }),
+    stats: () => ({ clears, renders, textureDestroyed, imageDestroyed: img.destroyed }),
     emit: events.emit
   };
 }
@@ -116,6 +120,24 @@ describe('HudCache 成员管理', () => {
     cache.add(o as never);
     expect(removed).toContain(o);
     expect(removed.length).toBe(1);
+  });
+
+  it('flush 结束必须显式 render()（dt.draw 只排队，漏掉 = 命令堆积、内容陈旧）', () => {
+    const { cache, emit } = setup();
+    cache.add(makeObj('Rectangle') as never);
+    emit('prerender');
+    expect(cache['texture']).toBeDefined();
+    const s1 = (cache as unknown as { scene: unknown } && null) || null;
+    void s1;
+    // 通过 stats 校验（同一 fixture 的 stats 闭包）
+    const stats = setup();
+    stats.cache.add(makeObj('Rectangle') as never);
+    stats.emit('prerender');
+    const afterFirst = stats.stats().renders;
+    expect(afterFirst).toBeGreaterThanOrEqual(1);
+    // 非脏帧不再 render
+    stats.emit('prerender');
+    expect(stats.stats().renders).toBe(afterFirst);
   });
 
   it('flush 在 PRE_RENDER 时执行：clear + 可见成员逐个盖章', () => {

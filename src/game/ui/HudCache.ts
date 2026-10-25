@@ -148,6 +148,12 @@ export class HudCache {
       // dt.draw 不检查 visible：隐藏语义（如 Boss 未出场）在这里显式跳过
       if (m.visible) this.texture.draw(m);
     }
+    // **必须显式 render()**：Phaser 4 的 dt.draw 只是排队命令（commandBuffer），
+    // 文档明说「You must do this in order to see anything drawn to it」。
+    // 漏掉它 = 命令无限堆积（真机实测单局 1.5 万条），纹理内容停留在
+    // 渲染器偶发部分执行的结果上——表现为 HUD 大面积消失/内容陈旧
+    //（2026-10-25 用户上报，commandBuffer 永不排空是铁证）。
+    this.texture.render();
   }
 
   public destroy(): void {
