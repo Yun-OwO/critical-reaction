@@ -100,6 +100,7 @@ import { FxPool, FX_TEX } from '../utils/Fx';
 import { ArcBatch } from '../fx/ArcBatch';
 import { DeathResidue } from '../fx/DeathResidue';
 import { WorldLayer, bakeWorldAtlas, WL_TEX, MemberSprite, DISC_FRAME_PX, DISC_CONTENT_R, type EnemyViewLike } from '../fx/WorldLayer';
+import { ShapeBatch } from '../fx/ShapeBatch';
 import { planIdleSway } from '../fx/presentation';
 import { LoadMonitor } from '../utils/Quality';
 import { generateTerrain } from '../world/biomes';
@@ -185,11 +186,28 @@ interface RuntimeProjectile {
   boost?: number;
 }
 
+/**
+ * 敌方弹体（B2-2a 数据化）：纯数据记录，无显示对象——由 shotBatch（ShapeBatch）
+ * 在 updateEnemyProjectiles 里逐帧 SDF 绘制（填充圆 + 描边圆 + 光晕圆）。
+ * 每颗弹体从 2 个 ADD Arc 对象 → 0（密集弹幕下最多省 ~90 个瞬态对象）。
+ */
 interface RuntimeEnemyProjectile {
-  view: Phaser.GameObjects.Arc;
-  glow: Phaser.GameObjects.Arc;
+  x: number;
+  y: number;
   vx: number;
   vy: number;
+  /** 弹体填充色。 */
+  color: number;
+  /** 弹体半径（px）。 */
+  r: number;
+  /** 描边宽度（px）。 */
+  strokeW: number;
+  /** 描边色。 */
+  strokeColor: number;
+  /** 光晕半径（px）。 */
+  glowR: number;
+  /** 光晕 alpha。 */
+  glowA: number;
 }
 
 interface RoomDoor {
@@ -377,6 +395,13 @@ export class GameScene extends Phaser.Scene {
   private frameParity = 0;
   private orbitSegments = 48;
   private enemyProjectiles: RuntimeEnemyProjectile[] = [];
+  /** 敌方弹体的 SDF 批（B2-2a）：深度 0、动态插入语义（同深度最上），全 ADD。 */
+  private shotBatch: ShapeBatch | null = null;
+
+  /** 弹体数据记录构造（B2-2a：无显示对象）。 */
+  private enemyShotData(x: number, y: number, angle: number, speed: number, color: number, r: number, strokeW: number, strokeColor: number, glowR: number, glowA: number): RuntimeEnemyProjectile {
+    return { x, y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, color, r, strokeW, strokeColor, glowR, glowA };
+  }
   private acidPools: AcidPool[] = [];
   /** 击杀残渣池（搜打撤的「搜」记忆锚点）：撒一次碎屑+焦痕，全部带 TTL 与 FIFO 上限。 */
   private deathResidue!: DeathResidue;
@@ -1886,6 +1911,10 @@ export class GameScene extends Phaser.Scene {
     // 每个显示对象约 0.066 ms，42 个圆就是 2.8 ms，而它们合起来只需要 2 个对象。
     this.arcBatch?.destroy();
     this.arcBatch = new ArcBatch(this, -4, 7, 119);
+    // 敌方弹体 SDF 批（B2-2a）：深度 0 但创建得最晚 = 同深度渲染在最上
+    // （等价旧「运行时动态 add 的 depth-0 对象在共深度对象之上」）
+    this.shotBatch?.destroy();
+    this.shotBatch = new ShapeBatch(this, 192, Phaser.BlendModes.ADD, 0);
     // 世界实体批处理层（M1）：掉落物/贴花/敌人收进 SpriteGPULayer。
     // 必须在 drawGrid 之后创建：掉落带深度 0，靠创建序压在网格之上。
     // 场景重启会重跑 create：先销毁上一轮的层再重建，避免对象翻倍累积。
@@ -4378,8 +4407,8 @@ export class GameScene extends Phaser.Scene {
       p.glow2?.destroy();
     });
     this.projectiles = [];
-    this.enemyProjectiles.forEach((p) => p.view.destroy());
     this.enemyProjectiles = [];
+    this.shotBatch?.begin();
     this.acidPools = [];
     this.deathResidue.clear();
     this.bombs.forEach((p) => p.view.destroy());
@@ -5855,12 +5884,7 @@ export class GameScene extends Phaser.Scene {
             const spread = 0.22;
             for (let i = 0; i < burstCount; i += 1) {
               const angle = baseAngle + (i - (burstCount - 1) / 2) * spread;
-              const shot = this.add.circle(enemy.view.x, enemy.view.y, 5, 0xff8a4c)
-                .setStrokeStyle(2.5, 0xfff7c2)
-                .setBlendMode(Phaser.BlendModes.ADD);
-              const shotGlow = this.add.circle(enemy.view.x, enemy.view.y, 12, 0xff8a4c, 0.15)
-                .setBlendMode(Phaser.BlendModes.ADD);
-              this.enemyProjectiles.push({ view: shot, glow: shotGlow, vx: Math.cos(angle) * 280, vy: Math.sin(angle) * 280 });
+              this.enemyProjectiles.push(this.enemyShotData(enemy.view.x, enemy.view.y, angle, 280, 0xff8a4c, 5, 2.5, 0xfff7c2, 12, 0.15));
             }
             this.playTone(300, 0.08, 'sawtooth', 0.04);
           }
@@ -5965,12 +5989,7 @@ export class GameScene extends Phaser.Scene {
           // 延迟后发射高伤弹
           this.time.delayedCall(400, () => {
             if (!enemy.view.visible) return;
-            const shot = this.add.circle(enemy.view.x, enemy.view.y, 7, 0x38bdf8)
-              .setStrokeStyle(3, 0xe0f2fe)
-              .setBlendMode(Phaser.BlendModes.ADD);
-            const shotGlow = this.add.circle(enemy.view.x, enemy.view.y, 18, 0x38bdf8, 0.2)
-              .setBlendMode(Phaser.BlendModes.ADD);
-            this.enemyProjectiles.push({ view: shot, glow: shotGlow, vx: Math.cos(angle) * 420, vy: Math.sin(angle) * 420 });
+            this.enemyProjectiles.push(this.enemyShotData(enemy.view.x, enemy.view.y, angle, 420, 0x38bdf8, 7, 3, 0xe0f2fe, 18, 0.2));
           });
           this.playSfx('hit-heavy', 0.6); // 语义同 Chemic：敌人攻击音
           this.playTone(600, 0.15, 'sine', 0.06);
@@ -6866,11 +6885,12 @@ export class GameScene extends Phaser.Scene {
   }
 
   private updateEnemyProjectiles(delta: number): void {
+    // B2-2a：弹体无显示对象，先 begin 再逐颗积分 + 碰撞 + SDF 绘制
+    this.shotBatch?.begin();
     this.enemyProjectiles = this.enemyProjectiles.filter((shot) => {
-      const { view } = shot;
+      const view = shot;
       view.x += shot.vx * delta;
       view.y += shot.vy * delta;
-      shot.glow.setPosition(view.x, view.y);
       // 护盾墙拦截
       for (const wall of this.shieldWalls) {
         const dx = view.x - wall.x;
@@ -6883,21 +6903,22 @@ export class GameScene extends Phaser.Scene {
           const hit = this.add.circle(view.x, view.y, 12, 0x67e8f9, 0.7)
             .setBlendMode(Phaser.BlendModes.ADD).setDepth(92);
           this.tweens.add({ targets: hit, scale: 2.2, alpha: 0, duration: 200, onComplete: () => hit.destroy() });
-          shot.glow.destroy();
-          view.destroy();
           return false;
         }
       }
       if (Phaser.Math.Distance.Between(view.x, view.y, this.player.x, this.player.y) < 50) {
-        shot.glow.destroy();
-        view.destroy();
         this.damagePlayer();
         return false;
       }
       if (computeDiamondS(this.diamond, view.x, view.y) > 1.05) {
-        shot.glow.destroy();
-        view.destroy();
         return false;
+      }
+      // 存活的弹体：SDF 三件套（光晕 + 填充 + 描边），与旧 2-Arc 视觉一致
+      if (this.shotBatch) {
+        const b = this.shotBatch;
+        b.disc(view.x, view.y, shot.glowR, shot.color, shot.glowA);
+        b.disc(view.x, view.y, shot.r, shot.color, 1);
+        b.ring(view.x, view.y, shot.r, shot.strokeW, shot.strokeColor, 1);
       }
       return true;
     });
@@ -7259,12 +7280,7 @@ export class GameScene extends Phaser.Scene {
       for (let i = 0; i < phaseCfg.shotCount; i += 1) {
         const angle = baseAngle + (i - (phaseCfg.shotCount - 1) / 2) * phaseCfg.shotSpread;
         const shotColor = boss.config.id === 'electrolysis' ? 0x67e8f9 : boss.config.id === 'oxidation' ? 0xff6b35 : 0xff5c7a;
-        const shot = this.add.circle(boss.view.x, boss.view.y, 7, shotColor)
-          .setStrokeStyle(3, 0xfff7c2)
-          .setBlendMode(Phaser.BlendModes.ADD);
-        const shotGlow = this.add.circle(boss.view.x, boss.view.y, 16, shotColor, 0.15)
-          .setBlendMode(Phaser.BlendModes.ADD);
-        this.enemyProjectiles.push({ view: shot, glow: shotGlow, vx: Math.cos(angle) * 300, vy: Math.sin(angle) * 300 });
+        this.enemyProjectiles.push(this.enemyShotData(boss.view.x, boss.view.y, angle, 300, shotColor, 7, 3, 0xfff7c2, 16, 0.15));
       }
       this.playSfx('hit-heavy', 0.6); // 语义同 Chemic：敌方攻击音
       this.playTone(380, 0.1, 'sawtooth', 0.05);
