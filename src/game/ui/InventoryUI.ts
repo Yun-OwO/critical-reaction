@@ -261,11 +261,12 @@ export class InventoryUI {
       color: '#9FE8F5', fontFamily: 'monospace', fontSize: `${Math.round(14 * fs)}px`
     }));
 
-    // 物品格：4 列网格
+    // 物品格：4 列网格。格顶与标题的间隙必须跟随**字号**（14×fs 的标题
+    // 高于固定偏移时压住首行格——与属性行重叠同源的 fs/scale 错位）
     const cols = 4;
     const cell = 52 * scale;
     const gap = 10 * scale;
-    this.itemGridY = top + 14 * scale;
+    this.itemGridY = top + Math.max(40 * scale, Math.round(14 * fs) * 1.6 + 18 * scale);
     const ids = gameState.carriedGear;
     for (let i = 0; i < Math.max(cols * 2, ids.length); i += 1) {
       const col = i % cols;

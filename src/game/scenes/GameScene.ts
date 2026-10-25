@@ -932,8 +932,6 @@ export class GameScene extends Phaser.Scene {
     // 锁定 120 的呈现率依赖后续优化把未受限帧时间整体压进 8.33。
     const pacer = window.__framePacer;
     pacer?.setDivisor(1);
-    // 45fps 驻留兜底（天玑 9400 报告）：真实帧率持续 <55fps 时自动锁 60 呈现
-    pacer?.enableAutoFallback(55);
     // 共享粒子池：一次性特效（命中/爆发/模式切换）统一走这里，不再逐次新建对象+tween
     this.fx = new FxPool(this);
     // 表现随机接入共享池：粒子形态可复现，且不触碰战斗 RunRng（规格 §D）
