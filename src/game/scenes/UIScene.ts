@@ -144,7 +144,11 @@ export class UIScene extends Phaser.Scene {
   /** 电子态（§2.1）：与攻击模式无关，由价电子亏损/自由电子持有量推导。 */
   /** 染料槽图形化（§14.5）：主/副/底 三个色块 + 纯度。 */
   // ---- 温度计 ----
-  private tempFill!: Phaser.GameObjects.Rectangle;
+  private tempFillGfx!: Phaser.GameObjects.Graphics;
+  /** 温度填充矩形（绝对坐标，refresh 里按 ratio/color 变化重画）。 */
+  private thermoRect!: { x: number; bottom: number; w: number; h: number };
+  private tempDrawnRatio = -1;
+  private tempDrawnColor = -1;
   private tempTicks!: Phaser.GameObjects.Graphics;
   // ---- Boss 血条 ----
   private bossBarBg!: Phaser.GameObjects.Rectangle;
@@ -313,9 +317,12 @@ export class UIScene extends Phaser.Scene {
     hc.add(this.add.rectangle(thermoX, thermoTop, 18 * s, thermoH, 0x0b1e2d, 0.35)
       .setStrokeStyle(1, 0x3d7ea6, 0.45)
       .setOrigin(0, 0).setDepth(10));
-    this.tempFill = hc.add(this.add.rectangle(thermoX + 2 * s, thermoBottom - 2 * s, 14 * s, thermoH - 4 * s, 0x5CFFB1, 0.42)
-      .setStrokeStyle(2, 0x5CFFB1, 1)
-      .setOrigin(0, 1).setDepth(11));
+    // 温度填充改 **Graphics 画纯矩形**（用户 2026-10-25：不要斜线只留矩形边框）：
+    // 原 Rectangle Shape 在 DynamicTexture.draw 下被渲染成斜线（几何数据正常、
+    // 渲染结果错误，真机实证），且 origin(0,1)+height 的组合观感上下颠倒。
+    // Graphics.fillRect 用绝对坐标，方向与形状完全确定。
+    this.tempFillGfx = hc.add(this.add.graphics().setDepth(11));
+    this.thermoRect = { x: thermoX + 2 * s, bottom: thermoBottom - 2 * s, w: 14 * s, h: thermoH - 4 * s };
     this.tempTicks = hc.add(this.add.graphics().setDepth(12));
     for (const t of [40, 60, 80, 95]) {
       const ty = thermoBottom - (thermoH - 4 * s) * (t / 100);
@@ -552,16 +559,22 @@ export class UIScene extends Phaser.Scene {
     // 温度计
     const tempRatio = Phaser.Math.Clamp(gameState.temperature / 100, 0, 1);
     const roundedRatio = Math.round(tempRatio * 200) / 200;
-    const tempH = Math.max(0.5, (this.thermoH - 4 * this.s) * roundedRatio);
-    if (this.tempFill.height !== tempH) this.tempFill.height = tempH;
     const tempState = TEMP_STATES.find((s) => gameState.temperature < s.max) ?? TEMP_STATES[TEMP_STATES.length - 1];
     // 填充随温度**连续渐变**（用户 2026-10-25）：冷→稳→过热→临界→熔毁
-    // 在相邻档间线性插值，取代原先的四段跳变；描边同步（勾线语言）。
+    // 在相邻档间线性插值，取代原先的四段跳变。
     const fillColor = tempColorAt(gameState.temperature);
-    if (this.tempFill.fillColor !== fillColor) {
-      this.tempFill.fillColor = fillColor;
-      this.tempFill.setStrokeStyle(2, fillColor, 1);
+    const tempH = Math.max(0.5, this.thermoRect.h * roundedRatio);
+    // 只在比例或颜色变化时重画（缓存签名已含温度 0.5° 粒度，双保险）
+    if (this.tempDrawnRatio !== roundedRatio || this.tempDrawnColor !== fillColor) {
+      this.tempDrawnRatio = roundedRatio;
+      this.tempDrawnColor = fillColor;
+      const g = this.tempFillGfx;
+      g.clear();
+      g.fillStyle(fillColor, 0.85);
+      // 从底向上填充：y = bottom - h（温度计语义，杜绝上下颠倒）
+      g.fillRect(this.thermoRect.x, this.thermoRect.bottom - tempH, this.thermoRect.w, tempH);
     }
+
     if (textDue) setTextSafe(this.tempLabel, `${Math.round(gameState.temperature)}°`);
     setColorSafe(this.tempLabel, tempState.color);
     // 熔毁读秒（Hades 复盘 P1-8）：把剩余秒数直接写进状态标签本身，不新建 Text、
