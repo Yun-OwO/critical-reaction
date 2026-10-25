@@ -102,6 +102,7 @@ import { DeathResidue } from '../fx/DeathResidue';
 import { WorldLayer, bakeWorldAtlas, WL_TEX, MemberSprite, DISC_FRAME_PX, DISC_CONTENT_R, type EnemyViewLike } from '../fx/WorldLayer';
 import { ShapeBatch } from '../fx/ShapeBatch';
 import { iconTextureKey } from '../visual/IconBaker';
+import { HUD_FONT } from '../visual/bitmapFont';
 import { planIdleSway } from '../fx/presentation';
 import { LoadMonitor } from '../utils/Quality';
 import { generateTerrain } from '../world/biomes';
@@ -147,11 +148,13 @@ interface RuntimeEnemy {
   chargeActive: boolean;
   /** 坦克冲撞前摇：剩余秒数 / 指向线（>0 时钉在原地蓄势，不开新动作）。 */
   chargeWindup: number;
-  chargeMark: Phaser.GameObjects.Rectangle | null;
+  /** 蓄力前摇总时长（秒，用于推导收束进度；mark 本体已数据化走 markBatch）。 */
+  chargeTotal: number;
   /** 近战攻击前摇：剩余秒数 / 判定半径 / 预警圈（>0 时该敌人停在蓄力中）。 */
   windupTimer: number;
   windupRange: number;
-  windupMark: Phaser.GameObjects.Arc | null;
+  /** 近战前摇总时长（秒，同上）。 */
+  windupTotal: number;
   /** 燃烧/腐蚀 DoT：剩余秒数、每跳伤害、特效色。 */
   dotTimer: number;
   dotTick: number;
@@ -419,6 +422,8 @@ export class GameScene extends Phaser.Scene {
   private enemyProjectiles: RuntimeEnemyProjectile[] = [];
   /** 敌方弹体的 SDF 批（B2-2a）：深度 0、动态插入语义（同深度最上），全 ADD。 */
   private shotBatch: ShapeBatch | null = null;
+  /** 前摇标记的 SDF 批（B2-2c）：近战预警圈 + 坦克冲撞指向线，深度 103，全 ADD。 */
+  private markBatch: ShapeBatch | null = null;
 
   /** 弹体数据记录构造（B2-2a：无显示对象）。 */
   private enemyShotData(x: number, y: number, angle: number, speed: number, color: number, r: number, strokeW: number, strokeColor: number, glowR: number, glowA: number): RuntimeEnemyProjectile {
@@ -655,7 +660,12 @@ export class GameScene extends Phaser.Scene {
   private bossOrbitDmgScale = 1;
   private motionTrailTimer = 0;
   /** 战斗文本对象池：伤害数字/浮字/电子计数复用，避免频繁创建销毁 Text 造成纹理与 GC 压力。 */
-  private combatTextPool: Phaser.GameObjects.Text[] = [];
+  private combatTextPool: Phaser.GameObjects.Text[] = [];  /**
+   * 伤害数字专池（B2-2c）：纯数字读数走 hud-mono 位图字体（同一张图集，
+   * 无逐字 canvas 光栅化），与文字池（中文浮字/电子增量）分流。
+   */
+  private combatNumberPool: Phaser.GameObjects.BitmapText[] = [];
+
 
   /** 地面装备掉落：稀有度光柱 + 磁吸拾取（搜打撤的「搜」可视化核心）。 */
   private gearDrops: { beam: Phaser.GameObjects.Ellipse; halo: Phaser.GameObjects.Arc; icon: Phaser.GameObjects.Image | Phaser.GameObjects.Rectangle; def: import('../data/gear').GearDef; x: number; y: number }[] = [];
@@ -977,6 +987,7 @@ export class GameScene extends Phaser.Scene {
     this.electronDrops = [];
     // 对象池随场景重启重建（旧池内是已销毁对象）
     this.combatTextPool = [];
+    this.combatNumberPool = [];
     this.gearDrops = [];
     this.boss = null;
     this.orbitRings = [];
@@ -1942,6 +1953,8 @@ export class GameScene extends Phaser.Scene {
     // （等价旧「运行时动态 add 的 depth-0 对象在共深度对象之上」）
     this.shotBatch?.destroy();
     this.shotBatch = new ShapeBatch(this, 192, Phaser.BlendModes.ADD, 0);
+    this.markBatch?.destroy();
+    this.markBatch = new ShapeBatch(this, 24, Phaser.BlendModes.ADD, 103);
     // 世界实体批处理层（M1）：掉落物/贴花/敌人收进 SpriteGPULayer。
     // 必须在 drawGrid 之后创建：掉落带深度 0，靠创建序压在网格之上。
     // 场景重启会重跑 create：先销毁上一轮的层再重建，避免对象翻倍累积。
@@ -2266,10 +2279,10 @@ export class GameScene extends Phaser.Scene {
       chargeTimer: 4 + this.rng.float() * 2,
       chargeActive: false,
       chargeWindup: 0,
-      chargeMark: null,
+      chargeTotal: 0,
       windupTimer: 0,
       windupRange: 0,
-      windupMark: null,
+      windupTotal: 0,
       dotTimer: 0,
       dotTick: 0,
       dotDamage: 0,
@@ -4421,10 +4434,10 @@ export class GameScene extends Phaser.Scene {
       enemy.glow?.destroy();
       enemy.orbitArcs.forEach((arc) => arc.destroy());
       enemy.eliteRing?.destroy();
-      enemy.windupMark?.destroy();
-      enemy.windupMark = null;
-      enemy.chargeMark?.destroy();
-      enemy.chargeMark = null;
+      enemy.windupTimer = 0;
+      enemy.windupTotal = 0;
+      enemy.chargeWindup = 0;
+      enemy.chargeTotal = 0;
     });
     this.enemies = [];
     if (this.boss) {
@@ -4438,6 +4451,7 @@ export class GameScene extends Phaser.Scene {
     this.projectiles = [];
     this.enemyProjectiles = [];
     this.shotBatch?.begin();
+    this.markBatch?.begin();
     this.acidPools = [];
     this.deathResidue.clear();
     this.bombs.forEach((p) => p.view.destroy());
@@ -5628,14 +5642,31 @@ export class GameScene extends Phaser.Scene {
   }
 
   private showDamageNumber(x: number, y: number, amount: number, color: string): void {
-    const text = this.obtainCombatText();
-    text.setFontSize(24 * this.uiScale)
+    // B2-2c：纯数字读数走 BitmapText 专池（hud-mono 图集，零 canvas 光栅化；
+    // 原先每个数字一张独立 canvas 纹理，连射时 3–5 张同时重光栅化）
+    let text = this.combatNumberPool.pop();
+    if (!text) {
+      text = this.add.bitmapText(0, 0, HUD_FONT, '', 24).setOrigin(0.5).setDepth(999).setActive(true);
+    }
+    const tint = parseInt(color.replace('#', ''), 16);
+    text.setFontSize(Math.round(24 * this.uiScale))
       .setPosition(x + this.rng.between(-14, 14), y)
       .setText(`${amount}`)
-      .setColor(color)
+      .setTint(tint)
       .setAlpha(1)
-      .setScale(1);
-    this.tweens.add({ targets: text, y: y - 64, alpha: 0, duration: 620, ease: 'Cubic.out', onComplete: () => this.recycleCombatText(text) });
+      .setScale(1)
+      .setVisible(true);
+    this.tweens.add({
+      targets: text,
+      y: y - 64,
+      alpha: 0,
+      duration: 620,
+      ease: 'Cubic.out',
+      onComplete: () => {
+        text.setVisible(false);
+        this.combatNumberPool.push(text);
+      }
+    });
   }
 
   /**
@@ -5754,28 +5785,20 @@ export class GameScene extends Phaser.Scene {
    * （每敌约 1 次 / 1.5–2.8s），不属于「每命中新建对象」那类高频路径。
    */
   private startMeleeWindup(enemy: RuntimeEnemy, range: number, seconds: number): void {
+    // B2-2c：预警圈数据化——收束缩放（1→0.32 Cubic.in）与闪烁提亮（0.35↔0.95
+    // yoyo Sine.inOut）由 updateEnemies 里的公式按 windupTotal 推导，经
+    // markBatch（ShapeBatch，深度 103）逐帧 SDF 绘制。原先 1 个 ADD 圆 +
+    // 2 条 tween，密集近战时数个常驻。
     enemy.windupTimer = seconds;
+    enemy.windupTotal = seconds;
     enemy.windupRange = range;
-    const mark = this.add.circle(enemy.view.x, enemy.view.y, range, 0xff4d6d, 0.08)
-      .setStrokeStyle(3, 0xff4d6d, 0.8)
-      .setDepth(103)
-      .setBlendMode(Phaser.BlendModes.ADD);
-    enemy.windupMark = mark;
-    // 缩小 = 蓄力收束，与 enemyBeamAttack 的「线束收缩」同一套视觉语言
-    this.tweens.add({ targets: mark, scale: { from: 1, to: 0.32 }, duration: seconds * 1000, ease: 'Cubic.in' });
-    // 闪烁提亮：给「快出手了」再补一层可读性
-    this.tweens.add({ targets: mark, alpha: { from: 0.35, to: 0.95 }, duration: seconds * 500, yoyo: true, ease: 'Sine.inOut' });
     this.playTone(150, seconds * 0.9, 'sawtooth', 0.045);
   }
 
   /** 收掉预警圈：被僵直打断、被击杀、结算完毕都要走这里。当前无预警圈时是空操作。 */
   private cancelMeleeWindup(enemy: RuntimeEnemy): void {
     enemy.windupTimer = 0;
-    const mark = enemy.windupMark;
-    enemy.windupMark = null;
-    if (!mark) return;
-    this.tweens.killTweensOf(mark);
-    this.tweens.add({ targets: mark, alpha: 0, duration: 120, onComplete: () => mark.destroy() });
+    enemy.windupTotal = 0;
   }
 
   /** 前摇结束：**重新测距**后才结算，走开了就落空（前摇期敌人还在追击，距离会变）。 */
@@ -5800,40 +5823,23 @@ export class GameScene extends Phaser.Scene {
    * 要冲、往哪冲、还剩多久。对象开销 1 个 Rectangle + 2 个 tween，播完即毁。
    */
   private startChargeWindup(enemy: RuntimeEnemy): void {
+    // B2-2c：指向线数据化（旋转/收窄/闪烁在 updateEnemies 里推导 + markBatch
+    // 绘制）。原 1 个 ADD 矩形 + 2 条 tween。
     enemy.chargeWindup = BALANCE.combat.tankChargeWindupSeconds;
-    const mark = this.add.rectangle(enemy.view.x, enemy.view.y, 300, 7, 0xff4d6d, 0.45)
-      .setOrigin(0, 0.5)                  // 原点压在敌人身上，长度从敌人向前伸出
-      .setDepth(103)
-      .setBlendMode(Phaser.BlendModes.ADD)
-      .setStrokeStyle(1.5, 0xffd7de, 0.55);
-    enemy.chargeMark = mark;
-    this.updateChargeWindup(enemy);
-    // 收窄 = 蓄力收束，与近战前摇的收缩圈、射线攻击的线束收缩同一套视觉语言
-    this.tweens.add({ targets: mark, scaleY: { from: 3.4, to: 0.55 }, duration: enemy.chargeWindup * 1000, ease: 'Cubic.in' });
-    this.tweens.add({ targets: mark, alpha: { from: 0.3, to: 0.95 }, duration: enemy.chargeWindup * 500, yoyo: true, ease: 'Sine.inOut' });
+    enemy.chargeTotal = enemy.chargeWindup;
     this.playTone(90, enemy.chargeWindup, 'sawtooth', 0.05);
   }
 
-  /** 前摇期间指向线实时对准玩家并跟随坦克位移；无指向线时是空操作。 */
-  private updateChargeWindup(enemy: RuntimeEnemy): void {
-    const mark = enemy.chargeMark;
-    if (!mark) return;
-    mark.setPosition(enemy.view.x, enemy.view.y).setRotation(
-      Phaser.Math.Angle.Between(enemy.view.x, enemy.view.y, this.player.x, this.player.y)
-    );
-  }
+
 
   /** 收掉指向线：发动瞬间、前摇被取消、被击杀 / 被僵直打断都要走这里。无指向线时是空操作。 */
   private endChargeWindup(enemy: RuntimeEnemy): void {
     enemy.chargeWindup = 0;
-    const mark = enemy.chargeMark;
-    enemy.chargeMark = null;
-    if (!mark) return;
-    this.tweens.killTweensOf(mark);
-    this.tweens.add({ targets: mark, alpha: 0, duration: 110, onComplete: () => mark.destroy() });
+    enemy.chargeTotal = 0;
   }
 
   private updateEnemies(delta: number): void {
+    this.markBatch?.begin();
     this.enemies.forEach((enemy) => {
       // 到点的合并伤害数字先吐：必须放在僵直 / 不可见的早退之前，
       // 否则被僵直或正在消失的敌人会把累加的数字永久吞掉
@@ -5876,7 +5882,29 @@ export class GameScene extends Phaser.Scene {
       }
       // 近战攻击前摇：预警圈跟着敌人走，到点才判定伤害。前摇期间**照常追击**
       // （否则玩家一拉开距离就永远不会被打中），但不再开新攻击（见下面两处守卫）。
-      if (enemy.windupMark) enemy.windupMark.setPosition(enemy.view.x, enemy.view.y);
+      // B2-2c 前摇标记（数据化）：按 windupTotal/chargeTotal 推导收束与闪烁
+      //（公式复刻原 tween：scale Cubic.in 1→0.32 / 3.4→0.55，alpha yoyo Sine
+      // 等效于 0.5-0.5·cos(2π·phase)），经 markBatch SDF 绘制
+      if (enemy.windupTimer > 0 && enemy.windupTotal > 0 && this.markBatch) {
+        const total = enemy.windupTotal;
+        const phase = Phaser.Math.Clamp((total - enemy.windupTimer) / total, 0, 1);
+        const shrink = 1 + (0.32 - 1) * phase * phase * phase;
+        const blink = 0.35 + 0.6 * (0.5 - 0.5 * Math.cos(Math.PI * 2 * phase));
+        const wr = enemy.windupRange * shrink;
+        this.markBatch.disc(enemy.view.x, enemy.view.y, wr, 0xff4d6d, 0.08 * blink);
+        this.markBatch.ring(enemy.view.x, enemy.view.y, wr, 3, 0xff4d6d, Math.min(1, 0.8 * blink));
+      }
+      if (enemy.chargeWindup > 0 && enemy.chargeTotal > 0 && this.markBatch) {
+        const total = enemy.chargeTotal;
+        const phase = Phaser.Math.Clamp((total - enemy.chargeWindup) / total, 0, 1);
+        const scaleY = 3.4 + (0.55 - 3.4) * phase * phase * phase;
+        const blink = 0.3 + 0.65 * (0.5 - 0.5 * Math.cos(Math.PI * 2 * phase));
+        const ang = Phaser.Math.Angle.Between(enemy.view.x, enemy.view.y, this.player.x, this.player.y);
+        const cx = enemy.view.x + Math.cos(ang) * 150;
+        const cy = enemy.view.y + Math.sin(ang) * 150;
+        this.markBatch.rectFill(cx, cy, 150, 3.5 * scaleY, ang, 0xff4d6d, 0.45 * blink);
+        this.markBatch.rectStroke(cx, cy, 150, 3.5 * scaleY, ang, 1.5, 0xffd7de, 0.55 * blink);
+      }
       if (enemy.windupTimer > 0) {
         enemy.windupTimer -= delta;
         if (enemy.windupTimer <= 0) this.resolveMeleeWindup(enemy, distance);
@@ -5922,7 +5950,7 @@ export class GameScene extends Phaser.Scene {
           // 期间玩家冲进 120px 或跑出 500px → 走出它的冲刺带，前摇作废，
           // 与发动条件保持一致，免得指着一个已经贴身的目标"要冲撞"。
           enemy.chargeWindup -= delta;
-          this.updateChargeWindup(enemy);
+
           if (distance < 120 || distance > 500) {
             this.endChargeWindup(enemy);
             enemy.chargeTimer = 0.6;                 // 重试间隔，免得原地反复抽搐

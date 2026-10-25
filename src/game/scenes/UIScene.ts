@@ -107,6 +107,8 @@ export class UIScene extends Phaser.Scene {
   private hudTextAt = 0;
   /** 帧计数（%3）：屏外指示器每 3 帧重画一次的分频器。 */
   private indicatorFrame = 0;
+  /** 温度计内净高（px）：填充直接设高度用（勾线化后不再 scaleY）。 */
+  private thermoH = 1;
   private tempLabel!: Phaser.GameObjects.BitmapText;
   private tempStateLabel!: Phaser.GameObjects.Text;
   // ---- EHP 血条 ----
@@ -278,11 +280,16 @@ export class UIScene extends Phaser.Scene {
       : thermoTop + thermoNatural;
     const thermoH = Phaser.Math.Clamp(thermoBottomLimit - thermoTop, 64 * s, thermoNatural);
     const thermoBottom = thermoTop + thermoH;
-    hc.add(this.add.rectangle(thermoX - 2 * s, thermoTop - 2 * s, 22 * s, thermoH + 4 * s, 0x06131e, 0.72)
-      .setStrokeStyle(1.5, 0x2a6080, 0.9).setDepth(9).setOrigin(0, 0));
-    hc.add(this.add.rectangle(thermoX, thermoTop, 18 * s, thermoH, 0x0b1e2d, 0.9)
+    // 勾线语言（与左下 EHP 组一致）：弱底 + 亮描边框；填充低透明 + 同色描边。
+    // 温度填充改**直接设高度**（原 scaleY 缩放会把描边竖向拉变形）。
+    this.thermoH = thermoH;
+    hc.add(this.add.rectangle(thermoX - 2 * s, thermoTop - 2 * s, 22 * s, thermoH + 4 * s, 0x06131e, 0.5)
+      .setStrokeStyle(1.5, 0x3d7ea6, 0.95).setDepth(9).setOrigin(0, 0));
+    hc.add(this.add.rectangle(thermoX, thermoTop, 18 * s, thermoH, 0x0b1e2d, 0.35)
+      .setStrokeStyle(1, 0x3d7ea6, 0.45)
       .setOrigin(0, 0).setDepth(10));
-    this.tempFill = hc.add(this.add.rectangle(thermoX + 2 * s, thermoBottom - 2 * s, 14 * s, thermoH - 4 * s, 0x5CFFB1, 1)
+    this.tempFill = hc.add(this.add.rectangle(thermoX + 2 * s, thermoBottom - 2 * s, 14 * s, thermoH - 4 * s, 0x5CFFB1, 0.42)
+      .setStrokeStyle(2, 0x5CFFB1, 1)
       .setOrigin(0, 1).setDepth(11));
     this.tempTicks = hc.add(this.add.graphics().setDepth(12));
     for (const t of [40, 60, 80, 95]) {
@@ -524,10 +531,14 @@ export class UIScene extends Phaser.Scene {
     // 温度计
     const tempRatio = Phaser.Math.Clamp(gameState.temperature / 100, 0, 1);
     const roundedRatio = Math.round(tempRatio * 200) / 200;
-    if (this.tempFill.scaleY !== roundedRatio) this.tempFill.scaleY = Math.max(0.001, roundedRatio);
+    const tempH = Math.max(0.5, (this.thermoH - 4 * this.s) * roundedRatio);
+    if (this.tempFill.height !== tempH) this.tempFill.height = tempH;
     const tempState = TEMP_STATES.find((s) => gameState.temperature < s.max) ?? TEMP_STATES[TEMP_STATES.length - 1];
     const fillColor = gameState.temperature >= 95 ? STATE_COLORS.tempMeltdown : gameState.temperature >= 80 ? STATE_COLORS.tempCritical : gameState.temperature >= 60 ? STATE_COLORS.tempOverheat : gameState.temperature >= 20 ? STATE_COLORS.tempStable : STATE_COLORS.tempCold;
-    if (this.tempFill.fillColor !== fillColor) this.tempFill.fillColor = fillColor;
+    if (this.tempFill.fillColor !== fillColor) {
+      this.tempFill.fillColor = fillColor;
+      this.tempFill.setStrokeStyle(2, fillColor, 1);
+    }
     if (textDue) setTextSafe(this.tempLabel, `${Math.round(gameState.temperature)}°`);
     setColorSafe(this.tempLabel, tempState.color);
     // 熔毁读秒（Hades 复盘 P1-8）：把剩余秒数直接写进状态标签本身，不新建 Text、
