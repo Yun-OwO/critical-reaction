@@ -751,6 +751,8 @@ export class GameScene extends Phaser.Scene {
     // 其它 DOM 面板（设置/染色/遗物/装备库）打开时不叠加
     if (document.querySelector('.ui-panel:not([hidden])')) return;
     if (!this.inventoryUI) this.inventoryUI = new InventoryUI(this);
+    // 遮罩点击的关闭必须走 closeStatusPanel（恢复场景），否则永久 pause = 卡死
+    this.inventoryUI.onCloseRequest = () => this.closeStatusPanel();
     this.inventoryUI.openWith(this.buildInventorySnapshot());
     this.statusPanelOpen = true;
     this.tutorial?.notifyStatusPanel();

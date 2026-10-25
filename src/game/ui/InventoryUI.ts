@@ -62,6 +62,12 @@ export class InventoryUI {
   private readonly W = 1000;
   private readonly H = 660;
   private snapshot: InventorySnapshot | null = null;
+  /**
+   * 关闭请求回调：遮罩点击等「UI 内部发起的关闭」必须通知宿主
+   * （GameScene.closeStatusPanel 恢复场景 + 清 statusPanelOpen）——
+   * 否则 UI 自己销毁了，宿主还停在 pause 状态 = 游戏卡死（真机踩过）。
+   */
+  public onCloseRequest: (() => void) | null = null;
 
   public constructor(scene: Phaser.Scene) {
     // 渲染挂在 UIScene（scene.pause(GameScene) 会连渲染一起停，容器会消失）；
@@ -116,7 +122,10 @@ export class InventoryUI {
     // 背景遮罩（点击关闭）
     const mask = s.add.rectangle(0, 0, s.cameras.main.width * 2, s.cameras.main.height * 2, 0x020810, 0.55)
       .setInteractive(new Phaser.Geom.Rectangle(0, 0, s.cameras.main.width * 2, s.cameras.main.height * 2), Phaser.Geom.Rectangle.Contains)
-      .on('pointerdown', () => this.close());
+      .on('pointerdown', () => {
+        // 通知宿主走完整关闭链（恢复场景），UI 销毁由宿主的 closeStatusPanel 完成
+        this.onCloseRequest?.();
+      });
     c.add(mask);
 
     // 面板底：勾线风格（深底 + 态色描边 + 角切装饰）
