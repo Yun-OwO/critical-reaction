@@ -358,7 +358,13 @@
          --cr-ui-scale 由 JS 写入 = (CSS 视口宽 / 1920) × 面板设计缩放，
          面板整体 transform: scale —— 与画布同比例，观感连续。 */
       .ui-panel, .event-panel, .report-panel {
-        transform: translate(-50%, -50%) scale(var(--cr-ui-scale, 1));
+        /* 缩放走独立的 `scale` 属性，把 `transform` 留给各面板自己的对中方式：
+           .ui-panel 是 absolute + inset:50% + translate(-50%,-50%)，
+           .event-panel / .report-panel 则由遮罩的 flex 居中（position: static）。
+           此前把 translate(-50%,-50%) 写进这一组，对后两者等于**多平移半个身位**，
+           结算面板与事件面板会飘到屏幕左上角、有一半被切在视口外
+           （用户上报的「出现了纹理缺失错误 / 界面上有奇怪的东西」即此）。 */
+        scale: var(--cr-ui-scale, 1);
         transform-origin: center center;
       }
       .ui-panel {
@@ -432,8 +438,8 @@
       .ui-button.primary:hover, .ui-button.primary:focus-visible { background: #fff19a; }
       .ui-button:active { transform: scale(.96); }
       .ui-hint { color: rgba(145,168,184,.5); font-size: clamp(10px, 2.2vw, 12px); margin-top: 16px; }
-      @keyframes panel-in { from { opacity: 0; transform: translate(-50%, -50%) scale(var(--cr-ui-scale, 1)) translateY(12px); } to { opacity: 1; transform: translate(-50%, -50%) scale(var(--cr-ui-scale, 1)) translateY(0); } }
-      @keyframes panel-out { from { opacity: 1; transform: translate(-50%, -50%) scale(var(--cr-ui-scale, 1)); } to { opacity: 0; transform: translate(-50%, -50%) scale(var(--cr-ui-scale, 1)) translateY(-10px); } }
+      @keyframes panel-in { from { opacity: 0; transform: translate(-50%, -50%) translateY(12px); } to { opacity: 1; transform: translate(-50%, -50%) translateY(0); } }
+      @keyframes panel-out { from { opacity: 1; transform: translate(-50%, -50%); } to { opacity: 0; transform: translate(-50%, -50%) translateY(-10px); } }
 
       /* ===== 面板内容分区滚动：缩小 UI 面积，移动端更紧凑 ===== */
       .ui-panel { display: flex; flex-direction: column; align-items: center; overflow: hidden; }
@@ -796,8 +802,7 @@
         from { opacity: 0; clip-path: polygon(16px 0, 100% 0, 100% calc(100% - 16px), calc(100% - 16px) 100%, 0 100%, 0 16px); transform: translate(-50%, -50%) scale(.985); }
         to { opacity: 1; }
       }
-      .report-panel { animation-name: lab-reveal-center; }
-      @keyframes lab-reveal-center { from { opacity: 0; transform: translate(-50%, -50%) scale(.96); } to { opacity: 1; transform: translate(-50%, -50%) scale(1); } }
+      .report-panel { animation-name: report-in; }
       /* 数字对齐：结算/属性行的数值用等宽数字 */
       .report-row, .report-row b, .status-col .report-row, .report-gear { font-variant-numeric: tabular-nums; }
       /* 面板标题：呼吸描边 + 加宽字距 */
@@ -1079,10 +1084,15 @@
           0 0 24px rgba(var(--cr-neon-cyan), .38),
           0 0 60px rgba(var(--cr-neon-cyan), .16);
       }
-      /* 覆盖遮罩本身也做一层轻磨砂：面板边缘不会硬切到清晰画面上 */
+      /* 覆盖遮罩的磨砂：**不做全屏 backdrop-filter**。
+         它会把整张战斗画面重跑一次 1080×2400 的高斯模糊 ——
+         观感上把地图糊成一片发光雾团（用户上报「地图上仍生成雾气」），
+         性能上又是每帧全屏两次 pass 的帧率杀手（见上方 .ui-panel 的注释）。
+         遮罩各自带足够实的径向暗底，去掉磨砂后层次仍然清楚；
+         需要磨砂的是**面板本体**（走 .ui-panel 的 --cr-glass-blur）。 */
       #upgrade-overlay, #event-overlay, #report-overlay, #start-overlay {
-        -webkit-backdrop-filter: blur(6px) saturate(1.15);
-        backdrop-filter: blur(6px) saturate(1.15);
+        backdrop-filter: none;
+        -webkit-backdrop-filter: none;
       }
 
       @media (max-width: 900px) {
