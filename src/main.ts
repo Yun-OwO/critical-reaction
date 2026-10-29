@@ -14,7 +14,7 @@ declare global {
 }
 
 const settings = getSettings();
-const resolution = getResolutionForAspectRatio(settings.aspectRatio);
+const resolution = getResolutionForAspectRatio(settings.aspectRatio, settings.resolutionTier);
 
 const gameConfig: Phaser.Types.Core.GameConfig = {
   type: Phaser.AUTO,
@@ -83,7 +83,8 @@ function diagEnabled(): boolean {
 function initGame(): void {
   // 内部分辨率在此刻按当前视口重算：开始菜单里可能已切全屏，
   // 模块加载时算的比例是全屏前的旧窗口尺寸，直接沿用会得到错误比例
-  const current = getResolutionForAspectRatio(getSettings().aspectRatio);
+  const bootSettings = getSettings();
+  const current = getResolutionForAspectRatio(bootSettings.aspectRatio, bootSettings.resolutionTier);
   gameConfig.width = current.width;
   gameConfig.height = current.height;
   if (gameConfig.scale) {

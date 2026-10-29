@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import { AudioDirector } from '../game/audio/AudioDirector';
 import { getVisualQuality, setVisualQuality, visualEffectsSummary, visualQualityLabel } from '../game/visual/quality';
-import { applyAdaptiveResolution, getSettings, toggleSetting, type AspectRatio } from '../game/state/SettingsState';
+import { applyAdaptiveResolution, getSettings, toggleSetting, resolutionTierLabel, type AspectRatio, type ResolutionTier } from '../game/state/SettingsState';
 import { dyes, resolveMix, getMixPreview } from '../game/data/dyes';
 import {
   relicDefs, getRelicEffect, getRarityColor, getRarityLabel, isRelicUnlocked,
@@ -63,6 +63,7 @@ function renderSettings(): void {
   const rows = activeTab === '画面'
     ? [
         ['画面比例', aspectLabels[settings.aspectRatio], 'aspect-ratio'],
+        ['渲染分辨率', resolutionTierLabel(settings.resolutionTier), 'resolution'],
         ['光影质量', visualQualityLabel(getVisualQuality()), 'quality'],
         ['Bloom 光晕', boolLabel(settings.bloomEnabled), 'bloom'],
         ['动态环境光', boolLabel(settings.ambientEnabled), 'ambient'],
@@ -85,8 +86,9 @@ function renderSettings(): void {
           : [['自动瞄准', '视野内单位', 'aim'], ['电子反馈', boolLabel(settings.electronFeedbackEnabled), 'electron-feedback'], ['辅助提示', boolLabel(settings.hintsEnabled), 'hints']];
   content.innerHTML = rows.map(([label, value, key]) => `<div class="setting-row"><span class="setting-label">${label}</span><button class="setting-value" type="button" data-setting="${key}">${value}<span class="setting-chevron">›</span></button></div>`).join('');
   const rowHints: Record<string, string> = {
+    'resolution': '最高档 = 设备物理像素 1:1（最清晰、最耗电）· 降低可减少发热与掉帧 · 切换即时生效',
     'motion-blur': '高速移动时留下发光残影，把低帧的「跳」抹成「滑」· 仅战斗场景生效',
-    'frame-cap': '仅战斗生效 · 大厅恒为 60（低于 60 时跟随）· 实际帧率 = 面板刷新的整数分频（90 档在 120Hz 面板实际 60）'
+    'frame-cap': '仅战斗生效 · 大厅恒为 60（低于 60 时跟随）· 分频已修为非整数逼近：90Hz 面板选 90 档可得 90fps'
   };
   content.querySelectorAll<HTMLButtonElement>('[data-setting]').forEach((button) => {
     button.addEventListener('click', () => adjustSetting(button.dataset.setting ?? ''));
@@ -120,6 +122,19 @@ function cycleAspectRatio(): void {
 
 const FRAME_CAP_OPTIONS = [30, 45, 60, 90, 120] as const;
 
+const RESOLUTION_OPTIONS: ResolutionTier[] = ['native', '1920', '1600', '1280'];
+
+function cycleResolution(): void {
+  const s = getSettings();
+  const index = RESOLUTION_OPTIONS.indexOf(s.resolutionTier);
+  const next = RESOLUTION_OPTIONS[(index + 1) % RESOLUTION_OPTIONS.length];
+  try { localStorage.setItem('critical-reaction-setting-resolution', next); } catch { /* noop */ }
+  renderSettings();
+  // 即时生效：与画面比例走的是同一条应用通道（applyAdaptiveResolution 对未变化是空操作）。
+  // 比例切换要 reload 是因为 initGame 的 gameConfig 已定型；分辨率只需 setGameSize。
+  if (uiGame) applyAdaptiveResolution(uiGame);
+}
+
 function cycleFrameCap(): void {
   const s = getSettings();
   const index = FRAME_CAP_OPTIONS.indexOf(s.frameCap);
@@ -136,6 +151,7 @@ function cycleFrameCap(): void {
 function adjustSetting(key: string): void {
   if (key === 'quality') { cycleQuality(1); return; }
   if (key === 'aspect-ratio') { cycleAspectRatio(); return; }
+  if (key === 'resolution') { cycleResolution(); return; }
   if (key === 'frame-cap') { cycleFrameCap(); return; }
   if (key === 'volume') {
     const s = getSettings();

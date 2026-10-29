@@ -36,6 +36,38 @@ function writeString(key: string, value: string): void {
 
 export type AspectRatio = '16:9' | '20:9' | 'auto';
 
+/**
+ * 渲染分辨率档（用户 2026-10-28 指令：最高档 = 设备原生分辨率 1:1 渲染）。
+ * - `native`：按设备物理像素（screen 尺寸 × devicePixelRatio）1:1 渲染，最清晰、GPU 负担最大；
+ * - 数字档：长边目标像素数（1920 为既有默认行为），降低可减少发热与掉帧。
+ */
+export type ResolutionTier = 'native' | '1920' | '1600' | '1280';
+
+export const RESOLUTION_TIERS: readonly ResolutionTier[] = ['native', '1920', '1600', '1280'];
+
+export function resolutionTierLabel(tier: ResolutionTier): string {
+  switch (tier) {
+    case 'native': return '原生 1:1';
+    case '1920': return '1920（默认）';
+    case '1600': return '1600';
+    case '1280': return '1280';
+  }
+}
+
+/** 设备物理像素（screen 是 CSS 尺寸，须乘 dpr 才是真实渲染像素）；取不到时回落 1920 档基准。 */
+function deviceNativeSize(): { long: number; short: number } {
+  try {
+    const dpr = window.devicePixelRatio || 1;
+    const sw = (typeof screen !== 'undefined' && screen.width) || window.innerWidth || 1920;
+    const sh = (typeof screen !== 'undefined' && screen.height) || window.innerHeight || 1080;
+    const clamp = (v: number, min: number, max: number): number => Math.max(min, Math.min(max, v));
+    const long = Math.round(Math.max(sw, sh) * dpr);
+    const short = Math.round(Math.min(sw, sh) * dpr);
+    // 合理区间钳制：防止桌面端缩放/异常 dpr 算出离谱画布
+    return { long: clamp(long, 1280, 3840), short: clamp(short, 720, 2400) };
+  } catch { return { long: 1920, short: 1080 }; }
+}
+
 export interface GameSettings {
   bloomEnabled: boolean;
   ambientEnabled: boolean;
@@ -56,6 +88,8 @@ export interface GameSettings {
   frameCap: 30 | 45 | 60 | 90 | 120;
   /** 运动模糊（实体拖影）：高速移动的玩家/敌人留下发光残影，弥补低帧跳跃感。 */
   motionBlur: boolean;
+  /** 渲染分辨率档：native = 设备物理像素 1:1（最清晰、最耗电）；其余为「长边目标」的像素数。 */
+  resolutionTier: ResolutionTier;
 }
 
 const DEFAULTS: GameSettings = {
@@ -73,27 +107,45 @@ const DEFAULTS: GameSettings = {
   devOverlayEnabled: false,
   devHitboxEnabled: false,
   frameCap: 120,
-  motionBlur: false
+  motionBlur: false,
+  resolutionTier: '1920'
 };
 
 /**
  * 根据宽高比返回游戏内部分辨率。
- * 始终保持设备宽高比且长边 1920：完整视野 + 高清渲染（整体降分辨率会同时压缩视野并导致模糊）。
- * 渲染开销的取舍交给质量档（Bloom 后处理 / 光晕层数 / 粒子量 / 每帧重建），它们与分辨率无关。
+ * 默认始终保持设备宽高比且长边 1920：完整视野 + 高清渲染（整体降分辨率会同时压缩视野并导致模糊）。
+ * 渲染开销的取舍交给质量档（Bloom 后处理 / 光晕层数 / 粒子量）与分辨率档（resolutionTier）。
+ * `tier = 'native'` 时按设备物理像素 1:1 渲染（用户 2026-10-28 指令的最高档）。
  */
-export function getResolutionForAspectRatio(ratio: AspectRatio): { width: number; height: number } {
+export function getResolutionForAspectRatio(
+  ratio: AspectRatio,
+  tier: ResolutionTier = '1920'
+): { width: number; height: number } {
+  const native = deviceNativeSize();
+  const longTarget = tier === 'native' ? native.long : parseInt(tier, 10);
   switch (ratio) {
-    case '16:9': return { width: 1920, height: 1080 };
-    case '20:9': return { width: 1920, height: 864 };
+    case '16:9': return { width: longTarget, height: Math.round(longTarget * 9 / 16) };
+    case '20:9': return { width: longTarget, height: Math.round(longTarget * 9 / 20) };
     case 'auto': {
       const w = window.innerWidth;
       const h = window.innerHeight;
-      // 按设备宽高比缩放到长边 1920（短边 ≤900 防止超宽屏过高），无黑边、控件贴真实屏幕角
+      const landscape = w >= h;
+      if (tier === 'native') {
+        // 原生 1:1：直接用设备物理像素与真实宽高比，不吃短边钳制——
+        // 钳制只服务于 1920 档「完整视野与清晰度」的折中，原生档的定义就是忠实像素。
+        return {
+          width: landscape ? native.long : native.short,
+          height: landscape ? native.short : native.long
+        };
+      }
+      // 按设备宽高比缩放到长边目标（短边 ≤900×比例 防止超宽屏过高），无黑边、控件贴真实屏幕角
       const long = Math.max(w, h);
       const short = Math.min(w, h);
-      const shortPx = Math.min(900, Math.round(short * (1920 / long)));
-      const landscape = w >= h;
-      return { width: landscape ? 1920 : shortPx, height: landscape ? shortPx : 1920 };
+      const shortPx = Math.min(
+        Math.round(900 * (longTarget / 1920)),
+        Math.round(short * (longTarget / long))
+      );
+      return { width: landscape ? longTarget : shortPx, height: landscape ? shortPx : longTarget };
     }
   }
 }
@@ -114,7 +166,8 @@ export function getSettings(): GameSettings {
     devOverlayEnabled: readBool('dev-overlay', DEFAULTS.devOverlayEnabled),
     devHitboxEnabled: readBool('dev-hitbox', DEFAULTS.devHitboxEnabled),
     frameCap: readFrameCap(),
-    motionBlur: readBool('motion-blur', DEFAULTS.motionBlur)
+    motionBlur: readBool('motion-blur', DEFAULTS.motionBlur),
+    resolutionTier: readResolutionTier()
   };
 }
 
@@ -125,7 +178,8 @@ export function getSettings(): GameSettings {
  */
 export function applyAdaptiveResolution(game: Phaser.Game): void {
   if (!game?.scale) return;
-  const res = getResolutionForAspectRatio(getSettings().aspectRatio);
+  const settings = getSettings();
+  const res = getResolutionForAspectRatio(settings.aspectRatio, settings.resolutionTier);
   if (game.scale.width === res.width && game.scale.height === res.height) return;
   // FIT 必须 setGameSize：resize 是 NONE 模式入口，不更新 displaySize.aspectRatio。
   // 旧调用在横→竖后内部已864×1920，CSS仍是360×162，画面被压扁且控件挤在中间。
@@ -137,6 +191,14 @@ const FRAME_CAPS = [30, 45, 60, 90, 120] as const;
 function readFrameCap(): 30 | 45 | 60 | 90 | 120 {
   const raw = parseInt(readString('frame-cap', String(DEFAULTS.frameCap)), 10);
   return (FRAME_CAPS as readonly number[]).includes(raw) ? (raw as 30 | 45 | 60 | 90 | 120) : DEFAULTS.frameCap;
+}
+
+const RESOLUTION_TIER_SET = new Set<string>(RESOLUTION_TIERS);
+
+/** 存储里的档位可能来自旧版本或手改 localStorage，非法值一律回落默认档。 */
+function readResolutionTier(): ResolutionTier {
+  const raw = readString('resolution', DEFAULTS.resolutionTier);
+  return (RESOLUTION_TIER_SET.has(raw) ? raw : DEFAULTS.resolutionTier) as ResolutionTier;
 }
 
 const SHORT_KEY_MAP: Record<string, keyof GameSettings> = {
