@@ -115,7 +115,17 @@ export class FramePacer {
 
   private recomputeDivisor(): void {
     if (this.capFps <= 0 || this.rafFps <= 5) return;
-    const d = Math.max(1, Math.ceil(this.rafFps / this.capFps));
+    // 取「最接近上限的整数分频」而不是 ceil：供给测量有 ±1 帧的滑窗误差，
+    // ceil 是阶跃函数，91/45 会跳成 3（30fps）——90Hz 面板设 45 档就是这么翻车的。
+    // 允许 2% 的超限容忍（45.5 ≈ 45，观感无差别），避免测量噪声把分频推高一档。
+    const target = Math.min(this.capFps, this.rafFps);
+    let d = Math.max(1, Math.round(this.rafFps / target));
+    if (this.rafFps / d > this.capFps * 1.02) d += 1;
+    // 整数分频的台阶太粗，会出现「分频后比不分频还差」的坑：90Hz 面板锁 60 时
+    // d=2 ⇒ 呈现落到 45fps（真机 2026-10-29 实测：天玑 9400 大厅 45fps 就是这条
+    // 算出来的）。分频后低于 50、且用户要的上限本身高于 45 时宁可不分频——
+    // 多耗一点电，换掉「大厅看起来卡」这个观感问题。
+    if (d > 1 && this.rafFps / d < 50 && this.capFps > 45) d -= 1;
     if (d !== this.divisor) {
       this.divisor = d;
       this.counter = 0;
