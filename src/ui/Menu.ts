@@ -719,24 +719,7 @@ export function attachPanelBackdropGate(): void {
   });
 }
 
-/**
- * 把「CSS 视口 / 游戏内部分辨率宽」的比例写进 --cr-ui-scale：
- * HTML 面板按此整体缩放，与画布（FIT 到窗口的 1920 内部分辨率）视觉比例一致，
- * 消除「DOM UI 与游戏 UI 观感突变」（用户 2026-10-25）。resize 时同步。
- */
-export function syncPanelUiScale(game: Phaser.Game): void {
-  const write = (): void => {
-    const cssW = window.innerWidth || 1;
-    const designW = game.scale.width || 1920;
-    const scale = Phaser.Math.Clamp(cssW / designW, 0.4, 1.4);
-    document.documentElement.style.setProperty('--cr-ui-scale', scale.toFixed(4));
-  };
-  write();
-  game.scale.on(Phaser.Scale.Events.RESIZE, write);
-}
-
 export function mountMenuUi(game: Phaser.Game): void {
-  syncPanelUiScale(game);
   attachPanelBackdropGate();
   uiGame = game;
   // 音频宿主用当前活跃场景（大厅），随 mountMenuUi 生命周期存在
