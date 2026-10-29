@@ -1,8 +1,14 @@
 import { defineConfig } from 'vite';
-import { cpSync } from 'node:fs';
+import { cpSync, readFileSync } from 'node:fs';
+
+const pkgVersion = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version as string;
 
 export default defineConfig({
   base: './',
+  define: {
+    // 版本号单一真源 = package.json；调试叠层显示它，便于真机验收时确认被测版本。
+    __APP_VERSION__: JSON.stringify(pkgVersion)
+  },
   server: {
     host: '0.0.0.0',
     port: 5173

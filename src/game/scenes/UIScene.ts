@@ -18,6 +18,7 @@ import { getSettings } from '../state/SettingsState';
 import { describeLoad } from '../combat/load';
 import { HUD_FONT } from '../visual/bitmapFont';
 import { HudCache, buildHudSignature } from '../ui/HudCache';
+import { APP_VERSION } from '../version';
 import {
   computeGeometryScale,
   computeTouchControlLayout,
@@ -835,7 +836,7 @@ export class UIScene extends Phaser.Scene {
       this.devOverlayText,
       `FPS ${afps}/${ufps} · ${active}\n敌 ${alive} · Boss ${boss}\n` +
       `文本池 ${poolSize} · 碰撞箱 ${hitbox}\n` +
-      `对象 ${disp} · tween ${twCount}\n种子 ${seed}` + supply +
+      `对象 ${disp} · tween ${twCount}\n种子 ${seed} · v${APP_VERSION}` + supply +
       (degraded.length > 0
         ? `\n纹缺 ${degraded.length}: ${degraded[degraded.length - 1]}`
         : '')
