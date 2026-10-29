@@ -61,6 +61,24 @@ export const BASE_FONT_DESIGN = 14;
 /** UI 放大上限：继续放大会明显遮挡战场，收益被视野损失抵消。 */
 export const MAX_MOBILE_UI_SCALE = 1.6;
 /**
+ * 几何缩放上限（含**跟随内部分辨率**的那部分）。
+ *
+ * 与 MAX_MOBILE_UI_SCALE 的区别在于放大动机不同：
+ * - MAX_MOBILE_UI_SCALE 限制的是「为可读性而放大」——画布没变、元素纯粹变大，
+ *   所以会遮挡战场并顶出屏幕，必须压住；
+ * - 这里限制的是「画布变大后同步放大」——1080p 画布换成 2K/4K 画布时元素
+ *   在设计单位上变大，但换算到 CSS 像素/屏幕占比完全不变，不会遮挡任何东西。
+ *   上限定在 2.4 是为了覆盖到 4K 长边（3840/1920 = 2）仍有余量。
+ */
+export const MAX_GEOMETRY_SCALE = 2.4;
+
+/**
+ * 设计画布的长边（设计单位）。
+ * 内部分辨率由「长边 1920 + 设备宽高比」生成（见 SettingsState.getResolutionForAspectRatio），
+ * 所以 1920 是几何缩放的基准：画布长边等于它时 1 个设计单位正好是设计稿尺寸。
+ */
+export const DESIGN_LONG_EDGE = 1920;
+/**
  * 字号放大上限：可以比几何放大得更狠。
  *
  * 两者必须分开，原因是它们在移动端的需求是**相反**的：
@@ -110,11 +128,32 @@ export function cssPerUnit(m: ViewportMetrics): number {
 
 /**
  * 动作控件（摇杆/按钮）几何缩放因子。
- * 只按 1920 设计稿等比缩放，保持控件相对屏幕的比例恒定——这是控件原本的尺寸表现。
- * 移动端可读性补偿只应作用于文字/HUD，若一并作用于控件会把按钮顶到挤占战场。
+ *
+ * ## 为什么按「画布长边 / 1920」而不是「画布宽 / 1920」
+ *
+ * 设计稿基准是**长边 1920**（内部分辨率由 `SettingsState.getResolutionForAspectRatio`
+ * 按「长边 + 设备宽高比」生成）。用宽去除以 1920 在竖屏上会得到 0.5 以下的假缩放，
+ * 而竖屏的长边其实是高；统一用长边才不会随朝向跳变。
+ *
+ * ## 为什么上限必须大于 1（真实缺陷修复）
+ *
+ * 原实现 `clamp(width / 1920, 0.5, 1)` 把上限钉在 1。于是当玩家把「渲染分辨率」
+ * 调到原生 1:1（画布长边 2800）时，画布变大而控件仍按 1920 的设计尺寸画，
+ * 经过 `Phaser.Scale.FIT` 缩放后，同样的设计单位映射到的 CSS 像素变少
+ * （cssPerUnit 从 873/1920=0.455 掉到 873/2800=0.312），
+ * **控件在屏幕上等比缩小 31%** —— 这就是用户报的「战斗操控 UI 在 1:1 下会变小」。
+ *
+ * 正确的不变量是「控件占屏幕的比例恒定」，它要求几何缩放与画布长边同比例增长：
+ * 控件屏幕尺寸 = 设计尺寸 × s × cssPerUnit，其中 cssPerUnit ∝ 1/长边，
+ * 所以 s ∝ 长边 才能让乘积不变。
+ *
+ * 注意这与 `MAX_MOBILE_UI_SCALE` 限制的「为可读性而放大」不是一回事：
+ * 那种放大的画布没变，元素纯粹变大，会遮挡战场；这里画布同步变大，
+ * 屏幕占比不变，不会遮挡任何东西（已有 `clampControlCenter` 与成对分离兜底）。
  */
 export function computeGeometryScale(m: ViewportMetrics): number {
-  return clamp(m.width / 1920, 0.5, 1);
+  const longEdge = Math.max(m.width, m.height);
+  return clamp(longEdge / DESIGN_LONG_EDGE, 0.5, MAX_GEOMETRY_SCALE);
 }
 
 /**
@@ -123,8 +162,10 @@ export function computeGeometryScale(m: ViewportMetrics): number {
  * - 触屏端：额外按可读性反推下限，使基准设计字号落到 CSS 像素上不小于 MIN_READABLE_CSS，
  *   并整体钳制在 [0.5, MAX_MOBILE_UI_SCALE] 内。
  *
- * 注意这里**不再追求把字推到可读线**：上限 1.6 往往够不到（20:9 实测需要 1.886），
- * 继续加只会把元素顶出屏幕。缺的那部分由 computeFontScale 单独补在字号上。
+ * 注意这里**不再追求把字推到可读线**：可读性那部分由 computeFontScale 单独补在字号上。
+ * 上限用 MAX_GEOMETRY_SCALE 而不是 MAX_MOBILE_UI_SCALE，原因是基准值现在会
+ * 随画布长边增长（原生 1:1 时 2800/1920 = 1.458），用 1.6 去夹会在 4K 画布上
+ * 把 HUD 几何又压回去，重新出现「分辨率越高 HUD 越小」。
  */
 export function computeUiScale(m: ViewportMetrics): number {
   const base = computeGeometryScale(m);
@@ -140,7 +181,7 @@ export function computeUiScale(m: ViewportMetrics): number {
   //   - computeFontScale → **只改字号**，不动几何
   // 场景必须用 computeFontScale 决定 fontSize、用本函数决定布局，
   // 二者混用就会出现「字大了但元素出屏」或「元素正常但字太小」。
-  return clamp(base, 0.5, MAX_MOBILE_UI_SCALE);
+  return clamp(base, 0.5, MAX_GEOMETRY_SCALE);
 }
 
 /**
@@ -171,7 +212,13 @@ export function computeFontScale(m: ViewportMetrics): number {
   // 换算链：设计字号(逻辑px) → ×per → CSS px → ×dpr → 物理px → ÷ppi → 毫米
   const cssPx = minReadableCssPx(m);
   const readable = cssPx / (BASE_FONT_DESIGN * per);
-  return clamp(Math.max(base, readable), 0.5, MAX_MOBILE_FONT_SCALE);
+  // 上限必须随 base 走，不能是绝对常数：
+  // 上限的语义是「字号最多放大到基线的多少倍」，而基线的含义是「设计单位 → CSS 像素」。
+  // 画布长边从 1920 涨到 2800 时 per 缩小 31%，同一个绝对上限换来的物理字号
+  // 也跟着缩小 31% —— 表现就是「分辨率越高字越小」。改成 ×base 之后，
+  // 1920 画布上 cap 仍是 2.4（行为逐像素不变），2800 画布上 cap 升到 3.5，
+  // 落在屏幕上的物理字号与 1920 时一致。
+  return clamp(Math.max(base, readable), 0.5, MAX_MOBILE_FONT_SCALE * base);
 }
 
 /**

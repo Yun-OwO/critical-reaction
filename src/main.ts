@@ -108,12 +108,11 @@ function initGame(): void {
 window.addEventListener('start-preload', () => { initGame(); }, { once: true });
 
 // 解锁移动端震动：Android Chrome 要求用户手势激活 navigator.vibrate。
-// down/keydown 时预热（15ms 为 Android 最短有效震动）并补发暂存震动；
-// move 时仅补发暂存震动（攻击连发/摇杆拖动时震动可能被浏览器忽略，需在手势内补发）
-const onDown = (): void => {
-  try { navigator.vibrate?.(15); } catch { /* noop */ }
-  flushHaptic();
-};
+// 这里**只补发暂存震动、不再预热**——原先每次 pointerdown/keydown 都震 15ms，
+// 表现为「每点一下屏幕都震」，把命中反馈淹没了（用户 2026-10-30 指令：
+// 震动只做打击感增强，其他情况一律移除）。
+// 用户手势本身会刷新 user activation，所以不必靠一次假震动来完成解锁。
+const onDown = (): void => { flushHaptic(); };
 const onMove = (): void => { flushHaptic(); };
 window.addEventListener('pointerdown', onDown);
 window.addEventListener('touchstart', onDown);

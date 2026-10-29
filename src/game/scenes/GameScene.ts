@@ -70,7 +70,7 @@ import { dyes, getDye, resolveMix, DYE_SLOT_MULTIPLIERS } from '../data/dyes';
 import type { DyeEffectType } from '../data/dyes';
 import { relicDefs } from '../data/relics';
 import { mobileInput, resetQueuedActions } from '../input/mobileInput';
-import { haptic, hapticFire, hapticHit, hapticHurt } from '../utils/haptic';
+import { hapticStrike } from '../utils/haptic';
 import {
   CAPTURE_ANIM,
   ELECTRON_PAIR_ANIM,
@@ -1044,7 +1044,7 @@ export class GameScene extends Phaser.Scene {
     // 音频服务：设备越弱预算越紧（计划 §5.5：移动端 8 / 桌面 12）
     this.audio = new AudioDirector({
       scene: this,
-      maxVoices: this.isTouch ? 8 : 12,
+      // 不再按设备分档收紧声部上限（用户 2026-10-30：移除音效叠加上限）
       // 清单音高抖动走表现源（规格 §D）：fxRng 是字段初始化，早于 create() 可用
       rateRng: this.fxRng
     });
@@ -2860,7 +2860,6 @@ export class GameScene extends Phaser.Scene {
     }
 
     this.playSfx('click', 0.8);
-    hapticHit();
 
     // Phaser 侧特效
     const flash = this.add.circle(this.diamondCx, this.diamondCy, 60, school.primary, 0.5)
@@ -4076,7 +4075,6 @@ export class GameScene extends Phaser.Scene {
           pool.setAlpha(0.3);
           poolGlow.setAlpha(0.03);
           hint.setText('已使用').setAlpha(0.4);
-          hapticHit();
         }
       }
     });
@@ -4969,7 +4967,8 @@ export class GameScene extends Phaser.Scene {
       // 命中定格 + 强烈震屏 + 重击反馈（晃动强度减弱 40%）
       this.applyHitStop(0.06);
       this.cameraShake(90, 0.0024);
-      hapticHit();
+      // 近战结算一次可能命中多目标：用 heavy 档（硬起音 + 回弹），不是逐目标的轻击
+      hapticStrike('heavy');
       this.playSfx('hit-light', 1);
       // 碳键护甲：攻击命中生成护盾，先于 EHP 吸收伤害（受护盾上限约束，避免无限回血）
       if (this.boonShieldHeal > 0) {
@@ -5048,7 +5047,6 @@ export class GameScene extends Phaser.Scene {
     });
     this.time.delayedCall(300, () => trailTimer.remove());
 
-    hapticFire();
     this.playSfx('swing', 0.7);
   }
 
@@ -5102,7 +5100,6 @@ export class GameScene extends Phaser.Scene {
       r: 5, bodyColor: 0xfde047, strokeW: 3, strokeColor: 0xffffff
     });
 
-    hapticFire();
     this.cameraShake(55, 0.0004);
     this.playSfx('cast', 0.9);
   }
@@ -5260,7 +5257,8 @@ export class GameScene extends Phaser.Scene {
         }
         if (hit && tickCount % 4 === 0) {
           this.cameraShake(70, 0.0015);
-          hapticHit();
+          // 震动不在这里逐 tick 触发：激光是持续判定，逐 tick 震动会连成一片；
+          // 真正的命中反馈统一由下面的 hitCount 结算给一次 light。
         }
       }
     });
@@ -5364,7 +5362,7 @@ export class GameScene extends Phaser.Scene {
         if (hitCount > 0) {
           this.applyHitStop(0.06);
           this.cameraShake(80, 0.0025);
-          hapticHit();
+          hapticStrike('light');
         }
 
         // ---- 近战端祝福适配（与远程分支对齐；只在首斩结算，避免三斩叠加）----
@@ -5570,7 +5568,7 @@ export class GameScene extends Phaser.Scene {
     const hitX = target.view.x;
     const hitY = target.view.y;
     target.hp -= damage;
-    hapticHit();
+    hapticStrike('light');
     target.stunTimer = Math.max(target.stunTimer, mode === 'reduced' ? 1.4 : 0.18);
     const speed = Math.hypot(vx, vy) || 1;
     target.pushX += (vx / speed) * 220;
@@ -6379,6 +6377,9 @@ export class GameScene extends Phaser.Scene {
       // 等于每次暴击都在喊"注意"，听感上反而削弱了爽感。
       this.playSfx('crit', 0.8);
       this.playTone(1800, 0.06, 'square', 0.06);
+      // 震动同理：暴击用三段递增波形（末段最长）读作「多打穿一层」，
+      // 与 light/heavy 的单/双段区分开。穿透轻击的冷却，保证它不会被压掉。
+      hapticStrike('crit');
     }
     // 点燃DOT（o-atk-ignite）：附加燃烧，每秒夺取1颗电子
     if (this.boonIgniteDuration > 0 && orbit.count > 0) {
@@ -6676,7 +6677,6 @@ export class GameScene extends Phaser.Scene {
     target.eliteRing = null;
     // 击杀专属音（计划 §5.2）：与普通命中分开，否则"打死了"没有确认感
     this.playSfx(target.isElite ? 'kill' : 'kill', target.isElite ? 0.8 : 0.6);
-    haptic(30);
     target.aura.setVisible(false);
     target.glow.setVisible(false);
     target.orbitArcs.forEach((arc) => arc.setVisible(false));
@@ -6754,7 +6754,6 @@ export class GameScene extends Phaser.Scene {
     if (this.dashMotionTimer > 0) return;
     // 受伤后的短暂无敌：挡住贴身连击的逐次结算与反馈轰炸，给玩家一个能退出来的空档
     if (this.playerHurtIFrameTimer > 0) return;
-    hapticHurt();
     // 温度档位（设计文档 §6.1）：过热(60-80)敌人伤害 +10%，临界(80+) +20%
     const heatDmgMult = gameState.temperature >= 80 ? 1.2 : gameState.temperature >= 60 ? 1.1 : 1;
     const incoming = Math.round(10 * heatDmgMult);

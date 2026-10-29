@@ -37,11 +37,27 @@ export interface VoiceAllocatorOptions {
   stealFadeMs?: number;
 }
 
+/**
+ * 默认**不设叠加上限**（用户 2026-10-30 指令：移除音效叠加上限）。
+ *
+ * 原先默认 `maxVoices: 10 / maxOverlapPerSound: 2 / perEventCooldownMs: 60`，
+ * 群战里 12 个敌人同时被一刀命中时，只有 2 个命中音能发出来，其余全被
+ * `overlap` / `event-cooldown` 丢弃 —— 听感表现为「打了一刀却没声音」或
+ * 「声音时有时无」，比声音太密更破坏打击感。
+ *
+ * 现在默认放开三档限制，只保留**抢占机制**（`stealFloorPriority` / `pickVictims`）
+ * 作为「音效太多时优先砍装饰音」的最后一道保护；调用方仍可显式传值收紧
+ * （测试与设备分档都用显式传参，所以行为可控）。
+ *
+ * 用 Infinity 而不是删掉字段，是为了让 `Required<VoiceAllocatorOptions>` 的类型
+ * 与比较逻辑（`active.size < maxVoices`）保持原样，改动面最小。
+ */
 const DEFAULTS = {
-  // 计划 §5.5 初始值：移动端 8 / 桌面 12，这里取中间值，运行时按设备再分档
-  maxVoices: 10,
-  maxOverlapPerSound: 2,
-  perEventCooldownMs: 60,
+  maxVoices: Number.POSITIVE_INFINITY,
+  maxOverlapPerSound: Number.POSITIVE_INFINITY,
+  perEventCooldownMs: 0,
+  // 低于该优先级的新音在预算耗尽时不允许发起。放开上限后它几乎不会被触发，
+  // 但保留它，等于保留「极端情况下装饰音先让位」的语义。
   stealFloorPriority: 30,
   stealFadeMs: 30
 };

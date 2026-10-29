@@ -80,28 +80,30 @@
 #event-overlay.show { display: flex; }
 #event-overlay.fade-out { animation: overlay-fade-out .35s ease-in forwards; }
 
+/* 尺寸 = 原设计的 75%（用户 2026-10-30：面板缩放太大）。
+   正文/按钮字号不跟着缩，理由同 .ui-panel：物理可读下限是硬约束。 */
 .event-panel {
-  width: min(620px, 92vw); max-height: 86vh; overflow-y: auto;
-  padding: 26px 24px 20px;
+  width: min(465px, 88vw); max-height: 82vh; overflow-y: auto;
+  padding: 20px 18px 15px;
   background: linear-gradient(165deg, rgba(26,14,44,.97) 0%, rgba(10,6,20,.99) 100%);
   border: 2px solid #e879f9; border-radius: 14px;
   box-shadow: 0 0 46px rgba(232,121,249,.28);
   animation: card-in .32s ease-out;
 }
 .event-title {
-  margin: 0 0 6px; color: #f5d0fe; font-family: var(--cr-font-body);
-  font-size: clamp(17px, 3vw, 22px); letter-spacing: .06em;
+  margin: 0 0 5px; color: #f5d0fe; font-family: var(--cr-font-body);
+  font-size: clamp(15px, 2.6vw, 19px); letter-spacing: .06em;
   text-shadow: 0 0 26px rgba(232,121,249,.5);
 }
 .event-flavor {
-  margin: 0 0 18px; color: #c4b5d6; font-family: var(--cr-font-body);
-  font-size: clamp(12px, 2.1vw, 14px); line-height: 1.7; opacity: .92;
+  margin: 0 0 13px; color: #c4b5d6; font-family: var(--cr-font-body);
+  font-size: clamp(13px, 1.9vw, 14px); line-height: 1.65; opacity: .92;
 }
-.event-options { display: flex; flex-direction: column; gap: 10px; }
+.event-options { display: flex; flex-direction: column; gap: 8px; }
 
 .event-option {
   display: flex; flex-direction: column; gap: 4px; text-align: left; width: 100%;
-  padding: 13px 15px; cursor: pointer;
+  padding: 10px 12px; cursor: pointer;
   background: rgba(245,208,254,.05);
   border: 1px solid rgba(232,121,249,.45); border-left: 3px solid #e879f9; border-radius: 9px;
   transition: background .16s ease, transform .16s ease, border-color .16s ease;
@@ -248,8 +250,9 @@
       #report-overlay.show { display: flex; pointer-events: auto; }
       #report-overlay.fade-out { opacity: 0; transition: opacity .5s ease-in; }
       .report-panel {
-        width: min(430px, calc(100vw - 32px));
-        padding: 24px 26px 18px;
+        /* 原设计的 75%（用户 2026-10-30）；文字保持可读字号 */
+        width: min(325px, calc(100vw - 32px));
+        padding: 18px 19px 14px;
         color: #D4E8EE; text-align: center; font-family: var(--cr-font-body);
         background: linear-gradient(160deg, rgba(10,18,30,.96) 0%, rgba(6,13,22,.98) 100%);
         border: 1.5px solid var(--rc, #67e8f9); border-radius: 14px;
@@ -257,10 +260,10 @@
         animation: report-in .42s cubic-bezier(.2,.8,.25,1);
       }
       @keyframes report-in { from { opacity: 0; transform: translateY(18px) scale(.94); } to { opacity: 1; transform: none; } }
-      .report-title { font-size: 21px; letter-spacing: .14em; font-weight: bold; color: var(--rc, #67e8f9); text-shadow: 0 0 26px color-mix(in srgb, var(--rc, #67e8f9) 55%, transparent); margin-bottom: 4px; }
+      .report-title { font-size: 18px; letter-spacing: .14em; font-weight: bold; color: var(--rc, #67e8f9); text-shadow: 0 0 26px color-mix(in srgb, var(--rc, #67e8f9) 55%, transparent); margin-bottom: 4px; }
       .report-subtitle { font-size: 11px; letter-spacing: .1em; color: rgba(145,168,184,.7); margin-bottom: 14px; }
       .report-rows { border-top: 1px solid rgba(103,232,249,.12); border-bottom: 1px solid rgba(103,232,249,.12); padding: 8px 2px; margin-bottom: 12px; }
-      .report-row { display: flex; justify-content: space-between; align-items: baseline; font-size: 12px; line-height: 2.05; color: rgba(212,232,238,.85); }
+      .report-row { display: flex; justify-content: space-between; align-items: baseline; font-size: 12px; line-height: 1.95; color: rgba(212,232,238,.85); }
       .report-row b { color: #fff; font-size: 13px; }
       .report-row.total { border-top: 1px dashed rgba(103,232,249,.2); margin-top: 4px; padding-top: 6px; }
       .report-row.total b { color: var(--rc, #67e8f9); font-size: 16px; }
@@ -274,7 +277,7 @@
       }
       .report-gear.lost { text-decoration: line-through; opacity: .55; box-shadow: none; }
       .report-gear.none { border-style: dashed; opacity: .4; }
-      .report-foot { font-size: 10px; color: rgba(145,168,184,.5); letter-spacing: .08em; }
+      .report-foot { font-size: 12px; color: rgba(145,168,184,.5); letter-spacing: .08em; }
 
       /* ---- 状态面板（TAB 打开 · 暂停游戏）---- */
       #status-overlay {
@@ -285,10 +288,11 @@
       }
       #status-overlay.show { display: flex; }
       .status-panel {
-        /* 两侧各留至少 56px：面板再高也不能贴满屏，遮罩空白处始终可点以关闭 */
-        width: min(860px, calc(100vw - 112px)); max-height: calc(100vh - 112px);
+        /* 两侧各留至少 56px：面板再高也不能贴满屏，遮罩空白处始终可点以关闭。
+           宽度 = 原设计的 75%（860 → 645，用户 2026-10-30「面板缩放太大」）。 */
+        width: min(645px, calc(100vw - 112px)); max-height: calc(100vh - 112px);
         display: flex; flex-direction: column;
-        padding: 20px 24px 14px;
+        padding: 15px 18px 11px;
         color: #D4E8EE; font-family: var(--cr-font-body); text-align: left;
         background: linear-gradient(160deg, rgba(10,18,30,.97) 0%, rgba(6,13,22,.98) 100%);
         border: 1.5px solid rgba(103,232,249,.4); border-radius: 14px;
@@ -296,7 +300,7 @@
         animation: report-in .3s cubic-bezier(.2,.8,.25,1);
       }
       .status-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 10px; }
-      .status-head h1 { margin: 0; font-size: 19px; letter-spacing: .14em; color: #67e8f9; text-shadow: 0 0 24px rgba(103,232,249,.4); }
+      .status-head h1 { margin: 0; font-size: 17px; letter-spacing: .14em; color: #67e8f9; text-shadow: 0 0 24px rgba(103,232,249,.4); }
       /* 常驻关闭按钮：面板撑满屏幕时遮罩空白处消失，移动端没有键盘，必须有可点的关闭入口 */
       #status-close {
         flex: 0 0 auto; cursor: pointer;
@@ -308,7 +312,7 @@
       #status-close:active { background: rgba(103,232,249,.3); }
       .status-head .status-hint { font-size: 13px; color: rgba(145,168,184,.55); letter-spacing: .08em; }
       #status-panel-body { overflow-y: auto; -webkit-overflow-scrolling: touch; min-height: 0; }
-      .status-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 22px; }
+      .status-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
       @media (max-width: 700px) { .status-grid { grid-template-columns: 1fr; } }
       .status-col h2 {
         margin: 10px 0 4px; font-size: 11px; letter-spacing: .14em; color: #67e8f9;
@@ -367,17 +371,22 @@
       .ui-panel {
         /* inset:0 + margin:auto 是绝对定位元素的居中方式：四边留白自动均分。
            height:max-content 必须写——否则 inset:0 会把它拉满整个包含块，
-           max-height 就成了摆设（内容短的面板会撑成整屏）。 */
+           max-height 就成了摆设（内容短的面板会撑成整屏）。
+
+           尺寸 = 原设计的 75%（用户 2026-10-30：「面板缩放太大，可以调为现在的
+           75% 左右」）。只缩盒子与标题字号，**正文不下探**——正文卡在 13px
+           （873×393 / dpr2.75 / 395ppi 上 ≈2.30mm，仍高于 MIN_READABLE_MM=2.0），
+           再缩就换来一个看得见但读不出的面板，比面板偏大更糟。 */
         position: absolute; inset: 0; margin: auto;
-        width: min(680px, calc(100vw - 24px));
+        width: min(510px, calc(100vw - 24px));
         max-height: min(80vh, calc(100vh - 24px));
         height: max-content;
         overflow-y: auto;
-        padding: 28px 24px;
+        padding: 21px 18px;
         color: #D4E8EE;
         background: linear-gradient(145deg, rgba(6,17,29,.94) 0%, rgba(10,14,26,.97) 100%);
         border: 1px solid rgba(103,232,249,.15);
-        border-radius: 16px;
+        border-radius: 13px;
         box-shadow: 0 0 40px rgba(103,232,249,.06), inset 0 1px 0 rgba(255,255,255,.04);
         /* backdrop-filter 在动画期间是帧率杀手：每帧对全屏战斗画面重跑高斯模糊
            （真机 1080×2400 双 pass）。策略：面板带 .is-anim 时禁用 backdrop、
@@ -393,23 +402,23 @@
       .ui-panel[hidden] { display: none; }
       .ui-panel.is-exiting { animation: panel-out 180ms ease-in forwards; pointer-events: none; }
       .ui-panel h1 {
-        margin: 0 0 6px;
-        color: #fff; font-size: clamp(20px, 4vw, 28px);
+        margin: 0 0 5px;
+        color: #fff; font-size: clamp(17px, 3vw, 22px);
         letter-spacing: .12em;
         text-shadow: 0 0 30px rgba(103,232,249,.3);
       }
-      .ui-panel p { color: rgba(103,232,249,.6); margin: 0 0 18px; font-size: clamp(11px, 2.5vw, 13px); }
-      .ui-mission, #settings-content { margin: 18px 0; line-height: 1.9; white-space: pre-line; font-size: clamp(12px, 2.5vw, 14px); }
-      #settings-content { display: block; font: inherit; white-space: normal; min-height: 220px; }
+      .ui-panel p { color: rgba(103,232,249,.6); margin: 0 0 13px; font-size: clamp(13px, 2.2vw, 14px); }
+      .ui-mission, #settings-content { margin: 13px 0; line-height: 1.8; white-space: pre-line; font-size: clamp(13px, 2.2vw, 14px); }
+      #settings-content { display: block; font: inherit; white-space: normal; min-height: 170px; }
       .setting-row {
-        display: flex; align-items: center; justify-content: space-between; gap: 10px;
-        min-height: 48px; padding: 0 4px 0 12px;
+        display: flex; align-items: center; justify-content: space-between; gap: 8px;
+        min-height: 44px; padding: 0 3px 0 9px;
         border-bottom: 1px solid rgba(103,232,249,.08);
         text-align: left;
       }
-      .setting-label { color: #d4e8ee; font-size: clamp(12px, 2.5vw, 14px); }
+      .setting-label { color: #d4e8ee; font-size: clamp(13px, 2.2vw, 14px); }
       .setting-value {
-        min-width: 120px; padding: 8px 10px;
+        min-width: 96px; padding: 7px 9px;
         color: #67e8f9; background: transparent;
         border: 1px solid transparent; border-radius: 6px;
         font: inherit; text-align: right; cursor: pointer;

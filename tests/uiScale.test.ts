@@ -3,6 +3,7 @@ import {
   BASE_FONT_DESIGN,
   CONTROL_EDGE_PAD_CSS,
   JOYSTICK_TRAVEL_RATIO,
+  MAX_GEOMETRY_SCALE,
   MAX_MOBILE_UI_SCALE,
   minReadableCssPx,
   readableScale,
@@ -111,10 +112,56 @@ describe('uiScale 动作控件几何缩放', () => {
     expect(computeUiScale(metrics(1920, 887, 844, 390, true))).toBeCloseTo(1);
   });
 
-  it('与桌面端等比缩放一致且钳制在 [0.5, 1]', () => {
+  it('与桌面端等比缩放一致且下限钳制在 0.5', () => {
     expect(computeGeometryScale(metrics(1920, 1080, 1920, 1080, false))).toBeCloseTo(1);
     expect(computeGeometryScale(metrics(1440, 810, 1440, 810, false))).toBeCloseTo(0.75);
     expect(computeGeometryScale(metrics(800, 600, 1920, 1080, false))).toBeCloseTo(0.5);
+  });
+
+  it('几何缩放按长边算，竖屏不会因为宽小就假缩小', () => {
+    // 竖屏 887x1920：长边 1920 → 1；若按宽算会得 0.46 被钳成 0.5
+    expect(computeGeometryScale(metrics(887, 1920, 390, 844, true))).toBeCloseTo(1);
+  });
+
+  it('内部分辨率升到原生 1:1 时控件跟着放大（用户上报：1:1 下操控 UI 变小）', () => {
+    // 画布长边 2800（原生 1:1），CSS 视口不变 873x393。
+    // 修复前 geometryScale 被上限 1 钉死，控件屏幕尺寸按 1920/2800 缩小 31%。
+    const native = metrics(2800, 1273, 873, 393, true);
+    const design = metrics(1920, 873, 873, 393, true);
+    const sNative = computeGeometryScale(native);
+    const sDesign = computeGeometryScale(design);
+    expect(sDesign).toBeCloseTo(1);
+    // 长边比 = 2800/1920 ≈ 1.458
+    expect(sNative).toBeCloseTo(2800 / 1920, 5);
+
+    // 核心不变量：控件落在屏幕上的物理比例不随内部分辨率变化。
+    // 屏幕占比 = 设计尺寸 × s × cssPerUnit，cssPerUnit ∝ 1/长边 ⇒ 乘积恒定。
+    const screenNative = sNative * cssPerUnit(native);
+    const screenDesign = sDesign * cssPerUnit(design);
+    // 容差 3 位：内部分辨率的短边是四舍五入来的（2800×9/20 = 1260 → 实例用 1273），
+    // 宽高比与 CSS 视口不完全相等，因此 cssPerUnit 取的是高方向比例，会差 0.01%。
+    // 关键是被钳制前的乘积恒等，而与朝向/取整无关。
+    expect(screenNative).toBeCloseTo(screenDesign, 3);
+  });
+
+  it('几何缩放上限 2.4：覆盖到 4K 长边仍有余量', () => {
+    expect(computeGeometryScale(metrics(3840, 2160, 1920, 1080, false))).toBeCloseTo(2, 6);
+    expect(computeGeometryScale(metrics(8000, 4500, 1920, 1080, false))).toBeCloseTo(MAX_GEOMETRY_SCALE, 6);
+  });
+
+  it('字号上限随基线走：分辨率提高后物理字号不变', () => {
+    // 同一条换算链：设计字号 × fs × per × dpr ÷ ppi = 物理毫米
+    const native = metrics(2800, 1273, 873, 393, true);
+    const design = metrics(1920, 873, 873, 393, true);
+    const mm = (m: ViewportMetrics, fs: number): number => {
+      const ppi = 1152;
+      return (BASE_FONT_DESIGN * fs * cssPerUnit(m) * (m.dpr ?? 1)) / ppi * 25.4;
+    };
+    const fsNative = computeFontScale(native);
+    const fsDesign = computeFontScale(design);
+    expect(fsNative).toBeGreaterThan(fsDesign);
+    // 两者落到屏幕上的物理字号一致（差距应在 PM 级别）
+    expect(Math.abs(mm(native, fsNative) - mm(design, fsDesign))).toBeLessThan(0.05);
   });
 });
 

@@ -19,6 +19,7 @@ import {
   BASE_FONT_DESIGN,
   MAX_MOBILE_FONT_SCALE,
   computeFontScale,
+  computeGeometryScale,
   minReadableCssPx,
   estimatePpi,
   cssPerUnit,
@@ -84,9 +85,14 @@ describe('移动端字号：缩放行为正确', () => {
     expect(s).toBeLessThanOrEqual(MAX_MOBILE_FONT_SCALE);
   });
 
-  it('桌面端不放大（不因可读性补偿影响 PC 布局）', () => {
+  it('桌面端不叠加可读性补偿（字号缩放严格等于几何缩放）', () => {
+    // 语义变化说明（2026-10-30）：
+    // 旧断言是「<= 1」，但那是在几何缩放上限被钉在 1 的年代成立的。
+    // 现在几何缩放按画布长边 / 1920 计算（1:1 渲染时控件才不会变小），
+    // 桌面端长边 2400 的画布上 base 就是 1.25 —— 这是**几何**需要，不是字号补偿。
+    // 真正要锁的不变量是：非触屏不做可读性放大，即 fontScale 恒等于 geometryScale。
     const desktop: ViewportMetrics = { ...DEVICE, touch: false };
-    expect(computeFontScale(desktop)).toBeLessThanOrEqual(1);
+    expect(computeFontScale(desktop)).toBeCloseTo(computeGeometryScale(desktop), 6);
   });
 
   it('各种分辨率下都至少达到可读线', () => {

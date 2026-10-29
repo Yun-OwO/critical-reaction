@@ -110,7 +110,9 @@ export class AudioDirector {
 
   public constructor(opts: AudioDirectorOptions) {
     this.scene = opts.scene;
-    this.allocator = new VoiceAllocator({ maxVoices: opts.maxVoices });
+    // 不传 maxVoices 时用分配器默认值（不限叠加）；显式传值仍可收紧。
+    // 用户 2026-10-30：移除音效叠加上限，群战里一刀多杀不能把命中音吞掉。
+    this.allocator = new VoiceAllocator(opts.maxVoices === undefined ? {} : { maxVoices: opts.maxVoices });
     this.backend = new PhaserAudioBackend(opts.scene);
     this.onUnresolved = opts.onUnresolved;
     this.rateRng = opts.rateRng ?? DEFAULT_RATE_RNG;
