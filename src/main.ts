@@ -37,7 +37,9 @@ const gameConfig: Phaser.Types.Core.GameConfig = {
   render: {
     antialias: true,
     pixelArt: false,
-    // 像素取整：消除高速移动时的亚像素抖动残影，HUD/文本渲染也更锐利
+    // 保持块状像素的同时让缩放边缘平滑（雾贴图放大、SubSpriteGPULayer 等都走此 shader 路径）；
+    // 与 antialias 配合：抗锯齿负责几何边缘，smoothPixelArt 负责纹理缩放边缘。
+    smoothPixelArt: true,
     roundPixels: true,
     powerPreference: 'high-performance',
     transparent: false

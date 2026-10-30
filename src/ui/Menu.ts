@@ -122,7 +122,7 @@ function cycleAspectRatio(): void {
 
 const FRAME_CAP_OPTIONS = [30, 45, 60, 90, 120] as const;
 
-const RESOLUTION_OPTIONS: ResolutionTier[] = ['native', '1920', '1600', '1280'];
+const RESOLUTION_OPTIONS: ResolutionTier[] = ['native', '2160p', '1440p', '1080p', '720p', '540p'];
 
 function cycleResolution(): void {
   const s = getSettings();

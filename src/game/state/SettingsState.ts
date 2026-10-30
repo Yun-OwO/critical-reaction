@@ -37,24 +37,49 @@ function writeString(key: string, value: string): void {
 export type AspectRatio = '16:9' | '20:9' | 'auto';
 
 /**
- * 渲染分辨率档（用户 2026-10-28 指令：最高档 = 设备原生分辨率 1:1 渲染）。
- * - `native`：按设备物理像素（screen 尺寸 × devicePixelRatio）1:1 渲染，最清晰、GPU 负担最大；
- * - 数字档：长边目标像素数（1920 为既有默认行为），降低可减少发热与掉帧。
+ * 渲染分辨率档（用户 2026-10-28 指令：最高档 = 设备原生分辨率 1:1 渲染；
+ * 2026-10-30 改为标准 p 命名）。
+ *
+ * 命名规则：**按 16:9 等价的长边像素数命名**。
+ *   540p = 960、720p = 1280、1080p = 1920、1440p = 2560、2160p = 3840。
+ * 「auto 画面比例」下保持设备真实宽高比、只缩放长边，所以 20:9 屏幕选 1080p
+ * 实际画布是 1920×864（长边仍是 1080p 级）—— 这样命名与既有默认行为
+ * （长边 1920）逐像素一致，不会因为改个标签就把玩家的发热与续航改掉。
+ * - `native`：按设备物理像素（screen 尺寸 × devicePixelRatio）1:1 渲染，最清晰、最耗电。
  */
-export type ResolutionTier = 'native' | '1920' | '1600' | '1280';
+export type ResolutionTier = 'native' | '2160p' | '1440p' | '1080p' | '720p' | '540p';
 
-export const RESOLUTION_TIERS: readonly ResolutionTier[] = ['native', '1920', '1600', '1280'];
+/** 显示顺序 = 菜单轮选顺序：从高到低。 */
+export const RESOLUTION_TIERS: readonly ResolutionTier[] = ['native', '2160p', '1440p', '1080p', '720p', '540p'];
+
+/** 各数字档对应的**长边**目标像素（16:9 的长边：960/1280/1920/2560/3840）。 */
+export const TIER_LONG_EDGE: Readonly<Record<Exclude<ResolutionTier, 'native'>, number>> = {
+  '540p': 960,
+  '720p': 1280,
+  '1080p': 1920,
+  '1440p': 2560,
+  '2160p': 3840
+};
 
 export function resolutionTierLabel(tier: ResolutionTier): string {
   switch (tier) {
     case 'native': return '原生 1:1';
-    case '1920': return '1920（默认）';
-    case '1600': return '1600';
-    case '1280': return '1280';
+    case '2160p': return '2160p（4K）';
+    case '1440p': return '1440p（2K）';
+    case '1080p': return '1080p（默认）';
+    case '720p': return '720p';
+    case '540p': return '540p';
   }
 }
 
-/** 设备物理像素（screen 是 CSS 尺寸，须乘 dpr 才是真实渲染像素）；取不到时回落 1920 档基准。 */
+/** 旧档位（长边数字命名）→ 新档位；只用于读回老存档，不写回。 */
+const LEGACY_TIER_MAP: Readonly<Record<string, ResolutionTier>> = {
+  '1920': '1080p',
+  '1600': '720p',
+  '1280': '720p'
+};
+
+/** 设备物理像素（screen 是 CSS 尺寸，须乘 dpr 才是真实渲染像素）；取不到时回落 1080p 档基准。 */
 function deviceNativeSize(): { long: number; short: number } {
   try {
     const dpr = window.devicePixelRatio || 1;
@@ -88,7 +113,7 @@ export interface GameSettings {
   frameCap: 30 | 45 | 60 | 90 | 120;
   /** 运动模糊（实体拖影）：高速移动的玩家/敌人留下发光残影，弥补低帧跳跃感。 */
   motionBlur: boolean;
-  /** 渲染分辨率档：native = 设备物理像素 1:1（最清晰、最耗电）；其余为「长边目标」的像素数。 */
+  /** 渲染分辨率档：native = 设备物理像素 1:1（最清晰、最耗电）；其余按 16:9 长边像素的标准 p 命名。 */
   resolutionTier: ResolutionTier;
 }
 
@@ -108,21 +133,21 @@ const DEFAULTS: GameSettings = {
   devHitboxEnabled: false,
   frameCap: 120,
   motionBlur: false,
-  resolutionTier: '1920'
+  resolutionTier: '1080p'
 };
 
 /**
  * 根据宽高比返回游戏内部分辨率。
- * 默认始终保持设备宽高比且长边 1920：完整视野 + 高清渲染（整体降分辨率会同时压缩视野并导致模糊）。
+ * 默认 1080p 档（长边 1920）按设备宽高比缩放：完整视野 + 高清渲染（整体降分辨率会同时压缩视野并导致模糊）。
  * 渲染开销的取舍交给质量档（Bloom 后处理 / 光晕层数 / 粒子量）与分辨率档（resolutionTier）。
- * `tier = 'native'` 时按设备物理像素 1:1 渲染（用户 2026-10-28 指令的最高档）。
+ * `tier = 'native'` 时按设备物理像素 1:1 渲染（最高档）；数字档按 TIER_LONG_EDGE 中的 16:9 长边缩放。
  */
 export function getResolutionForAspectRatio(
   ratio: AspectRatio,
-  tier: ResolutionTier = '1920'
+  tier: ResolutionTier = '1080p'
 ): { width: number; height: number } {
   const native = deviceNativeSize();
-  const longTarget = tier === 'native' ? native.long : parseInt(tier, 10);
+  const longTarget = tier === 'native' ? native.long : TIER_LONG_EDGE[tier];
   switch (ratio) {
     case '16:9': return { width: longTarget, height: Math.round(longTarget * 9 / 16) };
     case '20:9': return { width: longTarget, height: Math.round(longTarget * 9 / 20) };
@@ -198,7 +223,11 @@ const RESOLUTION_TIER_SET = new Set<string>(RESOLUTION_TIERS);
 /** 存储里的档位可能来自旧版本或手改 localStorage，非法值一律回落默认档。 */
 function readResolutionTier(): ResolutionTier {
   const raw = readString('resolution', DEFAULTS.resolutionTier);
-  return (RESOLUTION_TIER_SET.has(raw) ? raw : DEFAULTS.resolutionTier) as ResolutionTier;
+  if (RESOLUTION_TIER_SET.has(raw)) return raw as ResolutionTier;
+  // 老存档（2026-10-30 之前用的长边数字档）平滑迁移，不让玩家的档位凭空回默认
+  const legacy = LEGACY_TIER_MAP[raw];
+  if (legacy) return legacy;
+  return DEFAULTS.resolutionTier;
 }
 
 const SHORT_KEY_MAP: Record<string, keyof GameSettings> = {
