@@ -75,4 +75,24 @@ describe('FramePacer 分频', () => {
     h.drive(120, 2500);
     expect(h.divisor()).toBe(1);
   });
+
+  it('从 60 档切到无上限（0）必须把分频复位到 1，不能残留 d=2', () => {
+    const h = harness();
+    h.pacer.setCapFps(60);
+    h.drive(120, 2500);
+    expect(h.divisor()).toBe(2);
+    h.pacer.setCapFps(0);
+    expect(h.divisor()).toBe(1);
+    // 无上限后每个 rAF 拍都应步进
+    const perSec = h.drive(120, 2000);
+    expect(perSec).toBeGreaterThan(110);
+  });
+
+  it('无上限档在 144Hz 面板上跑满供给（不被分频压到 120 以下）', () => {
+    const h = harness();
+    h.pacer.setCapFps(0);
+    const perSec = h.drive(144, 3000);
+    expect(h.divisor()).toBe(1);
+    expect(perSec).toBeGreaterThan(130);
+  });
 });

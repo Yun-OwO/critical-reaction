@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import { AudioDirector } from '../game/audio/AudioDirector';
 import { getVisualQuality, setVisualQuality, visualEffectsSummary, visualQualityLabel } from '../game/visual/quality';
-import { applyAdaptiveResolution, getSettings, toggleSetting, resolutionTierLabel, type AspectRatio, type ResolutionTier } from '../game/state/SettingsState';
+import { applyAdaptiveResolution, getSettings, toggleSetting, resolutionTierLabel, frameCapLabel, FRAME_CAPS, type AspectRatio, type ResolutionTier } from '../game/state/SettingsState';
 import { dyes, resolveMix, getMixPreview } from '../game/data/dyes';
 import {
   relicDefs, getRelicEffect, getRarityColor, getRarityLabel, isRelicUnlocked,
@@ -70,7 +70,7 @@ function renderSettings(): void {
         ['动态阴影', boolLabel(settings.shadowEnabled), 'shadow'],
         ['屏幕震动', boolLabel(settings.shakeEnabled), 'shake'],
         ['运动模糊', boolLabel(settings.motionBlur), 'motion-blur'],
-        ['战斗帧率上限', `${settings.frameCap} FPS`, 'frame-cap']
+        ['战斗帧率上限', frameCapLabel(settings.frameCap), 'frame-cap']
       ]
     // 帧率行 hint：垂直同步说明（rAF 天然与面板 vsync 锁定，无独立开关）——
     // 由 renderSettings 的 hints 机制标注
@@ -88,7 +88,7 @@ function renderSettings(): void {
   const rowHints: Record<string, string> = {
     'resolution': '最高档 = 设备物理像素 1:1（最清晰、最耗电）· 降低可减少发热与掉帧 · 切换即时生效',
     'motion-blur': '高速移动时留下发光残影，把低帧的「跳」抹成「滑」· 仅战斗场景生效',
-    'frame-cap': '仅战斗生效 · 大厅恒为 60（低于 60 时跟随）· 分频已修为非整数逼近：90Hz 面板选 90 档可得 90fps'
+    'frame-cap': '仅战斗生效 · 大厅恒为 60（低于 60 时跟随）· 无上限 = 每个 rAF 拍步进（跟随面板 vsync）· 90 档为非整数逼近：90Hz 面板选 90 可得 90fps'
   };
   content.querySelectorAll<HTMLButtonElement>('[data-setting]').forEach((button) => {
     button.addEventListener('click', () => adjustSetting(button.dataset.setting ?? ''));
@@ -120,8 +120,6 @@ function cycleAspectRatio(): void {
   window.location.reload();
 }
 
-const FRAME_CAP_OPTIONS = [30, 45, 60, 90, 120] as const;
-
 const RESOLUTION_OPTIONS: ResolutionTier[] = ['native', '2160p', '1440p', '1080p', '720p', '540p'];
 
 function cycleResolution(): void {
@@ -137,14 +135,15 @@ function cycleResolution(): void {
 
 function cycleFrameCap(): void {
   const s = getSettings();
-  const index = FRAME_CAP_OPTIONS.indexOf(s.frameCap);
-  const next = FRAME_CAP_OPTIONS[(index + 1) % FRAME_CAP_OPTIONS.length];
+  const index = FRAME_CAPS.indexOf(s.frameCap);
+  const next = FRAME_CAPS[(index + 1) % FRAME_CAPS.length];
   try { localStorage.setItem('critical-reaction-setting-frame-cap', String(next)); } catch { /* noop */ }
   // 即时生效：设置面板只能在大厅打开——大厅上限 = min(60, 设置值)；
   // 战斗场景在 create 时读取（下一局生效，与画面比例同一策略）。
   const pacer = (window as unknown as { __framePacer?: { setCapFps(fps: number): void } }).__framePacer;
   const lobbyActive = uiGame?.scene.getScene('LobbyScene')?.sys.isActive() ?? false;
-  pacer?.setCapFps(lobbyActive ? Math.min(60, next) : next);
+  // 无上限（0）在大厅同样收敛到 60：大厅过场动画只需要 60，且省电。
+  pacer?.setCapFps(lobbyActive ? (next === 0 ? 60 : Math.min(60, next)) : next);
   renderSettings();
 }
 

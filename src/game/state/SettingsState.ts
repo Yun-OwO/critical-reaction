@@ -109,8 +109,8 @@ export interface GameSettings {
   devOverlayEnabled: boolean;
   /** 开发者选项：显示物理碰撞箱 */
   devHitboxEnabled: boolean;
-  /** 战斗帧率上限（30/45/60/90/120）；大厅恒 ≤60（取 min(60, 本值)）。 */
-  frameCap: 30 | 45 | 60 | 90 | 120;
+  /** 战斗帧率上限（30/45/60/90/120，0 = 无上限即跟随面板 vsync）；大厅恒 ≤60（取 min(60, 本值)）。 */
+  frameCap: FrameCap;
   /** 运动模糊（实体拖影）：高速移动的玩家/敌人留下发光残影，弥补低帧跳跃感。 */
   motionBlur: boolean;
   /** 渲染分辨率档：native = 设备物理像素 1:1（最清晰、最耗电）；其余按 16:9 长边像素的标准 p 命名。 */
@@ -211,11 +211,20 @@ export function applyAdaptiveResolution(game: Phaser.Game): void {
   game.scale.setGameSize(res.width, res.height);
 }
 
-const FRAME_CAPS = [30, 45, 60, 90, 120] as const;
+/** 战斗帧率上限档位。0 = 无上限（每个 rAF 拍步进，跟随面板 vsync）。 */
+export type FrameCap = 30 | 45 | 60 | 90 | 120 | 0;
 
-function readFrameCap(): 30 | 45 | 60 | 90 | 120 {
+/** 轮选顺序：从小到大，最后是无上限。 */
+export const FRAME_CAPS: readonly FrameCap[] = [30, 45, 60, 90, 120, 0];
+
+/** 供菜单显示：0 档要写成「无上限」而不是「0 FPS」。 */
+export function frameCapLabel(cap: FrameCap): string {
+  return cap === 0 ? '无上限' : `${cap} FPS`;
+}
+
+function readFrameCap(): FrameCap {
   const raw = parseInt(readString('frame-cap', String(DEFAULTS.frameCap)), 10);
-  return (FRAME_CAPS as readonly number[]).includes(raw) ? (raw as 30 | 45 | 60 | 90 | 120) : DEFAULTS.frameCap;
+  return (FRAME_CAPS as readonly number[]).includes(raw) ? (raw as FrameCap) : DEFAULTS.frameCap;
 }
 
 const RESOLUTION_TIER_SET = new Set<string>(RESOLUTION_TIERS);

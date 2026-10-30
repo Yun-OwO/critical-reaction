@@ -103,8 +103,9 @@ export class FramePacer {
    *
    * 时间基准 + 供给自适应：每 1s 用实测 supply（rafFps）重算分频
    * divisor = max(1, ceil(supply / cap))——ceil 保证呈现率**不超上限**；
-   * 面板 120Hz 下 90 档实际为 60（120 的整数分频无法命中 90，设置提示已注明）。
-   * cap 未设置（0）= 不限帧。
+   * 非整数目标（90 @ 120Hz）走「向下取整再按 2% 容忍修正」，命中 90 而非 60。
+   * cap <= 0 = 无上限（每个 rAF 拍步进，跟随面板 vsync）；切到该档必须把
+   * 分频显式复位为 1，否则会残留上一档的 d=2。
    */
   public setCapFps(cap: number): void {
     this.capFps = cap;
@@ -114,7 +115,16 @@ export class FramePacer {
   private capFps = 0;
 
   private recomputeDivisor(): void {
-    if (this.capFps <= 0 || this.rafFps <= 5) return;
+    // cap <= 0 = 无上限：必须显式回到 d=1，不能只 return——
+    // 从 60 档（d=2）切到无上限时若直接返回，旧分频会留着，等于「无上限」其实是 60。
+    if (this.capFps <= 0) {
+      if (this.divisor !== 1) {
+        this.divisor = 1;
+        this.counter = 0;
+      }
+      return;
+    }
+    if (this.rafFps <= 5) return;
     // 取「最接近上限的整数分频」而不是 ceil：供给测量有 ±1 帧的滑窗误差，
     // ceil 是阶跃函数，91/45 会跳成 3（30fps）——90Hz 面板设 45 档就是这么翻车的。
     // 允许 2% 的超限容忍（45.5 ≈ 45，观感无差别），避免测量噪声把分频推高一档。

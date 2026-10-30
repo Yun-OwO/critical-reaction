@@ -91,7 +91,9 @@ export class LobbyScene extends Phaser.Scene {
     // 余量原则（用户定）：无限制态帧率须高于目标——大厅未受限 ≈115fps ✓。
     // 大厅帧上限 = min(60, 设置帧上限)（用户 2026-10-25：统一 60，设置低于 60 时跟随）
     const pacer = (window as unknown as { __framePacer?: { setCapFps(fps: number): void } }).__framePacer;
-    pacer?.setCapFps(Math.min(60, getSettings().frameCap));
+    // 无上限（0）在大厅也收敛到 60：大厅只需 60，省电且与过场动画节奏一致。
+    const lobbyCap = getSettings().frameCap;
+    pacer?.setCapFps(lobbyCap === 0 ? 60 : Math.min(60, lobbyCap));
 
     this.drawDiamondBoundary();
     this.createAtmosphere();
