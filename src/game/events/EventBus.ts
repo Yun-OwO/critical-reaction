@@ -1,4 +1,4 @@
-export type GameEvent = 'state-changed' | 'reaction' | 'damage' | 'extraction' | 'boss' | 'dye' | 'death' | 'electron' | 'room' | 'treasure' | 'run' | 'special';
+export type GameEvent = 'state-changed' | 'reaction' | 'damage' | 'extraction' | 'boss' | 'dye' | 'death' | 'electron' | 'room' | 'treasure' | 'run' | 'special' | 'banner';
 type Listener = (payload?: unknown) => void;
 
 const listeners = new Map<GameEvent, Set<Listener>>();

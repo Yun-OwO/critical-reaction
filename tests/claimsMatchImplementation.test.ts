@@ -89,7 +89,12 @@ describe('T14 电解领主阶段3 提示与实际效果方向一致', () => {
   });
 
   it('提示如实描述为 Boss 自身锁定', () => {
-    expect(stringLiterals(p3Raw).join('|')).toMatch(/锁定 3 秒/);
+    // 2026-10-31：世界层飘字全部移除，阶段3 的提示只剩 UIScene 的中部横幅，
+    // 断言随之从 GameScene 片段改指到那条横幅的字面量。
+    const uiRaw = readFileSync(resolve(ROOT, 'src/game/scenes/UIScene.ts'), 'utf8');
+    const bossStart = uiRaw.indexOf("on('boss'");
+    expect(bossStart, 'UIScene 应有 boss 事件订阅').toBeGreaterThan(0);
+    expect(stringLiterals(uiRaw.slice(bossStart, bossStart + 1200)).join('|')).toMatch(/锁定 3 秒/);
   });
 
   it('boss.stunTimer 在代码里只用于 Boss 自身（未偷偷麻痹玩家）', () => {

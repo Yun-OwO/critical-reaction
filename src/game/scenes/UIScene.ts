@@ -6,8 +6,6 @@ import { degradedTextureKeys } from '../utils/TextureGuard';
 import { getWeapon } from '../data/weapons';
 import { ROOM_THEMES, getLayerName } from '../data/rooms';
 import type { RoomDef } from '../data/rooms';
-import { getDye } from '../data/dyes';
-import { ElectronCoreWidget } from '../ui/electronCoreWidget';
 import { BASE_COLORS, STATE_COLORS, hexString } from '../visual/palette';
 import { describeElectronState } from '../combat/electronState';
 import { SCHOOL_COLORS, getBoonDef } from '../data/upgrades';
@@ -96,11 +94,13 @@ const TEMP_STATES = [
   { max: 101, label: '熔毁', color: hexString(STATE_COLORS.tempMeltdown) }
 ];
 
+/** HUD 脉冲通道（与 GameScene 的 hud-pulse 事件载荷一致）。 */
+type HudPulseChannel = 'ehp' | 'shield' | 'electron' | 'sample' | 'temperature' | 'danger';
+
 export class UIScene extends Phaser.Scene {
   private freeElectronText!: Phaser.GameObjects.Text;
   private dashText!: Phaser.GameObjects.Text;
   private eventText!: Phaser.GameObjects.Text;
-  private electronDeltaText!: Phaser.GameObjects.BitmapText;
   private bossNameText!: Phaser.GameObjects.Text;
   private weaponText!: Phaser.GameObjects.Text;
   /** 哈迪斯式紧凑数值：条右血量 / 电子数 / 模式芯片 / 右下样本负载催化 */
@@ -139,8 +139,6 @@ export class UIScene extends Phaser.Scene {
   // ---- EHP 血条 ----
   private ehpBarFill!: Phaser.GameObjects.Rectangle;
   private shieldBarFill!: Phaser.GameObjects.Rectangle;
-  /** 电子轨道生命核心（§14.3）：价电子轨道 + 原子核 + 护盾弧 + 自由电子卫星。 */
-  private electronCore!: ElectronCoreWidget;
 
   /** 电子态（§2.1）：与攻击模式无关，由价电子亏损/自由电子持有量推导。 */
   /** 染料槽图形化（§14.5）：主/副/底 三个色块 + 纯度。 */
@@ -165,6 +163,11 @@ export class UIScene extends Phaser.Scene {
   private indicatorGfx!: Phaser.GameObjects.Graphics;
   private touchControls: Phaser.GameObjects.GameObject[] = [];
   private unlisten: Array<() => void> = [];
+  /** GameScene → HUD 的脉冲广播（hud-pulse）：飘字全部删除后，反馈改为读数弹动。 */
+  private readonly onHudPulse = (payload: unknown): void => {
+    const p = payload as { channel?: HudPulseChannel; dir?: number };
+    if (p?.channel) this.pulseHud(p.channel, p.dir ?? 1);
+  };
   private joystickBase!: Phaser.GameObjects.Arc;
   private joystickThumb!: Phaser.GameObjects.Arc;
   private joystickPointerId = -1;
@@ -242,8 +245,6 @@ export class UIScene extends Phaser.Scene {
     // 但元素占位必须按屏宽封顶（见 hudMaxWidth 注释）。
     this.ehpBarW = hudMaxWidth((this.isMobile ? 330 : 430) * s, W, this.isMobile ? 0.42 : 0.3);
     const barX = 40 * s;
-    // 勾线化重绘 + 二次放大（用户 2026-10-25 两轮反馈：仍偏小）
-    const coreR = Math.min((this.isMobile ? 46 : 56) * s, W * 0.05);
     // 底部状态栏**固定贴屏幕下沿**（用户指令 2026-10-17）。
     // 原实现让 barY 跟随摇杆位置上下浮动：同一局里只要摇杆半径或触控布局有变化，
     // 血条/核心/冲刺提示这一整组元素就会整体位移；再加上不同文本行数（提示文字
@@ -273,21 +274,22 @@ export class UIScene extends Phaser.Scene {
     this.hpValText = hc.add(this.add.bitmapText(barX + this.ehpBarW + 16 * s, barY + 13 * s, HUD_FONT, '', Math.round(19 * fs))
       .setOrigin(0, 0.5).setDepth(12).setTint(0xffffff));
 
-    // ---- 电子轨道生命核心（§14.3）：置于血条左上方，成为左下角的视觉锚点 ----
-    const coreX = barX + coreR + 4 * s;
-    const coreY = barY - coreR - 22 * s;
-    this.electronCore = new ElectronCoreWidget(this, coreX, coreY, coreR);
-
+    // ---- 电子读数行（价电子 / 模式芯片 / 样本）----
+    // 左下角的电子轨道核心已整体移除（用户 2026-10-31），这一行原本挂在核心
+    // 右侧、悬在血条上方；现在直接贴血条上缘左对齐，原 `coreR + N*s` 的偏移
+    // 改写成固定 `N*s`，既不留空洞也不会顶到血条右侧的血量读数。
+    const hudX = barX + 8 * s;
+    const hudY = barY - 34 * s;
     // 哈迪斯式紧凑数值：图标+数值（细节全部收进状态面板 ☰）
-    this.electronValText = hc.add(this.add.bitmapText(coreX + coreR + 14 * s, coreY, HUD_FONT, '', Math.round(20 * fs))
+    this.electronValText = hc.add(this.add.bitmapText(hudX, hudY, HUD_FONT, '', Math.round(20 * fs))
       .setOrigin(0, 0.5).setDepth(12).setTint(0xffffff));
-    this.modeChipText = hc.add(this.add.text(coreX + coreR + 96 * s, coreY, '', {
+    this.modeChipText = hc.add(this.add.text(hudX + 84 * s, hudY, '', {
       color: '#FF8A4C', fontFamily: 'monospace', fontSize: `${Math.round(18 * fs)}px`, fontStyle: 'bold'
     }).setOrigin(0, 0.5).setDepth(12));
 
     // 样本读数（局内货币）：必须常驻可见，否则整个投资闭环玩家算不清账。
     // 放在模式芯片正下方，不挤占温度计那一列。
-    this.couponText = hc.add(this.add.bitmapText(coreX + coreR + 96 * s, coreY + 26 * s, HUD_FONT, '', Math.round(16 * fs))
+    this.couponText = hc.add(this.add.bitmapText(hudX + 84 * s, hudY + 26 * s, HUD_FONT, '', Math.round(16 * fs))
       .setOrigin(0, 0.5).setDepth(12).setTint(0x67e8f9));
 
     // dashText 跟着血条底缘走：直接写 barY + 34*s 在 20:9（H=864）上会
@@ -360,13 +362,12 @@ export class UIScene extends Phaser.Scene {
       this.bossPhasePips.push(pip);
     }
 
-    // 三个瞬态提示（事件横幅/电子增量/武器切换）**不进缓存**：出场即 tween 动画
+    // 两个瞬态提示（事件横幅/武器切换）**不进缓存**：出场即 tween 动画
     //（淡入淡出/缩放），缓存会冻住动画；且平时 alpha 0，常驻成本为零。
+    // 电子增量文字已删除（用户 2026-10-31：所有飘字一律改成粒子/脉冲反馈）。
     this.eventText = this.add.text(W / 2, 140 * s, '', {
       color: '#FDE047', fontFamily: 'monospace', fontSize: `${Math.round(22 * fs)}px`
     }).setOrigin(0.5).setAlpha(0).setDepth(12);
-    this.electronDeltaText = this.add.bitmapText(barX + this.ehpBarW + 14 * s, barY - 30 * s, HUD_FONT, '', Math.round(20 * fs))
-      .setOrigin(0, 0.5).setAlpha(0).setDepth(12).setTint(0x67e8f9);
     this.weaponText = this.add.text(W / 2, H - 34 * s, '', {
       color: '#A0A0A0', fontFamily: 'monospace', fontSize: `${Math.round(14 * fs)}px`
     }).setOrigin(0.5, 1).setAlpha(0).setDepth(12);
@@ -401,7 +402,9 @@ export class UIScene extends Phaser.Scene {
         } else if (data.type === 'phase') {
           const phaseNames: Record<string, string> = {
             titration: '中和态 · 全屏爆炸',
-            electrolysis: '短路 · 全屏麻痹',
+            // 与实现方向一致：boss.stunTimer 只让 Boss 自己停 3 秒，玩家不受影响。
+            // 飘字移除后这条横幅是阶段3 唯一的玩家可见提示（测试 claimsMatchImplementation 锁定）。
+            electrolysis: '短路 · Boss 自我锁定 3 秒',
             chain: '链式爆炸 · 分裂加速',
             oxidation: '高温熔毁 · 温度飙升'
           };
@@ -414,12 +417,19 @@ export class UIScene extends Phaser.Scene {
         const data = payload as { name: string };
         this.showEvent(`染色生效：${data.name}`);
       }),
+      // 电子增减已无文字反馈：世界层由 GameScene 的粒子承担，HUD 只做脉冲。
       on('electron', (payload) => {
-        const data = payload as { delta: number; color: string };
-        this.showElectronDelta(data.delta, data.color);
+        const data = payload as { delta: number };
+        this.pulseHud('electron', data.delta > 0 ? 1 : -1);
       }),
       on('room', () => {
         this.showEvent('房间清空 · 出口已解锁');
+      }),
+      on('banner', (payload) => {
+        // 房间 / 波次 / 背景横幅（GameScene.showRoomBanner）：走同一条常驻横幅，
+        // 位置固定、字号由 fontScale 统一管理，不再在世界坐标里漂浮。
+        const data = payload as { text?: string };
+        if (data?.text) this.showEvent(data.text);
       }),
       on('treasure', (payload) => {
         const data = payload as { kind: string; amount: number };
@@ -431,14 +441,17 @@ export class UIScene extends Phaser.Scene {
         this.onSpecialButtonFeedback(data.phase);
       })
     ];
+    // hud-pulse 走的是 game 级 EventEmitter（GameScene 与本场景共用一个 emitter），
+    // 与上面的 EventBus 不是同一条通道，必须单独注册/注销。
+    this.game.events.on('hud-pulse', this.onHudPulse);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      this.game.events.off('hud-pulse', this.onHudPulse);
       this.unlisten.forEach((off) => off());
       this.unlisten = [];
       this.scale.off(Phaser.Scale.Events.RESIZE, this.onGameResize, this);
     });
     this.buildTouchControls();
     this.setTouchControlsVisible(persistentTouchEnabled);
-    this.refreshElectronCore(0);
     this.refresh();
   }
 
@@ -477,8 +490,6 @@ export class UIScene extends Phaser.Scene {
   }
 
   public update(_time: number, delta: number): void {
-    // 轨道自转用真实时间推进（秒），与帧率解耦
-    this.refreshElectronCore(Math.min(delta, 50) / 1000);
     // 受伤红闪衰减：同样按帧上限 50ms 推进，切走再回来不会一次性闪完
     if (this.hurtFlashTimer > 0) this.hurtFlashTimer = Math.max(0, this.hurtFlashTimer - Math.min(delta, 50) / 1000);
     this.refresh();
@@ -489,24 +500,6 @@ export class UIScene extends Phaser.Scene {
     this.indicatorFrame = (this.indicatorFrame + 1) % 3;
     if (this.indicatorFrame === 0) this.drawOffscreenIndicators();
     this.updateDevOverlay();
-  }
-
-  /** 电子轨道生命核心：把「电子即生命」渲染成可一眼读出缺失的轨道图。 */
-  private refreshElectronCore(dt: number): void {
-    // 原子核与轨道使用当前主槽染料色 / 模式色，保证染色变化立刻可见
-    const mainDye = gameState.dyeSlots[0].dyeId ? getDye(gameState.dyeSlots[0].dyeId) : undefined;
-    const coreColor = mainDye ? parseInt(mainDye.color.replace('#', ''), 16) : gameState.mode === 'oxidized' ? 0xff8a4c : 0xfde047;
-    const ringColor = gameState.mode === 'oxidized' ? 0xff8a4c : 0xfde047;
-    this.electronCore.refresh({
-      valence: gameState.valence,
-      maxValence: gameState.maxValence,
-      shieldHp: gameState.shieldHp,
-      freeElectrons: gameState.freeElectrons,
-      coreColor,
-      ringColor,
-      // 过载判定（与 GameScene 一致）：温度超过第二阈值
-      overload: gameState.temperature >= BALANCE.overload.tempThreshold
-    }, dt);
   }
 
   private refresh(): void {
@@ -775,7 +768,7 @@ export class UIScene extends Phaser.Scene {
     const game = this.scene.get('GameScene') as unknown as {
       scene: Phaser.Scenes.ScenePlugin;
       enemies?: { view: { visible: boolean } }[];
-      combatTextPool?: unknown[];
+      fx?: { activeCount: number };
       boss?: { view: { visible: boolean } } | null;
       runSeed?: number;
     } | null;
@@ -813,13 +806,14 @@ export class UIScene extends Phaser.Scene {
     const ufps = +(1000 / Math.max(1, this.game.loop.delta)).toFixed(1);
     const alive = game && game.enemies ? game.enemies.filter((e) => e.view.visible).length : 0;
     const boss = game && game.boss && game.boss.view.visible ? '在场' : '—';
-    const poolSize = game && game.combatTextPool ? game.combatTextPool.length : 0;
+    // 文本池已随飘字系统删除，改报粒子层活跃数（同样用于排查「只增不减」的累积）
+    const poolSize = game && game.fx ? game.fx.activeCount : 0;
     const active = game && game.scene.isActive() ? '战斗' : '大厅';
     const hitbox = settings.devHitboxEnabled ? '开' : '关';
     const seed = game && game.runSeed !== undefined ? game.runSeed : '—';
     // 卡死排查专用（T14）：「进入战斗几百毫秒后卡死」最常见的两个成因都是
     // **随帧累积**的对象，而不是启动开销，所以必须把它们显式暴露出来：
-    //   - displayList：掉落物/浮字若只增不减会线性膨胀；
+    //   - displayList：掉落物若只增不减会线性膨胀；
     //   - tweens：每次命中新建的 tween 若未回收会持续累积。
     // 若卡死时这两项在持续攀升，就能立刻定位到累积源而不是逐个猜测。
     const disp = this.children?.list.length ?? 0;
@@ -835,7 +829,7 @@ export class UIScene extends Phaser.Scene {
     setTextSafe(
       this.devOverlayText,
       `FPS ${afps}/${ufps} · ${active}\n敌 ${alive} · Boss ${boss}\n` +
-      `文本池 ${poolSize} · 碰撞箱 ${hitbox}\n` +
+      `粒子 ${poolSize} · 碰撞箱 ${hitbox}\n` +
       `对象 ${disp} · tween ${twCount}\n种子 ${seed} · v${APP_VERSION}` + supply +
       (degraded.length > 0
         ? `\n纹缺 ${degraded.length}: ${degraded[degraded.length - 1]}`
@@ -912,13 +906,37 @@ export class UIScene extends Phaser.Scene {
     this.tweens.add({ targets: this.eventText, alpha: 0, delay: 900, duration: 500 });
   }
 
-  private showElectronDelta(delta: number, color: string): void {
-    this.tweens.killTweensOf(this.electronDeltaText);
-    // BitmapText 没有 setColor：先写文本，再用 setColorSafe 走 tint 分支。
-    this.electronDeltaText.setText(`${delta > 0 ? '+' : ''}${delta} e\u207B`).setAlpha(1).setScale(1.6);
-    setColorSafe(this.electronDeltaText, color);
-    this.tweens.add({ targets: this.electronDeltaText, scale: 1, duration: 200, ease: 'Cubic.out' });
-    this.tweens.add({ targets: this.electronDeltaText, alpha: 0, delay: 650, duration: 450 });
+  /**
+   * HUD 脉冲（全部飘字的替代反馈）：对对应读数做一次 140ms 的 scale 弹动。
+   * 只动表现、不改常驻读数；被 HudCache 缓存的部件每帧 markDirty 才会重盖章。
+   */
+  private pulseHud(channel: HudPulseChannel, dir = 1): void {
+    if (channel === 'danger') {
+      // 危险事件直接复用受伤红闪的渐晕通道，不再叠新物体
+      this.flashDamage();
+      return;
+    }
+    const targets: Array<Phaser.GameObjects.GameObject & { scale: number }> = [];
+    switch (channel) {
+      case 'ehp': targets.push(this.ehpBarFill, this.hpValText); break;
+      case 'shield': targets.push(this.shieldBarFill); break;
+      case 'electron': targets.push(this.electronValText); break;
+      case 'sample': targets.push(this.couponText, this.sampleValText); break;
+      case 'temperature': targets.push(this.tempLabel, this.tempStateLabel); break;
+    }
+    for (const t of targets) {
+      this.tweens.killTweensOf(t);
+      t.scale = 1;
+      this.tweens.add({
+        targets: t,
+        scale: dir >= 0 ? 1.14 : 0.86,
+        duration: 70,
+        yoyo: true,
+        ease: 'Sine.out',
+        onUpdate: () => this.hudCache.markDirty(),
+        onComplete: () => { t.scale = 1; this.hudCache.markDirty(); }
+      });
+    }
   }
 
   private flashWeaponName(): void {

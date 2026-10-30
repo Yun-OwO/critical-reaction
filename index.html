@@ -279,20 +279,27 @@
       .report-gear.none { border-style: dashed; opacity: .4; }
       .report-foot { font-size: 12px; color: rgba(145,168,184,.5); letter-spacing: .08em; }
 
-      /* ---- 状态面板（TAB 打开 · 暂停游戏）---- */
+      /* ---- 状态面板（TAB 打开 · 暂停游戏 · HTML 渲染）---- */
       #status-overlay {
         position: fixed; inset: 0; z-index: 76;
         display: none; align-items: center; justify-content: center;
         background: radial-gradient(ellipse at center, rgba(0,0,0,.6) 0%, rgba(0,0,0,.9) 100%);
         pointer-events: auto;
+        /* 只在打开时渲染：3px 以内。全屏大面积 blur(6px) 会把画面糊成雾团且极耗帧 */
+        -webkit-backdrop-filter: blur(3px);
+        backdrop-filter: blur(3px);
       }
-      #status-overlay.show { display: flex; }
+      #status-overlay.show { display: flex; animation: status-overlay-in .18s ease-out; }
+      @keyframes status-overlay-in { from { opacity: 0; } to { opacity: 1; } }
       .status-panel {
-        /* 两侧各留至少 56px：面板再高也不能贴满屏，遮罩空白处始终可点以关闭。
-           宽度 = 原设计的 75%（860 → 645，用户 2026-10-30「面板缩放太大」）。 */
-        width: min(645px, calc(100vw - 112px)); max-height: calc(100vh - 112px);
+        /* 竖屏余量只需留给切角（18px 下内边距）与阴影；横屏 393px 高时旧的 -112px
+           只给到 281px，一屏只能读 5 行（真机 2026-10-31 反馈）。改为 -24px。
+           左右仍各留 56px+ 空白，遮罩空处可点关闭。 */
+        width: min(645px, calc(100vw - 112px)); max-height: calc(100vh - 24px);
         display: flex; flex-direction: column;
-        padding: 15px 18px 11px;
+        /* 下内边距 ≥ 切角尺寸（16px）：设计系统给面板加了 16px 的右下斜切，
+           底部只留 11px 时最后一行会正好落在切角上被削掉（真机 2026-10-31 反馈）。 */
+        padding: 15px 20px 18px;
         color: #D4E8EE; font-family: var(--cr-font-body); text-align: left;
         background: linear-gradient(160deg, rgba(10,18,30,.97) 0%, rgba(6,13,22,.98) 100%);
         border: 1.5px solid rgba(103,232,249,.4); border-radius: 14px;
@@ -311,24 +318,55 @@
       }
       #status-close:active { background: rgba(103,232,249,.3); }
       .status-head .status-hint { font-size: 13px; color: rgba(145,168,184,.55); letter-spacing: .08em; }
-      #status-panel-body { overflow-y: auto; -webkit-overflow-scrolling: touch; min-height: 0; }
-      .status-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
-      @media (max-width: 700px) { .status-grid { grid-template-columns: 1fr; } }
-      .status-col h2 {
-        margin: 10px 0 4px; font-size: 11px; letter-spacing: .14em; color: #67e8f9;
-        opacity: .85; border-bottom: 1px solid rgba(103,232,249,.14); padding-bottom: 4px;
+      /* 底部渐隐：内容比可视区高时给出「还能往下滚」的提示，
+         否则最后一行会被硬切一半，看起来像排版坏了。 */
+      #status-panel-body {
+        overflow-y: auto; -webkit-overflow-scrolling: touch; min-height: 0; overflow-x: hidden;
+        -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 16px), transparent 100%);
+        mask-image: linear-gradient(to bottom, #000 calc(100% - 16px), transparent 100%);
       }
-      .status-col .report-row { font-size: 12px; line-height: 1.95; }
+      .status-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; min-width: 0; }
+      /* 网格子项必须能收缩（默认 min-width:auto 会撑破列宽），否则右列长文本会把内容
+         顶出面板、再被 .status-panel 的 clip-path 切掉（真机 2026-10-31 反馈的错位）。 */
+      .status-col { min-width: 0; }
+      @media (max-width: 700px) { .status-grid { grid-template-columns: 1fr; } }
+      /* 两列入场错峰：60ms / 130ms（body 每次打开都重建 innerHTML，动画自然重放） */
+      .status-col { animation: status-col-in .34s cubic-bezier(.2,.8,.25,1) both; }
+      .status-col:nth-child(1) { animation-delay: 60ms; }
+      .status-col:nth-child(2) { animation-delay: 130ms; }
+      @keyframes status-col-in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+      .status-col h2 {
+        margin: 10px 0 6px; font-size: 13px; line-height: 1.45; letter-spacing: .1em; color: #67e8f9;
+        opacity: .85; border-bottom: 1px solid rgba(103,232,249,.14); padding-bottom: 4px;
+        /* 窄列下也允许换行，但不能压到下面的芯片：行高与下边距一起给足。 */
+        overflow-wrap: anywhere;
+      }
+      /* 行内 flex：标签可收缩（min-width:0）、数值不换行（nowrap），文字与图标不再互相压字。
+         flex-wrap:wrap 是兜底：值太长（如「活性位点、…」这种列表）时整块换行，而不是溢出面被切掉。 */
+      .status-panel .report-row {
+        display: flex; align-items: baseline; justify-content: space-between;
+        flex-wrap: wrap; gap: 2px 10px; font-size: 13px; line-height: 1.95;
+      }
+      .status-panel .report-row span { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+      .status-panel .report-row b { flex: 0 1 auto; white-space: nowrap; margin-left: auto; color: #fff; }
+      .status-col .report-row { font-size: 13px; line-height: 1.95; }
       .status-col .report-row b { color: #fff; }
       .status-boons { display: flex; flex-wrap: wrap; gap: 5px; padding: 4px 0 8px; }
       .status-boon {
-        display: inline-flex; align-items: center; gap: 5px;
-        padding: 3px 9px; border-radius: 7px; font-size: 11px;
+        display: inline-flex; align-items: center; gap: 6px;
+        padding: 3px 9px; border-radius: 7px; font-size: 13px;
         color: #D4E8EE; background: rgba(167,139,250,.1);
         border: 1px solid rgba(167,139,250,.4);
+        animation: status-boon-in .26s cubic-bezier(.2,.8,.25,1) both;
       }
+      /* 图标尺寸写死 14px 且不参与 flex 收缩：此前 svg 按 22px 自带属性显示，撑破芯片与文字重叠 */
+      .status-boon svg { width: 14px; height: 14px; flex: 0 0 auto; }
       .status-boon em { font-style: normal; color: #5CFFB1; font-size: 13px; }
+      @keyframes status-boon-in { from { opacity: 0; transform: scale(.88); } to { opacity: 1; transform: none; } }
       .status-gear { display: flex; flex-wrap: wrap; gap: 5px; padding: 4px 0 8px; }
+      /* 装备槽位芯片与祝福芯片同形；空槽虚线。之前用行内 style 拼字符串导致引号错位，
+         真机上把后面的文字一起吞进了属性里。 */
+      .status-gear-chip.is-empty { border-style: dashed; opacity: .45; }
       .status-foot { margin-top: 10px; text-align: center; font-size: 13px; color: rgba(145,168,184,.5); letter-spacing: .1em; }
 
       /* ---- 选择动画 ---- */
@@ -367,7 +405,9 @@
          偏移量 = (1-s)×面板尺寸/2 → 除 scale=1 的大屏外全部偏到右下。 */
       /* 面板统一 border-box：width 里要含 28/24px 内边距，否则
          min(680px, 100vw-24px) 再加 padding 会撑出视口（800 宽下实测 728px）。 */
-      .ui-panel, .event-panel, .report-panel { box-sizing: border-box; }
+      /* 状态面板也要 border-box：否则 width:min(645px,...) 之外再加 padding 36px 与 border 3px，
+         实际占 684px，与「左右各留 56px」的意图不符，窄屏上会顶到头。 */
+      .ui-panel, .event-panel, .report-panel, .status-panel { box-sizing: border-box; }
       .ui-panel {
         /* inset:0 + margin:auto 是绝对定位元素的居中方式：四边留白自动均分。
            height:max-content 必须写——否则 inset:0 会把它拉满整个包含块，

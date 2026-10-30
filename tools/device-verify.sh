@@ -12,9 +12,13 @@ export PATH=/opt/android-sdk/platform-tools:/opt/jdk/bin:$PATH
 export JAVA_HOME=/opt/jdk
 export ANDROID_HOME=/opt/android-sdk
 
+# 两台测试机：Adreno 650（22021211RC）与天玑 9400（OnePlus PLC110）。
+# 天玑机地址会随 DHCP 漂移，连不上时先用 `adb connect <ip>:5555` 重新连。
 DEVICE="${DEVICE:-192.168.50.233:5555}"
 PKG="com.criticalreaction.game"
-ACT="$PKG/com.critical.reaction.MainActivity"
+# activity 全名必须以包名开头：`.MainActivity` 是相对包名的简写。
+# 旧值 com.critical.reaction.MainActivity 是错的（会把 am start 打空）。
+ACT="$PKG/.MainActivity"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SHOTS="$ROOT/docs/验证截图"
 mkdir -p "$SHOTS"
@@ -42,7 +46,7 @@ if [ "${1:-}" = "--install" ]; then
   (cd "$ROOT/android" && ./gradlew assembleDebug --no-daemon -q) >/tmp/opencode/dev-apk.log 2>&1 \
     || { echo "打包失败"; tail -30 /tmp/opencode/dev-apk.log; exit 1; }
   APK="$ROOT/android/app/build/outputs/apk/debug/app-debug.apk"
-  echo "APK: $APK ($(du -h "$APG" 2>/dev/null; du -h "$APK" | cut -f1))"
+  echo "APK: $APK ($(du -h "$APK" | cut -f1))"
 
   step "4. 安装"
   adb -s "$DEVICE" install -r "$APK" 2>&1 | tail -2
@@ -56,7 +60,7 @@ sleep 6
 
 step "6. JS 控制台 / 错误日志"
 adb -s "$DEVICE" logcat -d 2>/dev/null \
-  | grep -iE "chromium|Capacitor|Console|critical.reaction|AndroidRuntime|FATAL" \
+  | grep -iE "chromium|Capacitor|Console|criticalreaction|AndroidRuntime|FATAL" \
   | grep -viE "^$" | tail -40
 
 step "7. 截图"
