@@ -196,7 +196,7 @@ describe('buildHudSignature 量化粒度（纯函数）', () => {
     ehp: 100, ehpMax: 106, shieldHp: 0, valence: 1, maxValence: 5,
     freeElectrons: 0, maxFreeElectrons: 5, mode: 'reduced', coupons: 0,
     temperature: 20, samples: 0, bagCapacity: 120, carriedGearCount: 0,
-    reactionLayers: 0, dashCd: 0, dashReadyLabel: 'r1', boonChipKey: '', bossSig: ''
+    reactionLayers: 0, location: '第一层 · 反应室', wave: '', boonChipKey: '', bossSig: ''
   };
 
   it('温度 0.5° 桶内的抖动不触发重画，跨桶触发（round 边界在 .25/.75）', () => {
@@ -207,13 +207,15 @@ describe('buildHudSignature 量化粒度（纯函数）', () => {
     expect(a).not.toBe(c);
   });
 
-  it('冲刺冷却 0.1s 粒度；就绪态用文案区分（移动端/桌面）', () => {
-    expect(buildHudSignature({ ...base, dashCd: 1.02 }))
-      .toBe(buildHudSignature({ ...base, dashCd: 1.04 }));
-    expect(buildHudSignature({ ...base, dashCd: 1.02 }))
-      .not.toBe(buildHudSignature({ ...base, dashCd: 1.1 }));
-    expect(buildHudSignature({ ...base, dashCd: 0 }))
-      .not.toBe(buildHudSignature({ ...base, dashCd: 0, dashReadyLabel: 'r2' }));
+  it('定位/波次读数进签名（换层换房换波才重画，冲刺冷却不再参与）', () => {
+    expect(buildHudSignature({ ...base }))
+      .toBe(buildHudSignature({ ...base }));
+    // 层/房间变了必须重画
+    expect(buildHudSignature({ ...base, location: '第二层 · 酸性池' }))
+      .not.toBe(buildHudSignature(base));
+    // 波次后缀变了必须重画
+    expect(buildHudSignature({ ...base, wave: '波 1/2' }))
+      .not.toBe(buildHudSignature(base));
   });
 
   it('血量/护盾向上取整（与显示的 Math.ceil 一致）', () => {

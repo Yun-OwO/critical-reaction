@@ -89,12 +89,13 @@ describe('T14 电解领主阶段3 提示与实际效果方向一致', () => {
   });
 
   it('提示如实描述为 Boss 自身锁定', () => {
-    // 2026-10-31：世界层飘字全部移除，阶段3 的提示只剩 UIScene 的中部横幅，
-    // 断言随之从 GameScene 片段改指到那条横幅的字面量。
-    const uiRaw = readFileSync(resolve(ROOT, 'src/game/scenes/UIScene.ts'), 'utf8');
-    const bossStart = uiRaw.indexOf("on('boss'");
-    expect(bossStart, 'UIScene 应有 boss 事件订阅').toBeGreaterThan(0);
-    expect(stringLiterals(uiRaw.slice(bossStart, bossStart + 1200)).join('|')).toMatch(/锁定 3 秒/);
+    // 2026-10-31（第二轮）：UIScene 的中央事件横幅也已删除，阶段3 不再有文字提示，
+    // 只剩「Boss 变白 + 危险红晕 + 相机闪」这一组无文字信号。
+    // 因此「提示与实际效果方向一致」这条约束改由**文案源头**保证：
+    // GameScene 阶段3 分支的说明必须写清 stunTimer 只作用于 Boss 自己。
+    expect(p3Raw).toMatch(/如实描述为 Boss 过载锁定|只会让 \*\*Boss 自己\*\*停下/);
+    // 且不得残留任何宣告「玩家被麻痹」的字面量
+    expect(stringLiterals(p3Raw).join('|')).not.toMatch(/麻痹|锁定 3 秒/);
   });
 
   it('boss.stunTimer 在代码里只用于 Boss 自身（未偷偷麻痹玩家）', () => {

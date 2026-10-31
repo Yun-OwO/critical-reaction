@@ -2577,12 +2577,11 @@ export class GameScene extends Phaser.Scene {
   }
 
   /**
-   * 房间/波次横幅：改走 `UIScene` 的中部横幅（HTML/画布上层固定位置），
-   * 不再在世界坐标里 `add.text` 一条随摄像机漂浮的文案。
+   * 房间/波次横幅：现在只更新 `UIScene` 左上角的**常驻定位读数**（不是飘字）。
    *
    * 为什么换：世界层文本会跟着镜头缩放、在窄屏上超宽，而且每次都要新建
-   * 一个 Text（独立 canvas 纹理）。`UIScene.showEvent` 是常驻的那一条，
-   * 位置固定在屏幕上方 1/6 处，字号由 HUD 的 fontScale 统一管理。
+   * 一个 Text（独立 canvas 纹理）。中央事件横幅也已按用户 2026-10-31 二轮指令删除，
+   * 定位/波次改成固定位置的仪表读数——不淡出、不浮动，读起来不再像飘字。
    */
   private showRoomBanner(text: string, color: string): void {
     emit('banner', { text, color });

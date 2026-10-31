@@ -62,10 +62,10 @@ export interface HudSignatureInput {
   bagCapacity: number;
   carriedGearCount: number;
   reactionLayers: number;
-  /** 冲刺冷却（秒）；<=0 表示就绪。 */
-  dashCd: number;
-  /** 就绪态文案（移动端/桌面不同）。 */
-  dashReadyLabel: string;
+  /** 当前楼层/房间读数（与顶部定位芯片一致）。 */
+  location: string;
+  /** 波次读数（'' = 非波次房间）；与定位芯片同一行。 */
+  wave: string;
   /** 祝福芯片键（id:level 连接串；空串 = 无芯片）。 */
   boonChipKey: string;
   /** Boss 现场签名（无 Boss 传空串）。 */
@@ -93,8 +93,9 @@ export function buildHudSignature(s: HudSignatureInput): string {
     s.bagCapacity,
     s.carriedGearCount,
     s.reactionLayers,
-    // 冲刺冷却 0.1s 粒度 = 文本显示粒度
-    s.dashCd > 0 ? Math.round(s.dashCd * 10) : s.dashReadyLabel,
+    // 定位/波次是低频变化的离散读数，直接进签名
+    s.location,
+    s.wave,
     s.boonChipKey,
     s.bossSig
   ].join('|');

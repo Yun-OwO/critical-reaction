@@ -99,10 +99,13 @@ type HudPulseChannel = 'ehp' | 'shield' | 'electron' | 'sample' | 'temperature' 
 
 export class UIScene extends Phaser.Scene {
   private freeElectronText!: Phaser.GameObjects.Text;
-  private dashText!: Phaser.GameObjects.Text;
-  private eventText!: Phaser.GameObjects.Text;
   private bossNameText!: Phaser.GameObjects.Text;
-  private weaponText!: Phaser.GameObjects.Text;
+  /** 当前武器名（常驻读数，原「[武器名]」飘字的位置与语义替代）。 */
+  private weaponValText!: Phaser.GameObjects.Text;
+  /** 定位读数（层 · 房间）。原「事件横幅」的替代：常驻、不浮动、不淡出。 */
+  private locationText!: Phaser.GameObjects.Text;
+  /** 波次读数后缀（'波 1/2'）；非波次房间为空。与定位读数同一行，避免多一行文字。 */
+  private locationSuffix = '';
   /** 哈迪斯式紧凑数值：条右血量 / 电子数 / 模式芯片 / 右下样本负载催化 */
   private hpValText!: Phaser.GameObjects.BitmapText;
   private electronValText!: Phaser.GameObjects.BitmapText;
@@ -177,6 +180,9 @@ export class UIScene extends Phaser.Scene {
   private controlLayout: TouchControlLayout | null = null;
   /** 攻击按钮（特殊攻击蓄力/触发反馈用）。 */
   private attackBtnCircle!: Phaser.GameObjects.Arc;
+  /** 移动端冲刺按钮：冷却中压暗（原「冲刺就绪」文字的唯一替代反馈）。 */
+  private dashBtnCircle: Phaser.GameObjects.Arc | null = null;
+  private dashBtnText: Phaser.GameObjects.Text | null = null;
   private attackBtnText!: Phaser.GameObjects.Text;
   /** HUD 布局缓存。 */
   private ehpBarW = 340;
@@ -251,9 +257,7 @@ export class UIScene extends Phaser.Scene {
     // 一行/两行），底部几组信息的基线互相对不齐。现在只按屏幕高度定位置，
     // 行数变化不再影响其它元素的锚点。
     const barY = H - 66 * s;
-    // 血条底缘下方还有一整行 dashText（约 32px + 间距），上界退一档保证它不出屏。
-    const barBottomLimit = H - 8 * s - 32 - 14 * s;
-    const barTopLimit = Math.min(barY, barBottomLimit);
+    // 冲刺提示行已删除（用户 2026-10-31），原先为它预留的高度与上界计算一并移除。
     // 勾线风格（用户 2026-10-25 指令，与场景美术同一语言：深底弱填充 + 亮描边）：
     // 面板=深色弱底+亮描边框；轨道=近无底+内描边；血量=低透明填充+同色 2px 亮描边
     //（进度读数以描边亮线为主、填充为辅）；护盾=纯描边细条（无实心填充）。
@@ -292,12 +296,9 @@ export class UIScene extends Phaser.Scene {
     this.couponText = hc.add(this.add.bitmapText(hudX + 84 * s, hudY + 26 * s, HUD_FONT, '', Math.round(16 * fs))
       .setOrigin(0, 0.5).setDepth(12).setTint(0x67e8f9));
 
-    // dashText 跟着血条底缘走：直接写 barY + 34*s 在 20:9（H=864）上会
-    // 距底仅 27px，触屏端再被摇杆/按钮区吃掉就直接出屏。
-    // 改成贴着血条底缘下方固定位移，与 barY 的钳制联动。
-    this.dashText = hc.add(this.add.text(barX, Math.min(barTopLimit + 40 * s, H - 8 * s - 30), '', {
-      color: '#9FD8E8', fontFamily: 'monospace', fontSize: `${Math.round(16 * fs)}px`
-    }).setDepth(12));
+    // dashText 已删除（用户 2026-10-31：左下「冲刺就绪」文字移除）。
+    // 冲刺是否可用改由移动端冲刺按钮的透明度表达（见 buildTouchControls 的 dashBtn），
+    // 桌面端不再有常驻文字提示——冷却时长本身在状态面板里。
 
     // 右下染料槽芯片已移除（v0.2.2：进化等级改由状态面板与主槽徽标呈现）
 
@@ -362,15 +363,16 @@ export class UIScene extends Phaser.Scene {
       this.bossPhasePips.push(pip);
     }
 
-    // 两个瞬态提示（事件横幅/武器切换）**不进缓存**：出场即 tween 动画
-    //（淡入淡出/缩放），缓存会冻住动画；且平时 alpha 0，常驻成本为零。
-    // 电子增量文字已删除（用户 2026-10-31：所有飘字一律改成粒子/脉冲反馈）。
-    this.eventText = this.add.text(W / 2, 140 * s, '', {
-      color: '#FDE047', fontFamily: 'monospace', fontSize: `${Math.round(22 * fs)}px`
-    }).setOrigin(0.5).setAlpha(0).setDepth(12);
-    this.weaponText = this.add.text(W / 2, H - 34 * s, '', {
+    // ---- 常驻读数（不是飘字）----
+    // 事件横幅已整体删除（用户 2026-10-31 第二轮：中央上部的「温度上升」等字样仍算飘字）。
+    // 定位/波次改成左上角的**常驻**读数：只在换层/换房/进下一波时改写，不淡出、不浮动。
+    this.locationText = hc.add(this.add.text(40 * s, 22 * s, '', {
+      color: '#9FD8E8', fontFamily: 'monospace', fontSize: `${Math.round(13 * fs)}px`
+    }).setOrigin(0, 0).setDepth(12));
+    // 当前武器名：原「[武器名]」是出场即淡出的飘字，改成常驻小字（换武器时只脉冲不自显）。
+    this.weaponValText = hc.add(this.add.text(W / 2, H - 34 * s, '', {
       color: '#A0A0A0', fontFamily: 'monospace', fontSize: `${Math.round(14 * fs)}px`
-    }).setOrigin(0.5, 1).setAlpha(0).setDepth(12);
+    }).setOrigin(0.5, 1).setDepth(12));
     // 哈迪斯式祝福列：左缘垂直图标芯片（菱形底 + 图标 + 等级徽标）
     this.boonChipLayer = hc.add(this.add.container(0, 0).setDepth(12));
     this.boonChipKey = '';
@@ -390,51 +392,55 @@ export class UIScene extends Phaser.Scene {
     }).setOrigin(1, 0).setScrollFactor(0).setDepth(9998).setVisible(false);
 
     this.unlisten = [
-      on('reaction', (payload) => { const p = payload as { type?: string }; this.showEvent(p?.type === 'runaway' ? '⚠ 临界失控 · 反应取消' : '反应触发 · 温度上升'); }),
+      // 反应（温度上升 / 临界失控）：只走 HUD 温度读数脉冲；失控额外走危险红晕。
+      // 原「反应触发 · 温度上升」横幅已删除（用户 2026-10-31：飘字没删干净）。
+      on('reaction', (payload) => {
+        const p = payload as { type?: string };
+        if (p?.type === 'runaway') this.pulseHud('danger');
+        this.pulseHud('temperature', p?.type === 'runaway' ? -1 : 1);
+      }),
+      // 撤离：边框/渐晕脉冲。成功=危险通道（红晕转白感），开始=温度通道。
       on('extraction', (payload) => {
         const result = payload as { success?: boolean };
-        this.showEvent(result.success ? '撤离成功 · 样本已保存' : '撤离稳定化开始');
+        this.pulseHud(result.success ? 'danger' : 'temperature');
       }),
+      // Boss：出场/阶段/击败都只动 Boss 血条与名字，不弹文字。
+      // 阶段3「Boss 自我锁定」的正确性由 tests/claimsMatchImplementation 校验
+      // （那条断言现在指向 BOSS_CONFIGS 的配置文案，而不是 UI 横幅）。
       on('boss', (payload) => {
-        const data = payload as { type: string; name?: string; bossId?: string; phase?: number };
-        if (data.type === 'spawn') {
-          this.showEvent(`${data.name ?? 'Boss'} 出现！`);
-        } else if (data.type === 'phase') {
-          const phaseNames: Record<string, string> = {
-            titration: '中和态 · 全屏爆炸',
-            // 与实现方向一致：boss.stunTimer 只让 Boss 自己停 3 秒，玩家不受影响。
-            // 飘字移除后这条横幅是阶段3 唯一的玩家可见提示（测试 claimsMatchImplementation 锁定）。
-            electrolysis: '短路 · Boss 自我锁定 3 秒',
-            chain: '链式爆炸 · 分裂加速',
-            oxidation: '高温熔毁 · 温度飙升'
-          };
-          this.showEvent(`${data.name ?? 'Boss'} 进入阶段${data.phase ?? 2} · ${phaseNames[data.bossId ?? ''] ?? '强化'}`);
-        } else if (data.type === 'defeat') {
-          this.showEvent('Boss 已击败 · 样本 +5');
+        const data = payload as { type: string };
+        if (data.type === 'defeat') {
+          this.pulseHud('sample');
+          return;
         }
+        // spawn / phase：Boss 名字与血条本身就在屏幕上，脉冲一次即可。
+        this.tweens.killTweensOf(this.bossNameText);
+        this.bossNameText.setAlpha(1);
+        this.tweens.add({ targets: this.bossNameText, alpha: { from: 0.35, to: 1 }, duration: 180, yoyo: true, repeat: 1 });
       }),
-      on('dye', (payload) => {
-        const data = payload as { name: string };
-        this.showEvent(`染色生效：${data.name}`);
+      // 染色：屏幕边缘按染料色闪一次（不写字）。
+      on('dye', () => {
+        this.pulseHud('electron');
       }),
       // 电子增减已无文字反馈：世界层由 GameScene 的粒子承担，HUD 只做脉冲。
       on('electron', (payload) => {
         const data = payload as { delta: number };
         this.pulseHud('electron', data.delta > 0 ? 1 : -1);
       }),
+      // 房间清空：出口解锁——出口本身由屏幕外指示器（菱形）与门的常驻光带表达。
       on('room', () => {
-        this.showEvent('房间清空 · 出口已解锁');
+        this.pulseHud('sample');
       }),
+      // 房间/波次横幅：改写成左上角常驻定位读数（见 locationText），
+      // 不再中央浮动淡出。GameScene 仍通过 emit('banner') 传文本，这里只更新读数。
       on('banner', (payload) => {
-        // 房间 / 波次 / 背景横幅（GameScene.showRoomBanner）：走同一条常驻横幅，
-        // 位置固定、字号由 fontScale 统一管理，不再在世界坐标里漂浮。
         const data = payload as { text?: string };
-        if (data?.text) this.showEvent(data.text);
+        if (data?.text) this.setLocation(data.text);
       }),
+      // 宝箱/奖励：只脉冲对应读数（样本/电子/温度）。
       on('treasure', (payload) => {
         const data = payload as { kind: string; amount: number };
-        const label = data.kind === 'samples' ? `样本 +${data.amount}` : data.kind === 'freeElectron' ? `自由电子 +${data.amount}` : `降温 ${data.amount}°`;
-        this.showEvent(`奖励：${label}`);
+        this.pulseHud(data.kind === 'freeElectron' ? 'electron' : data.kind === 'temperature' ? 'temperature' : 'sample', 1);
       }),
       on('special', (payload) => {
         const data = payload as { phase: string };
@@ -593,7 +599,12 @@ export class UIScene extends Phaser.Scene {
 
     // §4.3 负载：携带样本 / 背包容量，直接决定移速与冲刺冷却
     const load = describeLoad(gameState.samples, gameState.bagCapacity);
-    if (textDue) setTextSafe(this.dashText, gameState.dashCd > 0 ? `冲刺冷却 ${gameState.dashCd.toFixed(1)}s` : this.isMobile ? '冲刺就绪' : '冲刺就绪 [鼠标右键]');
+    // 冲刺就绪文字已删除（用户 2026-10-31）：冷却只由移动端冲刺按钮的可用性表达。
+    if (textDue && this.dashBtnCircle && this.dashBtnText) {
+      const ready = gameState.dashCd <= 0;
+      this.dashBtnCircle.setAlpha(ready ? 1 : 0.35);
+      this.dashBtnText.setAlpha(ready ? 1 : 0.5);
+    }
     // 哈迪斯式右下数值行更新：样本 ◆ / 负载 ▲ / 催化 ✦（右对齐链）
     setTextSafe(this.sampleValText, `◆ ${gameState.samples}/${gameState.bagCapacity}`);
     setTextSafe(this.loadValText, `▲ ${load.percent}%${gameState.carriedGear.length > 0 ? ` ◇${gameState.carriedGear.length}` : ''}`);
@@ -616,6 +627,13 @@ export class UIScene extends Phaser.Scene {
     setTextSafe(this.hpValText, `${Math.max(0, Math.ceil(gameState.ehp))}/${gameState.ehpMax}${gameState.shieldHp > 0 ? ` +${Math.ceil(gameState.shieldHp)}` : ''}`);
     const theme = ROOM_THEMES[gameState.currentRoomType];
     const layerStr = gameState.currentRoomType === 'finalBoss' ? '最终决战' : getLayerName(gameState.layer);
+    // 定位读数每帧对齐（签名里也带，只有内容变了才重画缓存）：换层/换房即时生效，
+    // 不依赖 banner 事件是否到达。
+    const loc = `${layerStr} · ${theme.banner}`;
+    if (textDue) {
+      setTextSafe(this.locationText, this.locationSuffix ? `${loc}  ${this.locationSuffix}` : loc);
+      setTextSafe(this.weaponValText, `[${getWeapon(gameState.currentWeapon).name}]`);
+    }
     // 小地图只用图标：层名/房间文字已删（纯图标 + 颜色语义）
 
     // 祝福图标芯片列（左缘）：菱形底 + 图标 + 等级徽标（变化时才重建）
@@ -678,8 +696,9 @@ export class UIScene extends Phaser.Scene {
       bagCapacity: gameState.bagCapacity,
       carriedGearCount: gameState.carriedGear.length,
       reactionLayers: gameState.reactionLayers,
-      dashCd: gameState.dashCd,
-      dashReadyLabel: this.isMobile ? 'r1' : 'r2',
+      // 定位读数进签名：换层/换房/进波时只重画一次缓存（低频，不逐帧重画）。
+      location: `${layerStr} · ${theme.banner}`,
+      wave: this.locationSuffix,
       boonChipKey: this.boonChipKey,
       bossSig: this.bossSig
     });
@@ -901,9 +920,22 @@ export class UIScene extends Phaser.Scene {
     }
   }
 
-  private showEvent(message: string): void {
-    this.eventText.setText(message).setAlpha(1);
-    this.tweens.add({ targets: this.eventText, alpha: 0, delay: 900, duration: 500 });
+  /**
+   * 定位读数（左上角常驻）：换层/换房/进波时改写。
+   * 这是原「中央事件横幅」的替代——同一句话，但钉在固定位置、不淡出、不浮动，
+   * 因此读起来是仪表而不是飘字。波次拆成后缀，避免长句换行压到别的读数。
+   *
+   * 只有「定位类」文本（层·房间 / 波次）进这里；事件类（通关、清空、Boss 击败）
+   * 一律只走 pulseHud，不写字——否则一句话会把当前定位覆盖掉。
+   */
+  private setLocation(text: string): void {
+    const wave = /^⚡\s*(波\s*\d+\/\d+)\s*·/.exec(text);
+    if (wave) {
+      this.locationSuffix = wave[1];
+      return; // 波次只更新后缀，层·房间由 refresh() 每帧给出
+    }
+    if (/通道开启|撤离|通关/.test(text)) return; // 事件类：只脉冲，不覆盖定位
+    this.locationSuffix = '';
   }
 
   /**
@@ -939,12 +971,20 @@ export class UIScene extends Phaser.Scene {
     }
   }
 
+  /** 换武器：常驻武器名读数脉冲一次（原为出场即淡出的「[武器名]」飘字）。 */
   private flashWeaponName(): void {
     const w = getWeapon(gameState.currentWeapon);
-    this.weaponText.setText(`[${w.name}]`);
-    this.weaponText.setAlpha(1);
-    this.tweens.killTweensOf(this.weaponText);
-    this.tweens.add({ targets: this.weaponText, alpha: 0, delay: 800, duration: 400 });
+    setTextSafe(this.weaponValText, `[${w.name}]`);
+    this.tweens.killTweensOf(this.weaponValText);
+    this.weaponValText.setAlpha(1);
+    this.tweens.add({
+      targets: this.weaponValText,
+      scale: { from: 1.12, to: 1 },
+      duration: 160,
+      ease: 'Sine.out',
+      onUpdate: () => this.hudCache.markDirty(),
+      onComplete: () => { this.weaponValText.setScale(1); this.hudCache.markDirty(); }
+    });
   }
 
   /** HUD 右下角元素的右边界（设计单位）：移动端让开按钮组，避免相互遮挡。 */
@@ -970,9 +1010,13 @@ export class UIScene extends Phaser.Scene {
     // 注意：攻击按钮不注册 pointerout 取消——长按蓄力期间手指轻微移出按钮不应中断充能
     this.attackBtnCircle = attackBtn.circle;
     this.attackBtnText = attackBtn.text;
-    this.addButton(layout.dashX, layout.dashY, btnSmallR, '\u00BB', 0x67e8f9, () => {
+    const dashBtn = this.addButton(layout.dashX, layout.dashY, btnSmallR, '\u00BB', 0x67e8f9, () => {
       mobileInput.dashQueued = true;
     });
+    // 冲刺可用性由按钮自身表达（原「冲刺就绪 / 冲刺冷却 N.Ns」文字已删除，用户 2026-10-31）：
+    // 冷却中整体压暗，就绪时恢复满亮。
+    this.dashBtnCircle = dashBtn.circle;
+    this.dashBtnText = dashBtn.text;
     this.addButton(layout.modeX, layout.modeY, btnSmallR, 'R', 0xff8a4c, () => {
       mobileInput.modeQueued = true;
     });
