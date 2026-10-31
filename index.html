@@ -308,15 +308,6 @@
       }
       .status-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 10px; }
       .status-head h1 { margin: 0; font-size: 17px; letter-spacing: .14em; color: #67e8f9; text-shadow: 0 0 24px rgba(103,232,249,.4); }
-      /* 常驻关闭按钮：面板撑满屏幕时遮罩空白处消失，移动端没有键盘，必须有可点的关闭入口 */
-      #status-close {
-        flex: 0 0 auto; cursor: pointer;
-        padding: 8px 16px; min-width: 44px; min-height: 44px;
-        border-radius: 8px; border: 1px solid rgba(103,232,249,.5);
-        background: rgba(103,232,249,.1); color: #67e8f9;
-        font-family: var(--cr-font-body); font-size: 15px; letter-spacing: .1em;
-      }
-      #status-close:active { background: rgba(103,232,249,.3); }
       .status-head .status-hint { font-size: 13px; color: rgba(145,168,184,.55); letter-spacing: .08em; }
       /* 底部渐隐：内容比可视区高时给出「还能往下滚」的提示，
          否则最后一行会被硬切一半，看起来像排版坏了。 */
@@ -367,7 +358,6 @@
       /* 装备槽位芯片与祝福芯片同形；空槽虚线。之前用行内 style 拼字符串导致引号错位，
          真机上把后面的文字一起吞进了属性里。 */
       .status-gear-chip.is-empty { border-style: dashed; opacity: .45; }
-      .status-foot { margin-top: 10px; text-align: center; font-size: 13px; color: rgba(145,168,184,.5); letter-spacing: .1em; }
 
       /* ===== 背包（HTML 复刻原 Phaser InventoryUI 的布局） =====
          左：角色 + 四装备槽（2×2 环绕）+ 属性汇总；右：携带物品格 + 货币条 + 状态网格 + 祝福。
@@ -391,7 +381,7 @@
         display: flex; align-items: center; justify-content: center;
         filter: drop-shadow(0 0 14px rgba(103,232,249,.35));
       }
-      .inv-char svg { width: 100%; height: 100%; }
+      .inv-char svg, .inv-char img { width: 100%; height: 100%; object-fit: contain; }
 
       .inv-slot {
         width: 100%;
@@ -981,7 +971,7 @@
       }
       @keyframes title-glow { 0%,100% { text-shadow: 0 0 22px rgba(103,232,249,.25); } 50% { text-shadow: 0 0 40px rgba(103,232,249,.5); } }
       /* 按钮：细线框 + 宽字距（去实体色块网页感） */
-      .ui-button, #status-close, #upgrade-skip {
+      .ui-button, #upgrade-skip {
         border-radius: 2px; letter-spacing: .18em; padding-left: calc(16px + .18em);
         background: rgba(103,232,249,.05);
         transition: transform .12s, background .15s, color .15s, box-shadow .2s, border-color .15s;
@@ -1061,13 +1051,13 @@
         --dur-1: 150ms; --dur-2: 200ms; --dur-3: 250ms;
       }
       /* 按钮括号框角：四角 L 形描边，hover 时淡入并外扩（签名语言） */
-      .ui-button, #upgrade-skip, #status-close {
+      .ui-button, #upgrade-skip {
         position: relative;
         transition: color var(--dur-1) var(--ease-out-lab), background var(--dur-2) var(--ease-out-lab),
                     border-color var(--dur-2) var(--ease-out-lab), box-shadow var(--dur-3) var(--ease-out-lab),
                     transform var(--dur-1) var(--ease-out-lab);
       }
-      .ui-button::after, #upgrade-skip::after, #status-close::after {
+      .ui-button::after, #upgrade-skip::after {
         content: ''; position: absolute; inset: -3px; pointer-events: none; opacity: 0;
         -webkit-transition: opacity var(--dur-2) var(--ease-out-lab), scale var(--dur-2) var(--ease-out-lab);
         transition: opacity var(--dur-2) var(--ease-out-lab), scale var(--dur-2) var(--ease-out-lab);
@@ -1084,8 +1074,7 @@
         background-repeat: no-repeat;
       }
       .ui-button:hover::after, .ui-button:focus-visible::after,
-      #upgrade-skip:hover::after, #upgrade-skip:focus-visible::after,
-      #status-close:hover::after, #status-close:active::after {
+      #upgrade-skip:hover::after, #upgrade-skip:focus-visible::after {
         opacity: .85; scale: 1;
       }
       /* 面板入场统一走动效三档（覆盖更早的 lab-reveal 时长） */
@@ -1280,13 +1269,12 @@
          若散落在各 @media 内，任何后加的规则都会悄悄把它们顶掉。 */
       @media (max-width: 900px), (max-height: 500px) and (orientation: landscape) {
         /* 辅助说明（不是正文）：14px 是物理可读下限，不再往下缩 */
-        .status-foot,
         .status-head .status-hint,
         .event-foot,
         .ui-hint,
         .status-boon em { font-size: 14px; }
         /* 关闭出口：既要能看清也要能点准（移动端没有键盘，这是唯一出口） */
-        .event-close, #status-close { font-size: 16px; min-height: 44px; }
+        .event-close { font-size: 16px; min-height: 44px; }
         /* tab 是最高频的点击目标，横屏 360 高时最容易被压到 36px */
         .ui-tabs .ui-button { min-height: 44px; }
       }
@@ -1325,9 +1313,8 @@
       <div id="report-overlay"><div class="report-panel" id="report-panel"></div></div>
       <div id="status-overlay">
         <div class="status-panel">
-          <div class="status-head"><h1>状态面板</h1><button id="status-close" type="button">关闭</button></div>
+          <div class="status-head"><h1>状态面板</h1></div>
           <div id="status-panel-body"></div>
-          <div class="status-foot">游戏已暂停 · 按 TAB 或点击空白处继续</div>
         </div>
       </div>
       <button id="btn-fullscreen" aria-label="全屏">⛶</button>

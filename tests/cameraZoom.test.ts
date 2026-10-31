@@ -13,14 +13,14 @@ import { DESIGN_LONG_EDGE } from '../src/game/ui/uiScale';
  * 会被放大或缩小（用户 2026-11-01「切换分辨率后缩放会出现问题」）。
  */
 describe('相机基准缩放', () => {
-  it('拉近倍率是 > 1 的有限数（1.5 = 拉近 50%）', () => {
+  it('拉近倍率是 > 1 的有限数（1.05 = 拉近 5%，2026-11-01 从 1.5 减 30%）', () => {
     expect(Number.isFinite(CAMERA_ZOOM_IN)).toBe(true);
     expect(CAMERA_ZOOM_IN).toBeGreaterThan(1);
-    expect(CAMERA_ZOOM_IN).toBeCloseTo(1.5, 6);
+    expect(CAMERA_ZOOM_IN).toBeCloseTo(1.05, 6);
   });
 
   it('相同内部分辨率下，可见世界范围恒定（切换分辨率不改视野）', () => {
-    // 目标世界视野宽度 = DESIGN_LONG_EDGE / CAMERA_ZOOM_IN = 1280 世界单位
+    // 目标世界视野宽度 = DESIGN_LONG_EDGE / CAMERA_ZOOM_IN（1.05 时 ≈ 1829）
     const designWorldWidth = DESIGN_LONG_EDGE / CAMERA_ZOOM_IN;
     for (const [w, h] of [
       [1920, 864],   // 1080p（默认）

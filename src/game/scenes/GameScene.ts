@@ -178,6 +178,15 @@ interface RuntimeEnemy {
 /** 伤害数字合并窗口（ms）：窗口内对同一敌人的多跳伤害累加成一条浮字吐出。 */
 const DAMAGE_FEEDBACK_WINDOW_MS = 110;
 
+/** 仪器图标字形：`offer.icon` 是图标 id（burner/still/…），不能直接当文字画。 */
+const INSTRUMENT_GLYPH: Record<string, string> = {
+  burner: '🔥',
+  icebath: '❄',
+  still: '⚗',
+  electrolytic: '⚡',
+  reactor: '☢',
+};
+
 /**
  * 玩家弹体（B2-2b 数据化）：纯数据记录，无显示对象——由 shotBatch（ShapeBatch）
  * 在 updateProjectiles 里逐帧 SDF 绘制。光晕/脉冲的有效透明度按旧版
@@ -358,24 +367,6 @@ const GATE_H = 196;
 const SHATTER_SPREAD_SCALE = 2;
 /** 单粒子的线性缩放（面积 +100% ⇒ 线性 ×√2）。 */
 const SHATTER_PARTICLE_SCALE = 0.9 * Math.SQRT2;
-
-/**
- * 背包面板里的角色示意图（内联 SVG）。
- *
- * 不引用 `hydrogen-core` 贴图：那张是 128px 位图、由 Phaser 的 loader 以
- * `sprites/actors/...` 相对路径加载；HTML 面板在 `dist/index.html` 下取同一路径会
- * 404（资源被 vite 插件拷到 `assets/` 子目录）。内联 SVG 没有网络请求、任意缩放不糊，
- * 且与玩家在场上「青色核心 + 倾斜电子环」的配色保持一致。
- */
-const PLAYER_CORE_SVG = `<svg viewBox="0 0 92 92" aria-hidden="true">
-  <defs><radialGradient id="invCoreGrad" cx="50%" cy="45%">
-    <stop offset="0%" stop-color="#eafcff"/><stop offset="45%" stop-color="#67e8f9"/><stop offset="100%" stop-color="#0b6b7d"/>
-  </radialGradient></defs>
-  <circle cx="46" cy="46" r="43" fill="none" stroke="#67e8f9" stroke-opacity=".3" stroke-width="2"/>
-  <ellipse cx="46" cy="46" rx="40" ry="20" fill="none" stroke="#9fd8e8" stroke-opacity=".5" stroke-width="1.5" transform="rotate(-18 46 46)"/>
-  <circle cx="46" cy="46" r="23" fill="url(#invCoreGrad)"/>
-  <circle cx="46" cy="46" r="10" fill="#0b1e2d" fill-opacity=".55"/>
-</svg>`;
 
 /** 装备槽在 2×2 舞台里的栅格位置（角色占中间第 2 列、跨两行）。 */
 const SLOT_AREA: Record<'armor' | 'core' | 'bag' | 'boots', string> = {
@@ -771,7 +762,6 @@ export class GameScene extends Phaser.Scene {
   private readonly onStatusBackdropClick = (event: MouseEvent): void => {
     if (event.target === event.currentTarget) this.closeStatusPanel();
   };
-  private readonly onStatusCloseClick = (): void => { this.closeStatusPanel(); };
   private onStatusPanelKey = (e: KeyboardEvent): void => {
     if (e.key !== 'Tab') return;
     e.preventDefault();
@@ -817,16 +807,13 @@ export class GameScene extends Phaser.Scene {
     const body = document.getElementById('status-panel-body');
     if (!body) return;
     const st = this.electronState;
-    const load = describeLoad(gameState.samples, gameState.bagCapacity);
     const pressure = 1 + this.electronPressureBonus(gameState.mode);
     const moveBonus = Math.round(this.boonMoveSpeedBonus + this.relicMoveSpeedBonus + this.gearMoveSpeedPct + st.moveSpeedBonus);
     const cdRed = Math.min(80, Math.round(this.boonCdReduction + this.relicCdReduction + this.gearCdReduction * 100 + st.cdReduction));
     const critPct = Math.round((this.boonCritChanceVal + this.relicCritChance / 100) * 100);
     const row = (label: string, value: string): string => `<div class="report-row"><span>${label}</span><b>${value}</b></div>`;
     const stat = (label: string, value: string): string => `<div class="inv-stat"><span>${label}</span><b>${value}</b></div>`;
-    const tempState = gameState.temperature >= 95 ? '熔毁' : gameState.temperature >= 80 ? '临界' : gameState.temperature >= 60 ? '过热' : gameState.temperature >= 20 ? '稳定' : '低温';
     const damageMult = (st.damageMult * this.evolutionStats.damageMult * this.gearDamageMult * this.weaponMods.damageMult).toFixed(2);
-    const weapon = getWeapon(gameState.currentWeapon);
 
     // 四个装备槽：顺序与旧版一致（armor 左上 / core 右上 / bag 左下 / boots 右下）。
     const slots = GEAR_SLOTS.map((slot) => {
@@ -863,7 +850,7 @@ export class GameScene extends Phaser.Scene {
         <section class="inv-left">
           <div class="inv-stage">
             ${slots[0]}
-            <div class="inv-char">${PLAYER_CORE_SVG}</div>
+            <div class="inv-char"><img src="./assets/sprites/actors/hydrogen-core.svg" alt="角色" /></div>
             ${slots[1]}
             ${slots[2]}
             ${slots[3]}
@@ -880,23 +867,13 @@ export class GameScene extends Phaser.Scene {
           <h2>携带物品（${gameState.carriedGear.length}/${gameState.bagCapacity}）</h2>
           <div class="inv-grid">${cellsHtml}</div>
           <div class="inv-detail" id="inv-detail">点击装备槽或物品查看说明</div>
-          <div class="inv-wallet">
-            <span class="inv-wallet-sample">◆ ${gameState.coupons}</span>
-            <span class="inv-wallet-load">▲ ${load.percent}%</span>
-            <em>样本（局内）· ${load.band.label}</em>
-          </div>
           <div class="inv-sep"></div>
           <h2>状态</h2>
           <div class="inv-stats">
-            ${stat('价电子', `${gameState.valence}/${gameState.maxValence}`)}
             ${stat('氧化态', `${gameState.oxidationState}`)}
-            ${stat('电子HP', `${Math.max(0, Math.ceil(gameState.ehp))}/${gameState.ehpMax}`)}
-            ${stat('自由电子', `${gameState.freeElectrons}/${gameState.maxFreeElectrons}`)}
             ${stat('伤害压制', `×${pressure.toFixed(2)}`)}
             ${stat('催化层数', `${gameState.reactionLayers}/${BALANCE.reaction.layerCap}`)}
             ${stat('暴击率', `${(critPct + this.evolutionStats.critRateBonus * 100).toFixed(0)}%`)}
-            ${stat('温度', `${Math.round(gameState.temperature)}° ${tempState}`)}
-            ${stat('武器', `${weapon.name} Lv.${getWeaponLevel(gameState.currentWeapon) + 1}`)}
           </div>
           <h2>祝福（${gameState.equippedBoons.length}/4）</h2>
           <div class="status-boons">${boonHtml}</div>
@@ -1000,8 +977,6 @@ export class GameScene extends Phaser.Scene {
     this.input.keyboard?.addCapture('TAB');
     window.addEventListener('keydown', this.onStatusPanelKey);
     document.getElementById('status-overlay')?.addEventListener('click', this.onStatusBackdropClick);
-    // 面板内常驻关闭按钮：移动端无键盘，且面板可能盖满遮罩，空白处点击不可靠
-    document.getElementById('status-close')?.addEventListener('click', this.onStatusCloseClick);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       // 离屏裁剪表必须清空：GameScene 每次启动都重新注册，
       // 不清的话重启 N 次后这张表就是 N 倍悬挂引用，
@@ -1016,7 +991,6 @@ export class GameScene extends Phaser.Scene {
       this.audio = null;
       window.removeEventListener('keydown', this.onStatusPanelKey);
       document.getElementById('status-overlay')?.removeEventListener('click', this.onStatusBackdropClick);
-      document.getElementById('status-close')?.removeEventListener('click', this.onStatusCloseClick);
       this.removeBoonKeyHandler();
       this.boonOverlayEpoch += 1;
       document.getElementById('upgrade-overlay')?.classList.remove('show', 'fade-out');
@@ -3915,7 +3889,9 @@ export class GameScene extends Phaser.Scene {
       .setBlendMode(Phaser.BlendModes.ADD).setDepth(5);
     this.tweens.add({ targets: glow, alpha: { from: 0.1, to: 0.26 }, scaleX: { from: 0.9, to: 1.2 }, duration: 1500, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
     this.roomProps.push(glow);
-    const icon = this.add.text(pos.x, pos.y - 8, offer.icon, {
+    // `offer.icon` 是图标 id（burner/still/electrolytic…），不是字形 —— 早先直接把它
+    // 当文字画，真机上仪器中央就印着「still」「burner」这些英文 id（用户 2026-11-01 截图）。
+    const icon = this.add.text(pos.x, pos.y - 8, INSTRUMENT_GLYPH[offer.icon] ?? '⚗', {
       color: '#F5D0FE', fontFamily: FONT_STACK, fontSize: '30px'
     }).setOrigin(0.5).setDepth(7);
     this.roomProps.push(icon);
