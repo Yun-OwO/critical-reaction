@@ -54,6 +54,7 @@ const VERT_SRC = [
   'attribute vec4 inColor;',
   'attribute vec4 inMeta;',
   'uniform mat4 uProjectionMatrix;',
+  'uniform mat3 uViewMatrix;',
   'uniform vec3 uCameraScrollAndAlpha;',
   'varying vec2 vLocal;',
   'varying vec4 vColor;',
@@ -70,9 +71,9 @@ const VERT_SRC = [
   '  float c = cos(vGeom.z);',
   '  float s = sin(vGeom.z);',
   '  vec2 world = inCenter + vec2(vLocal.x * c - vLocal.y * s, vLocal.x * s + vLocal.y * c);',
-  '  world -= uCameraScrollAndAlpha.xy * inMeta.yz;',
+  '  vec3 view = uViewMatrix * vec3(world, 1.0);',
   '  vColor.a *= uCameraScrollAndAlpha.z;',
-  '  gl_Position = uProjectionMatrix * vec4(world, 0.0, 1.0);',
+  '  gl_Position = uProjectionMatrix * vec4(view.xy, 0.0, 1.0);',
   '}'
 ].join('\n');
 
@@ -284,6 +285,11 @@ export class ShapeBatch extends Phaser.GameObjects.GameObject {
     pm.setUniform('uResolution', [drawingContext.width, drawingContext.height]);
     renderer.setProjectionMatrixFromDrawingContext(drawingContext);
     pm.setUniform('uProjectionMatrix', renderer.projectionMatrix.val);
+    // 相机视图矩阵：必须用它做世界→屏幕变换（含 zoom / 旋转 / 镜头偏移）。
+    // 早期版本只减 scroll，于是相机一放大（CAMERA_ZOOM_IN = 1.5）形状层的
+    // 尺寸与位置就全错——轨道电子看起来「没适配缩放」正是这条。
+    const cm = camera.matrixCombined;
+    pm.setUniform('uViewMatrix', [cm.a, cm.b, 0, cm.c, cm.d, 0, cm.tx, cm.ty, 1]);
     pm.setUniform('uCameraScrollAndAlpha', [camera.scrollX, camera.scrollY, 1]);
 
     drawingContext.setBlendMode(self.blend);
