@@ -13,7 +13,7 @@ import { FONT_STACK } from '../visual/fontStack';
 import { LightPool, PLAYER_LIGHT_POOL, createLightPoolTexture } from '../visual/LightPool';
 import { WorldPostFx } from '../visual/WorldPostFx';
 import { contactShadow } from '../visual/AoBaker';
-import { CAMERA_ZOOM_IN } from '../visual/cameraZoom';
+import { CAMERA_ZOOM_IN, cameraZoomFor } from '../visual/cameraZoom';
 
 interface LobbyPoint {
   /** XZ world coordinate (isometric ground plane). */
@@ -107,18 +107,16 @@ export class LobbyScene extends Phaser.Scene {
     this.createPlayer();
     // roundPixels=false：取整跟随在非整数缩放下产生阶梯卡顿
     this.cameras.main.startFollow(this.player, false, 0.08, 0.08);
-    // RESIZE 模式：视野随屏幕大小扩展
-    const gameW = this.scale.game.config.width as number;
-    const gameH = this.scale.game.config.height as number;
+    // RESIZE 模式：视野随屏幕大小扩展（内部分辨率切换后，由 onResize 按 cameraZoomFor 重算，
+    // 保证任何分辨率下可见世界范围一致；不再按「创建时分辨率」比例缩放）
     this.scale.on('resize', this.onResize, this);
     this.createdW = this.scale.width;
     this.createdH = this.scale.height;
     this.relayoutQueued = false;
     {
       const cam = this.cameras.main;
-      const scaleX = this.scale.width / gameW;
-      const scaleY = this.scale.height / gameH;
-      cam.setZoom(Math.max(scaleX, scaleY) * CAMERA_ZOOM_IN);
+      const scale = cameraZoomFor(this.scale.width, this.scale.height);
+      cam.setZoom(scale);
     }
     // 场景停止后移除 resize 监听（scale 管理器为游戏级，监听会跨场景残留）
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
@@ -145,11 +143,8 @@ export class LobbyScene extends Phaser.Scene {
   private onResize(gameSize: Phaser.Structs.Size): void {
     const cam = this.cameras.main;
     if (!cam) return;
-    const gameW = this.scale.game.config.width as number;
-    const gameH = this.scale.game.config.height as number;
-    const scaleX = gameSize.width / gameW;
-    const scaleY = gameSize.height / gameH;
-    cam.setZoom(Math.max(scaleX, scaleY) * CAMERA_ZOOM_IN);
+    const scale = cameraZoomFor(gameSize.width, gameSize.height);
+    cam.setZoom(scale);
     // 内部分辨率变化（全屏切换重算比例）：重建场景让 uiScale 文本按新比例生效。
     // FIT 下普通窗口缩放不改变内部分辨率，不会走到重启。
     if ((gameSize.width !== this.createdW || gameSize.height !== this.createdH) && !this.relayoutQueued) {

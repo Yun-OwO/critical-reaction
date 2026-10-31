@@ -19,4 +19,30 @@
  *     视野变小后它们**自动收窄**，判定依然自洽；
  *   - 内部分辨率/画质档与这里无关（缩放不吃 fill-rate，只是换个正交投影）。
  */
+import { DESIGN_LONG_EDGE } from '../ui/uiScale';
+
 export const CAMERA_ZOOM_IN = 1.5;
+
+/**
+ * 按内部分辨率算相机缩放（**唯一正确算法**，两个场景都调它）。
+ *
+ * ## 为什么不能只乘 CAMERA_ZOOM_IN
+ *
+ * 相机 zoom 的语义是「**内部分辨率**像素 ÷ 世界单位」。所以固定 zoom = 1.5 时，
+ * 可见世界宽度 = `内部分辨率 / 1.5`：1080 档看 1280 世界单位，540 档只看 640 ——
+ * 用户切换分辨率后会发现画面「被放大了一倍」，2160 档则缩成一半（真机反馈
+ * 2026-11-01「切换分辨率后缩放会出现问题」）。**分辨率只该改变清晰度，不该改变视野。**
+ *
+ * 正确的不变量与 HUD 几何一致（见 `src/game/ui/uiScale.ts` 的
+ * `computeGeometryScale`）：**画面内容的屏幕占比恒定 ⇒ zoom ∝ 内部分辨率长边**。
+ * 于是 `worldView = 内部分辨率 / zoom = DESIGN_LONG_EDGE / CAMERA_ZOOM_IN` 恒定
+ * （1920 / 1.5 = 1280 世界单位），任何档位看到的世界范围、物体在屏上的大小都一样。
+ *
+ * @param internalWidth  画布内部分辨率宽（`game.config.width`）
+ * @param internalHeight 画布内部分辨率高（`game.config.height`）
+ */
+export function cameraZoomFor(internalWidth: number, internalHeight: number): number {
+  const longEdge = Math.max(internalWidth, internalHeight);
+  if (!Number.isFinite(longEdge) || longEdge <= 0) return CAMERA_ZOOM_IN;
+  return (longEdge / DESIGN_LONG_EDGE) * CAMERA_ZOOM_IN;
+}

@@ -16,7 +16,8 @@ import {
 } from '../combat/derivedStats';
 import { HP_PER_VALENCE } from '../combat/derivedStats';
 import { contactShadow } from '../visual/AoBaker';
-import { CAMERA_ZOOM_IN } from '../visual/cameraZoom';
+import { CAMERA_ZOOM_IN, cameraZoomFor } from '../visual/cameraZoom';
+import { DESIGN_LONG_EDGE } from '../ui/uiScale';
 import { HexHalo, DEFAULT_HEX_HALO, DEFAULT_PLAYER_HEX_HALO } from '../visual/HexHalo';
 import { LightPool, PLAYER_LIGHT_POOL, createLightPoolTexture } from '../visual/LightPool';
 import { createBoonBeamTexture } from '../visual/lightBeam';
@@ -1080,15 +1081,14 @@ export class GameScene extends Phaser.Scene {
     // 相机跟随：roundPixels=false —— 取整跟随在非整数缩放下会产生阶梯式卡顿（角色本体不抖但镜头一顿一顿）。
     // lerp 决定镜头追赶角色的紧密程度：过小会让镜头明显滞后于转向，产生"拖沓/重"的观感
     this.cameras.main.startFollow(this.player, false, 0.1, 0.1);
-    // 监听窗口大小变化，调整相机缩放以扩展视野（场景停止时移除，避免跨场景残留监听）
-    const gameW = this.scale.game.config.width as number;
-    const gameH = this.scale.game.config.height as number;
+    // 监听内部分辨率变化，重算相机缩放（场景停止时移除，避免跨场景残留监听）。
+    // 用 cameraZoomFor 而不是「相对创建时分辨率的比值」：切换渲染分辨率后画布
+    // 尺寸会变，旧写法把新分辨率除以创建时的旧分辨率，导致 1080→540 画面被放大
+    // 一倍、540→2160 又缩成一半（真机反馈 2026-11-01）。
     const onResize = (gameSize: Phaser.Structs.Size): void => {
       const cam = this.cameras.main;
       if (!cam) return;
-      const scaleX = gameSize.width / gameW;
-      const scaleY = gameSize.height / gameH;
-      const scale = Math.max(scaleX, scaleY) * CAMERA_ZOOM_IN;
+      const scale = cameraZoomFor(gameSize.width, gameSize.height);
       cam.setZoom(scale);
       this.baseZoom = scale;
     };
@@ -1096,12 +1096,10 @@ export class GameScene extends Phaser.Scene {
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.scale.off('resize', onResize);
     });
-    // 初始化当前缩放
+    // 初始化当前缩放（与内部分辨率挂钩，见 cameraZoomFor）
     {
       const cam = this.cameras.main;
-      const scaleX = this.scale.width / gameW;
-      const scaleY = this.scale.height / gameH;
-      const scale = Math.max(scaleX, scaleY) * CAMERA_ZOOM_IN;
+      const scale = cameraZoomFor(this.scale.width, this.scale.height);
       cam.setZoom(scale);
       this.baseZoom = scale;
     }
