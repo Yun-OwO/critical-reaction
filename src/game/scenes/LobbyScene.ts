@@ -13,6 +13,7 @@ import { FONT_STACK } from '../visual/fontStack';
 import { LightPool, PLAYER_LIGHT_POOL, createLightPoolTexture } from '../visual/LightPool';
 import { WorldPostFx } from '../visual/WorldPostFx';
 import { contactShadow } from '../visual/AoBaker';
+import { CAMERA_ZOOM_IN } from '../visual/cameraZoom';
 
 interface LobbyPoint {
   /** XZ world coordinate (isometric ground plane). */
@@ -117,7 +118,7 @@ export class LobbyScene extends Phaser.Scene {
       const cam = this.cameras.main;
       const scaleX = this.scale.width / gameW;
       const scaleY = this.scale.height / gameH;
-      cam.setZoom(Math.max(scaleX, scaleY));
+      cam.setZoom(Math.max(scaleX, scaleY) * CAMERA_ZOOM_IN);
     }
     // 场景停止后移除 resize 监听（scale 管理器为游戏级，监听会跨场景残留）
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
@@ -148,7 +149,7 @@ export class LobbyScene extends Phaser.Scene {
     const gameH = this.scale.game.config.height as number;
     const scaleX = gameSize.width / gameW;
     const scaleY = gameSize.height / gameH;
-    cam.setZoom(Math.max(scaleX, scaleY));
+    cam.setZoom(Math.max(scaleX, scaleY) * CAMERA_ZOOM_IN);
     // 内部分辨率变化（全屏切换重算比例）：重建场景让 uiScale 文本按新比例生效。
     // FIT 下普通窗口缩放不改变内部分辨率，不会走到重启。
     if ((gameSize.width !== this.createdW || gameSize.height !== this.createdH) && !this.relayoutQueued) {

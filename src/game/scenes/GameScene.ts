@@ -16,6 +16,7 @@ import {
 } from '../combat/derivedStats';
 import { HP_PER_VALENCE } from '../combat/derivedStats';
 import { contactShadow } from '../visual/AoBaker';
+import { CAMERA_ZOOM_IN } from '../visual/cameraZoom';
 import { HexHalo, DEFAULT_HEX_HALO, DEFAULT_PLAYER_HEX_HALO } from '../visual/HexHalo';
 import { LightPool, PLAYER_LIGHT_POOL, createLightPoolTexture } from '../visual/LightPool';
 import { createBoonBeamTexture } from '../visual/lightBeam';
@@ -1077,7 +1078,7 @@ export class GameScene extends Phaser.Scene {
       if (!cam) return;
       const scaleX = gameSize.width / gameW;
       const scaleY = gameSize.height / gameH;
-      const scale = Math.max(scaleX, scaleY);
+      const scale = Math.max(scaleX, scaleY) * CAMERA_ZOOM_IN;
       cam.setZoom(scale);
       this.baseZoom = scale;
     };
@@ -1090,7 +1091,7 @@ export class GameScene extends Phaser.Scene {
       const cam = this.cameras.main;
       const scaleX = this.scale.width / gameW;
       const scaleY = this.scale.height / gameH;
-      const scale = Math.max(scaleX, scaleY);
+      const scale = Math.max(scaleX, scaleY) * CAMERA_ZOOM_IN;
       cam.setZoom(scale);
       this.baseZoom = scale;
     }
