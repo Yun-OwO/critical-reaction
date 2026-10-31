@@ -369,6 +369,113 @@
       .status-gear-chip.is-empty { border-style: dashed; opacity: .45; }
       .status-foot { margin-top: 10px; text-align: center; font-size: 13px; color: rgba(145,168,184,.5); letter-spacing: .1em; }
 
+      /* ===== 背包（HTML 复刻原 Phaser InventoryUI 的布局） =====
+         左：角色 + 四装备槽（2×2 环绕）+ 属性汇总；右：携带物品格 + 货币条 + 状态网格 + 祝福。
+         与旧 Phaser 版的差别只在实现方式（DOM 而非 Canvas），布局与信息分组一一对应。 */
+      .inv { display: grid; grid-template-columns: minmax(240px, 0.9fr) minmax(300px, 1.25fr); gap: 18px; min-width: 0; }
+      @media (max-width: 720px) { .inv { grid-template-columns: 1fr; gap: 12px; } }
+
+      .inv-left { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+      .inv-stage {
+        display: grid;
+        grid-template-columns: 1fr auto 1fr;
+        grid-template-rows: auto auto;
+        gap: 8px 10px;
+        align-items: center;
+        justify-items: center;
+        padding: 10px 6px 4px;
+      }
+      .inv-char {
+        grid-column: 2; grid-row: 1 / span 2;
+        width: 92px; height: 92px;
+        display: flex; align-items: center; justify-content: center;
+        filter: drop-shadow(0 0 14px rgba(103,232,249,.35));
+      }
+      .inv-char svg { width: 100%; height: 100%; }
+
+      .inv-slot {
+        width: 100%;
+        min-height: 52px;
+        display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+        padding: 6px 4px;
+        border-radius: 10px;
+        border: 1px solid rgba(103,232,249,.28);
+        background: rgba(8,20,32,.72);
+        color: inherit; font: inherit; cursor: pointer;
+        transition: border-color .18s ease, background .18s ease, transform .12s ease;
+      }
+      .inv-slot:hover, .inv-slot:focus-visible { border-color: rgba(103,232,249,.7); background: rgba(16,38,54,.85); }
+      .inv-slot:active { transform: scale(.97); }
+      .inv-slot svg { width: 20px; height: 20px; }
+      .inv-slot .inv-slot-name { font-size: 13px; color: #cfe9f3; letter-spacing: .04em; }
+      .inv-slot .inv-slot-tag { font-size: 12px; color: rgba(145,168,184,.75); }
+      .inv-slot.is-empty { border-style: dashed; opacity: .55; }
+      .inv-slot[data-rarity="rare"] { border-color: rgba(103,232,249,.75); }
+      .inv-slot[data-rarity="epic"] { border-color: rgba(192,132,252,.85); box-shadow: 0 0 12px rgba(192,132,252,.18) inset; }
+
+      .inv-attrs { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; padding: 2px 2px 0; }
+      .inv-attrs .report-row { font-size: 13px; line-height: 1.9; }
+
+      .inv-right { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+      .inv-grid {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 8px;
+        padding: 2px 0 4px;
+      }
+      @media (max-width: 480px) { .inv-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+      .inv-cell {
+        aspect-ratio: 1 / 1;
+        max-height: 58px;
+        display: flex; align-items: center; justify-content: center;
+        border-radius: 10px;
+        border: 1px solid rgba(103,232,249,.22);
+        background: rgba(8,20,32,.6);
+        color: inherit; font: inherit; cursor: pointer; padding: 0;
+        transition: border-color .18s ease, background .18s ease;
+      }
+      .inv-cell svg { width: 26px; height: 26px; }
+      .inv-cell.is-empty { border-style: dashed; border-color: rgba(103,232,249,.14); background: rgba(8,20,32,.3); cursor: default; }
+      .inv-cell[data-rarity="rare"] { border-color: rgba(103,232,249,.7); }
+      .inv-cell[data-rarity="epic"] { border-color: rgba(192,132,252,.85); }
+      .inv-cell.is-sel { border-color: #fff; box-shadow: 0 0 0 1px #fff inset; }
+      .inv-detail { min-height: 34px; font-size: 13px; line-height: 1.5; color: #b9d8e6; overflow-wrap: anywhere; }
+
+      .inv-wallet {
+        display: flex; align-items: center; gap: 14px;
+        padding: 6px 12px;
+        border-radius: 9px;
+        border: 1px solid rgba(103,232,249,.22);
+        background: rgba(8,20,32,.55);
+        font-size: 14px;
+      }
+      .inv-wallet .inv-wallet-sample { color: #fde047; }
+      .inv-wallet .inv-wallet-load { color: #d4e8ee; }
+      .inv-wallet em { margin-left: auto; font-style: normal; font-size: 12px; color: rgba(145,168,184,.7); }
+
+      .inv-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px 10px; }
+      @media (max-width: 480px) { .inv-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+      .inv-stat { display: flex; align-items: center; gap: 5px; min-width: 0; font-size: 13px; line-height: 1.7; }
+      .inv-stat svg { width: 13px; height: 13px; flex: 0 0 auto; opacity: .8; }
+      .inv-stat span { color: rgba(145,168,184,.85); white-space: nowrap; }
+      .inv-stat b { color: #fff; font-weight: 600; white-space: nowrap; margin-left: auto; }
+      .inv-sep { height: 1px; background: linear-gradient(90deg, transparent, rgba(103,232,249,.22), transparent); margin: 4px 0; }
+
+      /* 横屏手机（393 高）一屏放不下旧版的 660 高设计：压缩纵向节奏，让「物品格 + 货币条 + 状态」
+         这一屏能看到主体，其余靠面板自身滚动补足。 */
+      @media (max-height: 520px) {
+        .inv { gap: 12px; }
+        .inv-stage { padding: 4px 4px 0; gap: 6px 8px; }
+        .inv-slot { min-height: 46px; padding: 4px 3px; }
+        .inv-slot svg { width: 17px; height: 17px; }
+        .inv-grid { gap: 6px; }
+        .inv-cell { max-height: 46px; }
+        #status-panel-body .inv h2 { margin: 6px 0 3px; font-size: 12px; }
+        .inv-detail { min-height: 22px; }
+        .inv-wallet { padding: 4px 10px; font-size: 13px; }
+        .inv-sep { margin: 2px 0; }
+      }
+
       /* ---- 选择动画 ---- */
       @keyframes card-selected {
         0% { transform: scale(1); }

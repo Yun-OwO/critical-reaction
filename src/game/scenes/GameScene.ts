@@ -359,6 +359,32 @@ const SHATTER_SPREAD_SCALE = 2;
 /** 单粒子的线性缩放（面积 +100% ⇒ 线性 ×√2）。 */
 const SHATTER_PARTICLE_SCALE = 0.9 * Math.SQRT2;
 
+/**
+ * 背包面板里的角色示意图（内联 SVG）。
+ *
+ * 不引用 `hydrogen-core` 贴图：那张是 128px 位图、由 Phaser 的 loader 以
+ * `sprites/actors/...` 相对路径加载；HTML 面板在 `dist/index.html` 下取同一路径会
+ * 404（资源被 vite 插件拷到 `assets/` 子目录）。内联 SVG 没有网络请求、任意缩放不糊，
+ * 且与玩家在场上「青色核心 + 倾斜电子环」的配色保持一致。
+ */
+const PLAYER_CORE_SVG = `<svg viewBox="0 0 92 92" aria-hidden="true">
+  <defs><radialGradient id="invCoreGrad" cx="50%" cy="45%">
+    <stop offset="0%" stop-color="#eafcff"/><stop offset="45%" stop-color="#67e8f9"/><stop offset="100%" stop-color="#0b6b7d"/>
+  </radialGradient></defs>
+  <circle cx="46" cy="46" r="43" fill="none" stroke="#67e8f9" stroke-opacity=".3" stroke-width="2"/>
+  <ellipse cx="46" cy="46" rx="40" ry="20" fill="none" stroke="#9fd8e8" stroke-opacity=".5" stroke-width="1.5" transform="rotate(-18 46 46)"/>
+  <circle cx="46" cy="46" r="23" fill="url(#invCoreGrad)"/>
+  <circle cx="46" cy="46" r="10" fill="#0b1e2d" fill-opacity=".55"/>
+</svg>`;
+
+/** 装备槽在 2×2 舞台里的栅格位置（角色占中间第 2 列、跨两行）。 */
+const SLOT_AREA: Record<'armor' | 'core' | 'bag' | 'boots', string> = {
+  armor: '1 / 1',
+  core: '1 / 3',
+  bag: '2 / 1',
+  boots: '2 / 3'
+};
+
 interface OrbitRing {
   radius: number;
   tiltX: number;
@@ -777,7 +803,16 @@ export class GameScene extends Phaser.Scene {
     this.scene.resume();
   }
 
-  /** 构建状态面板快照：电子状态 → 属性 → 祝福 → 装备 → 武器。 */
+  /**
+   * 构建背包/状态面板：HTML 复刻原 Phaser `InventoryUI` 的布局。
+   *
+   * 左区 = 角色 + 四个装备槽（2×2 环绕）+ 属性汇总；右区 = 携带物品格（4 列）+ 货币条
+   * + 状态网格 + 祝福。信息分组与旧 Canvas 版一一对应，只把绘制方式换成 DOM：
+   * 于是能复用 CSS 的 flex/grid 与过渡动画，且不再为面板创建任何 Phaser 对象。
+   *
+   * 交互刻意只做「选中 → 显示说明」：局内的装备效果在 create() 时已汇总成快照
+   * （`gearDamageMult` 等），此时改 `profileState.loadout` 会让面板显示与实战数值脱节。
+   */
   private buildStatusPanel(): void {
     const body = document.getElementById('status-panel-body');
     if (!body) return;
@@ -788,58 +823,113 @@ export class GameScene extends Phaser.Scene {
     const cdRed = Math.min(80, Math.round(this.boonCdReduction + this.relicCdReduction + this.gearCdReduction * 100 + st.cdReduction));
     const critPct = Math.round((this.boonCritChanceVal + this.relicCritChance / 100) * 100);
     const row = (label: string, value: string): string => `<div class="report-row"><span>${label}</span><b>${value}</b></div>`;
+    const stat = (label: string, value: string): string => `<div class="inv-stat"><span>${label}</span><b>${value}</b></div>`;
     const tempState = gameState.temperature >= 95 ? '熔毁' : gameState.temperature >= 80 ? '临界' : gameState.temperature >= 60 ? '过热' : gameState.temperature >= 20 ? '稳定' : '低温';
-    const boonHtml = gameState.equippedBoons.length > 0
-      ? gameState.equippedBoons.map((b) => `<span class="status-boon">${iconSvg(resolveIconName(b.icon))} ${b.name} <em>Lv.${b.level + 1}</em></span>`).join('')
-      : '<span class="status-boon" style="border-style:dashed;opacity:.4">暂无祝福</span>';
-    const gearHtml = GEAR_SLOTS.map((slot) => {
+    const damageMult = (st.damageMult * this.evolutionStats.damageMult * this.gearDamageMult * this.weaponMods.damageMult).toFixed(2);
+    const weapon = getWeapon(gameState.currentWeapon);
+
+    // 四个装备槽：顺序与旧版一致（armor 左上 / core 右上 / bag 左下 / boots 右下）。
+    const slots = GEAR_SLOTS.map((slot) => {
       const id = profileState.loadout[slot];
       const def = id ? getGear(id) : null;
       const meta = GEAR_SLOT_META[slot];
-      // 有装备：图标 + 名称；空槽：图标 + 槽位名 + 虚位「空」。
-      // （旧写法直接印出英文槽位 id 当标签，真机上读出「armor armor 空」这种重复。）
-      return def
-        ? `<span class="status-boon status-gear-chip">${iconSvg(resolveIconName(meta.icon))} ${def.name}</span>`
-        : `<span class="status-boon status-gear-chip is-empty">${iconSvg(resolveIconName(meta.icon))} ${meta.name} · 空</span>`;
-    }).join('');
-    const lootCount = gameState.carriedGear.length;
-    const weapon = getWeapon(gameState.currentWeapon);
-    const wLevel = getWeaponLevel(gameState.currentWeapon);
+      const rarity = def ? GEAR_RARITY_META[def.rarity] : null;
+      const cls = def ? 'inv-slot' : 'inv-slot is-empty';
+      const attr = def ? ` data-rarity="${def.rarity}"` : '';
+      const tag = rarity
+        ? `<span class="inv-slot-tag" style="color:${rarity.color}">${rarity.name}</span>`
+        : '<span class="inv-slot-tag">空</span>';
+      // 显式指定栅格位置：2×2 环绕角色。不靠自动排布——中间的角色要跨两行，
+      // 自动排布会把第四槽挤到第三行（真机首版就是「护甲/背包/靴子」竖着摞）。
+      const area = SLOT_AREA[slot];
+      return `<button class="${cls}"${attr} data-slot="${slot}" type="button" style="grid-area:${area}">${iconSvg(resolveIconName(meta.icon))}<span class="inv-slot-name">${def ? def.name : meta.name}</span>${tag}</button>`;
+    });
+
+    // 携带物品格：4 列，至少 2 行；空格用虚线框占位（与旧版一致）。
+    const cells = gameState.carriedGear.map((id, index) => {
+      const def = getGear(id);
+      if (!def) return '<div class="inv-cell is-empty"></div>';
+      return `<button class="inv-cell" type="button" data-rarity="${def.rarity}" data-item="${index}">${iconSvg(resolveIconName(def.icon))}</button>`;
+    });
+    const emptyCells = Math.max(0, 8 - cells.length);
+    const cellsHtml = cells.join('') + '<div class="inv-cell is-empty"></div>'.repeat(emptyCells);
+
+    const boonHtml = gameState.equippedBoons.length > 0
+      ? gameState.equippedBoons.map((b) => `<span class="status-boon">${iconSvg(resolveIconName(b.icon))} ${b.name} <em>Lv.${b.level + 1}</em></span>`).join('')
+      : '<span class="status-boon" style="border-style:dashed;opacity:.4">暂无祝福</span>';
+
     body.innerHTML = `
-      <div class="status-grid">
-        <div class="status-col">
-          <h2>电子状态</h2>
-          ${row('价电子', `${gameState.valence} / ${gameState.maxValence}（氧化态 ${gameState.oxidationState}）`)}
-          ${row('电子HP', `${Math.max(0, Math.ceil(gameState.ehp))} / ${gameState.ehpMax}${gameState.shieldHp > 0 ? `（护盾 ${Math.ceil(gameState.shieldHp)}）` : ''}`)}
-          ${row('自由电子', `${gameState.freeElectrons} / ${gameState.maxFreeElectrons}${st.overloaded ? ' · 过载中！' : ''}`)}
-          ${row('伤害倍率', `×${(st.damageMult * this.evolutionStats.damageMult * this.gearDamageMult * this.weaponMods.damageMult).toFixed(2)}`)}
-          ${row('电子压制', `×${pressure.toFixed(2)}（伤害%已转译）`)}
-          ${row('催化层数', gameState.reactionLayers + ' / ' + BALANCE.reaction.layerCap + '（伤害 +' + (BALANCE.reaction.damagePerLayer * gameState.reactionLayers * 100).toFixed(1) + '%）')}
-          ${row('持有样本', `${gameState.coupons} 样本（局内可花）`)}
-          ${this.evolutionStats.filledSlots > 0
-            ? row('染色进化', describeEvolution(this.evolutionStats) + `（${this.evolutionStats.filledSlots} 槽）`)
-            : row('染色进化', '未进化 · 注入染料后按混合色推导')}
-          <h2>机动与节奏</h2>
-          ${row('移速加成', `+${moveBonus}%${load.band.speedMult < 1 ? `（负载 -${Math.round((1 - load.band.speedMult) * 100)}%）` : ''}`)}
-          ${row('冷却缩减', `${cdRed}%`)}
-          ${row('暴击率', `${(critPct + this.evolutionStats.critRateBonus * 100).toFixed(0)}%${this.evolutionStats.critRateBonus > 0.005 ? `（进化 +${(this.evolutionStats.critRateBonus * 100).toFixed(0)}%）` : ''}`)}
-          ${row('负载', `${load.percent}% · ${load.band.label}`)}
-          ${row('温度', `${Math.round(gameState.temperature)}° · ${tempState}`)}
-        </div>
-        <div class="status-col">
+      <div class="inv">
+        <section class="inv-left">
+          <div class="inv-stage">
+            ${slots[0]}
+            <div class="inv-char">${PLAYER_CORE_SVG}</div>
+            ${slots[1]}
+            ${slots[2]}
+            ${slots[3]}
+          </div>
+          <div class="inv-attrs">
+            ${row('电子上限', `${Math.round(gameState.ehpMax)}${gameState.shieldHp > 0 ? ` + 护盾 ${Math.ceil(gameState.shieldHp)}` : ''}`)}
+            ${row('伤害倍率', `×${damageMult}`)}
+            ${row('移速加成', `+${moveBonus}%`)}
+            ${row('冲刺冷却', `-${cdRed}%`)}
+            ${row('背包容量', `${gameState.bagCapacity}`)}
+          </div>
+        </section>
+        <section class="inv-right">
+          <h2>携带物品（${gameState.carriedGear.length}/${gameState.bagCapacity}）</h2>
+          <div class="inv-grid">${cellsHtml}</div>
+          <div class="inv-detail" id="inv-detail">点击装备槽或物品查看说明</div>
+          <div class="inv-wallet">
+            <span class="inv-wallet-sample">◆ ${gameState.coupons}</span>
+            <span class="inv-wallet-load">▲ ${load.percent}%</span>
+            <em>样本（局内）· ${load.band.label}</em>
+          </div>
+          <div class="inv-sep"></div>
+          <h2>状态</h2>
+          <div class="inv-stats">
+            ${stat('价电子', `${gameState.valence}/${gameState.maxValence}`)}
+            ${stat('氧化态', `${gameState.oxidationState}`)}
+            ${stat('电子HP', `${Math.max(0, Math.ceil(gameState.ehp))}/${gameState.ehpMax}`)}
+            ${stat('自由电子', `${gameState.freeElectrons}/${gameState.maxFreeElectrons}`)}
+            ${stat('伤害压制', `×${pressure.toFixed(2)}`)}
+            ${stat('催化层数', `${gameState.reactionLayers}/${BALANCE.reaction.layerCap}`)}
+            ${stat('暴击率', `${(critPct + this.evolutionStats.critRateBonus * 100).toFixed(0)}%`)}
+            ${stat('温度', `${Math.round(gameState.temperature)}° ${tempState}`)}
+            ${stat('武器', `${weapon.name} Lv.${getWeaponLevel(gameState.currentWeapon) + 1}`)}
+          </div>
           <h2>祝福（${gameState.equippedBoons.length}/4）</h2>
           <div class="status-boons">${boonHtml}</div>
           ${row('本局禁用', gameState.disabledBoons.map((id) => getBoonDef(id)?.name ?? id).join('、') || '无')}
-          <h2>装备（携带出击 · 死亡丢失）</h2>
-          <div class="status-gear">${gearHtml}</div>
-          <h2>战利品</h2>
-          ${row('已搜刮装备', `${lootCount} 件（撤离入库 / 死亡丢失）`)}
-          ${row('携带样本', `${gameState.samples} / ${gameState.bagCapacity}`)}
-          <h2>武器</h2>
-          ${row('当前武器', `${weapon.name} Lv.${wLevel + 1}`)}
-          ${row('样本收益', `×${this.gearSampleMult.toFixed(2)}`)}
-        </div>
+          ${row('已搜刮装备', `${gameState.carriedGear.length} 件（撤离入库 / 死亡丢失）`)}
+        </section>
       </div>`;
+
+    // 交互：点槽位 / 物品 → 详情行显示说明（只读，见函数头注释）。
+    const detail = document.getElementById('inv-detail');
+    const show = (text: string): void => { if (detail) detail.textContent = text; };
+    const clearSel = (): void => { body.querySelectorAll('.inv-cell.is-sel').forEach((n) => n.classList.remove('is-sel')); };
+    body.querySelectorAll<HTMLElement>('.inv-slot').forEach((el) => {
+      el.addEventListener('click', () => {
+        const slot = el.dataset.slot as keyof typeof GEAR_SLOT_META | undefined;
+        if (!slot) return;
+        const id = profileState.loadout[slot];
+        const def = id ? getGear(id) : null;
+        const meta = GEAR_SLOT_META[slot];
+        show(def
+          ? `${meta.name} · ${def.name}（${GEAR_RARITY_META[def.rarity].name}）— ${def.desc}`
+          : `${meta.name} · 空槽（出击前在仓库装备）`);
+        clearSel();
+      });
+    });
+    body.querySelectorAll<HTMLElement>('.inv-cell[data-item]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const def = getGear(gameState.carriedGear[Number(el.dataset.item)] ?? '');
+        clearSel();
+        el.classList.add('is-sel');
+        show(def ? `${def.name}（${GEAR_RARITY_META[def.rarity].name}）— ${def.desc}` : '未知装备');
+      });
+    });
   }
   /** UI 缩放因子（1920 设计稿基准）：内部分辨率缩小时等比缩放浮字/提示字号，保持屏幕观感。 */
   private uiScale = 1;
