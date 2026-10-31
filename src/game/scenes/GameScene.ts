@@ -100,6 +100,7 @@ import { SfxLimiter } from '../utils/SfxLimiter';
 import { FxPool, FX_TEX } from '../utils/Fx';
 import { ArcBatch } from '../fx/ArcBatch';
 import { DeathResidue } from '../fx/DeathResidue';
+import { EphemeralSweep } from '../fx/EphemeralSweep';
 import { WorldLayer, bakeWorldAtlas, ENEMY_ATLAS_KEYS, WL_TEX, MemberSprite, DISC_FRAME_PX, DISC_CONTENT_R, type EnemyViewLike } from '../fx/WorldLayer';
 import { MotionTrail, type TrailSource } from '../fx/MotionTrail';
 import { ShapeBatch } from '../fx/ShapeBatch';
@@ -434,6 +435,13 @@ export class GameScene extends Phaser.Scene {
   private acidPools: AcidPool[] = [];
   /** 击杀残渣池（搜打撤的「搜」记忆锚点）：撒一次碎屑+焦痕，全部带 TTL 与 FIFO 上限。 */
   private deathResidue!: DeathResidue;
+  /**
+   * 一次性表现对象的墙钟兜底清扫（见 `ephemeralFx`）。
+   * 为什么要它：tween 的 `onComplete` 在被打断时永不触发，对象会永久留在显示列表里
+   * （用户 2026-10-31「攻击产生的粒子有概率残留」）。不用 `time.delayedCall` 兜底，
+   * 因为 Clock 靠每帧累加 delta，卡顿时反而不推进。
+   */
+  private readonly ephemeral = new EphemeralSweep();
   private bombs: ThrownBomb[] = [];
   private smokeClouds: SmokeCloud[] = [];
   private reactionPairs: ReactionPair[] = [];
@@ -910,6 +918,8 @@ export class GameScene extends Phaser.Scene {
       this.cullables.length = 0;
       // 残渣/脉冲是场景级常驻对象：场景关闭时必须显式销毁，否则 restart 后悬挂
       this.deathResidue?.clear();
+      // 一次性特效的看守表同理：对象随场景一起回收，这里只清登记，避免 restart 后悬挂
+      this.ephemeral.clear();
       // 音频声部与监听必须随场景释放，否则 restart 后旧声部继续占用预算
       this.audio?.destroy();
       this.audio = null;
@@ -1170,6 +1180,9 @@ export class GameScene extends Phaser.Scene {
     // 后处理跟着同一个负载档退让 Bloom 步数（每帧调用，内部只在档位变化时重配）
     this.worldPostFx?.setLoadLevel(this.loadMonitor.loadLevel);
     this.fx.update(delta);
+    // 一次性特效的墙钟兜底清扫：tween 被打断时 onComplete 不触发，靠这里回收。
+    // 放在早退之前，保证死亡/读卡期间也会清（那些物件本就该走完寿命）。
+    this.ephemeral.sweep(this.wallClock());
     // 击杀残渣推进：放在早退之前，玩家死亡时地上的痕迹也会按时淡出
     this.deathResidue.update(delta);
     // T07 共享 AO 合成：一帧一次纹理上传 + 一个 draw call，与场上物体数无关。
@@ -1400,12 +1413,12 @@ export class GameScene extends Phaser.Scene {
       this.motionTrailTimer += dt;
       if (this.motionTrailTimer > 0.045) {
         this.motionTrailTimer = 0;
-        const trail = this.add.image(this.player.x, this.player.y, 'hydrogen-core')
+        const trail = this.ephemeralFx(this.add.image(this.player.x, this.player.y, 'hydrogen-core')
           .setDisplaySize(78, 78)
           .setAlpha(0.1)
           .setTint(this.orbitColor)
           .setBlendMode(Phaser.BlendModes.ADD)
-          .setDepth(this.player.depth - 1);
+          .setDepth(this.player.depth - 1), 140 + 200);
         this.tweens.add({ targets: trail, alpha: 0, scale: trail.scale * 0.7, duration: 140, onComplete: () => trail.destroy() });
       }
     } else {
@@ -1792,6 +1805,33 @@ export class GameScene extends Phaser.Scene {
     return this.playerSquashStretch
       ? stretchCurve(elapsed, this.playerSquashTotal, this.playerSquashStrength)
       : squashCurve(elapsed, this.playerSquashTotal, this.playerSquashStrength);
+  }
+
+  /**
+   * 一次性表现对象（出场即销毁的特效件）的统一出口。
+   *
+   * 为什么需要它：这些对象原本只靠 `tweens.add({ onComplete: () => obj.destroy() })`
+   * 自毁。但 tween 会被 `killTweensOf` 打断、目标可能被别的路径提前 destroy、
+   * 一次性 tween 也可能被 Phaser 直接移除 —— 三种情况都不会触发 onComplete，
+   * 对象就永久留在显示列表里（用户 2026-10-31 报「攻击产生的粒子有概率残留
+   * 在地图中不销毁」）。这里额外挂一个 `delayedCall` 兜底：无论 tween 的结局
+   * 如何，ttl 之后必定销毁，且 `active` 守卫保证不会重复销毁。
+   *
+   * 泛型刻意不绑 `Phaser.GameObjects.GameObject`：`WorldLayer.MemberSprite`
+   * 是纯数据成员（只暴露 `alive`/`destroy`），但同样会被一次性 tween 驱动、
+   * 同样会被打断而泄漏，所以只要求「有 active 标记 + 能 destroy」这一最小面。
+   *
+   * 兜底计时**不用 `this.time.delayedCall`**：Clock 的到期判定靠每帧累加 delta，
+   * 渲染循环被节流时 delta 不补真实时间（实测 2.7s 真实时间只推进 150ms），
+   * 恰好与泄漏诱因（卡顿）负相关。改用墙钟清扫器，见 `EphemeralSweep`。
+   */
+  private ephemeralFx<T extends { active: boolean; destroy(...args: never[]): unknown }>(obj: T, ttlMs: number): T {
+    return this.ephemeral.add(obj, ttlMs, this.wallClock());
+  }
+
+  /** 墙钟毫秒（不依赖游戏时钟，节流/暂停后仍然准确）。 */
+  private wallClock(): number {
+    return typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now();
   }
 
   /** 镜头缩放冲击：击杀/Boss 事件时短暂放大后回弹（商业动作游戏打击感标准件）。 */
@@ -2803,8 +2843,8 @@ export class GameScene extends Phaser.Scene {
     this.playSfx('click', 0.8);
 
     // Phaser 侧特效
-    const flash = this.add.circle(this.diamondCx, this.diamondCy, 60, school.primary, 0.5)
-      .setBlendMode(Phaser.BlendModes.ADD).setDepth(220);
+    const flash = this.ephemeralFx(this.add.circle(this.diamondCx, this.diamondCy, 60, school.primary, 0.5)
+      .setBlendMode(Phaser.BlendModes.ADD).setDepth(220), 500 + 200);
     this.tweens.add({ targets: flash, scale: { from: 0.3, to: 5 }, alpha: 0, duration: 500, onComplete: () => flash.destroy() });
 
     // 淡出面板
@@ -3822,6 +3862,8 @@ export class GameScene extends Phaser.Scene {
     this.playSfx('pickup', 0.9);
     if (offer.samples > 0) emit('treasure', { kind: 'samples', amount: offer.samples });
     const { view, label } = this.instrument;
+    this.ephemeralFx(view, 260 + 200);
+    this.ephemeralFx(label, 260 + 200);
     this.tweens.add({ targets: [view, label], alpha: 0, scale: 1.3, duration: 260, onComplete: () => {
       view.destroy();
       label.destroy();
@@ -4015,8 +4057,8 @@ export class GameScene extends Phaser.Scene {
           // 视觉反馈
           this.feedbackPop(pos.x, pos.y - 60, 0x34D399, 1);
           this.pulseHud('ehp');
-          const flash = this.add.circle(pos.x, pos.y, 120, 0x34d399, 0.35)
-            .setBlendMode(Phaser.BlendModes.ADD).setDepth(90);
+          const flash = this.ephemeralFx(this.add.circle(pos.x, pos.y, 120, 0x34d399, 0.35)
+            .setBlendMode(Phaser.BlendModes.ADD).setDepth(90), 600 + 200);
           this.tweens.add({ targets: flash, scale: { from: 0.5, to: 2.5 }, alpha: 0, duration: 600, onComplete: () => flash.destroy() });
           // 水池变暗表示已使用
           pool.setAlpha(0.3);
@@ -4107,8 +4149,8 @@ export class GameScene extends Phaser.Scene {
       drop.icon.setPosition(drop.x, drop.y - 30 - bob);
       if (dist >= 52) return true;
       this.gainGearLoot(drop.def.id, drop.x, drop.y);
-      const pop = this.add.circle(drop.x, drop.y, 24, parseInt(GEAR_RARITY_META[drop.def.rarity].color.slice(1), 16), 0.4)
-        .setBlendMode(Phaser.BlendModes.ADD).setDepth(90);
+      const pop = this.ephemeralFx(this.add.circle(drop.x, drop.y, 24, parseInt(GEAR_RARITY_META[drop.def.rarity].color.slice(1), 16), 0.4)
+        .setBlendMode(Phaser.BlendModes.ADD).setDepth(90), 260 + 200);
       this.tweens.add({ targets: pop, scale: 2.4, alpha: 0, duration: 260, onComplete: () => pop.destroy() });
       drop.beam.destroy();
       drop.halo.destroy();
@@ -4558,8 +4600,8 @@ export class GameScene extends Phaser.Scene {
     gameState.weaponSwitchCd = 0.35;
     gameState.currentWeapon = gameState.currentWeapon === 'platinum-knife' ? 'reaction-cannon' : 'platinum-knife';
     this.playSfx('weapon-swap', 0.7);
-    const flash = this.add.circle(this.player.x, this.player.y, 40, 0xffffff, 0.35)
-      .setBlendMode(Phaser.BlendModes.ADD).setDepth(100);
+    const flash = this.ephemeralFx(this.add.circle(this.player.x, this.player.y, 40, 0xffffff, 0.35)
+      .setBlendMode(Phaser.BlendModes.ADD).setDepth(100), 250 + 200);
     this.tweens.add({ targets: flash, alpha: 0, scale: 2, duration: 250, onComplete: () => flash.destroy() });
   }
 
@@ -4752,8 +4794,8 @@ export class GameScene extends Phaser.Scene {
     this.specialChargeFx = null;
     if (fx) {
       if (burst) {
-        const flash = this.add.circle(fx.outer.x, fx.outer.y, fx.outer.radius, fx.color, 0.5)
-          .setBlendMode(Phaser.BlendModes.ADD).setDepth(110);
+        const flash = this.ephemeralFx(this.add.circle(fx.outer.x, fx.outer.y, fx.outer.radius, fx.color, 0.5)
+          .setBlendMode(Phaser.BlendModes.ADD).setDepth(110), 240 + 200);
         this.tweens.add({
           targets: flash,
           scale: { from: 0.8, to: 2.6 },
@@ -4764,6 +4806,7 @@ export class GameScene extends Phaser.Scene {
         this.playTone(920, 0.09, 'sine', 0.05);
       }
       [fx.outer, fx.inner, fx.weapon, fx.tipGlow, fx.tipCore, fx.fill].forEach((o) => {
+        this.ephemeralFx(o, 150 + 200);
         this.tweens.add({
           targets: o,
           alpha: 0,
@@ -5020,7 +5063,7 @@ export class GameScene extends Phaser.Scene {
       repeat: 10,
       callback: () => {
         const curRot = container.rotation;
-        const trail = this.add.graphics().setDepth(99).setBlendMode(Phaser.BlendModes.ADD);
+        const trail = this.ephemeralFx(this.add.graphics().setDepth(99).setBlendMode(Phaser.BlendModes.ADD), 280 + 200);
         const segLen = bladeLen;
         trail.lineStyle(3, color, 0.45);
         trail.beginPath();
@@ -5260,6 +5303,7 @@ export class GameScene extends Phaser.Scene {
     });
 
     this.time.delayedCall(totalMs, () => {
+      this.ephemeralFx(container, 140 + 200);
       this.tweens.add({ targets: container, alpha: 0, duration: 140, onComplete: () => container.destroy() });
     });
     this.time.delayedCall(totalMs + 170, () => {
@@ -5423,7 +5467,7 @@ export class GameScene extends Phaser.Scene {
             const a1 = Math.max(lastAngle, cur);
             if (a1 - a0 > 0.005) {
               // 刀光扇形：内部填充 + 外缘亮线，缓慢淡出形成连续拖尾
-              const seg = this.add.graphics().setDepth(99).setBlendMode(Phaser.BlendModes.ADD);
+              const seg = this.ephemeralFx(this.add.graphics().setDepth(99).setBlendMode(Phaser.BlendModes.ADD), 280 + 200);
               seg.fillStyle(color, 0.18);
               seg.beginPath();
               seg.moveTo(px, py);
@@ -5444,13 +5488,13 @@ export class GameScene extends Phaser.Scene {
             // 少量火焰余烬
             const tipX = px + Math.cos(cur) * (bladeLen - 6);
             const tipY = py + Math.sin(cur) * (bladeLen - 6);
-            const fire = this.add.circle(
+            const fire = this.ephemeralFx(this.add.circle(
               tipX + Phaser.Math.FloatBetween(-6, 6),
               tipY + Phaser.Math.FloatBetween(-6, 6),
               Phaser.Math.FloatBetween(4, 8),
               Phaser.Math.FloatBetween(0, 1) > 0.5 ? 0xfde047 : color,
               0.5
-            ).setBlendMode(Phaser.BlendModes.ADD).setDepth(100);
+            ).setBlendMode(Phaser.BlendModes.ADD).setDepth(100), 240 + 200);
             const scatter = cur + Phaser.Math.FloatBetween(-0.8, 0.8);
             this.tweens.add({
               targets: fire,
@@ -5569,9 +5613,9 @@ export class GameScene extends Phaser.Scene {
     const speed = Math.hypot(vx, vy) || 1;
     target.pushX += (vx / speed) * 220;
     target.pushY += (vy / speed) * 220;
-    const flashOverlay = this.add.circle(hitX, hitY, target.view.displayWidth / 2 + 10, 0xffffff, 0.55)
+    const flashOverlay = this.ephemeralFx(this.add.circle(hitX, hitY, target.view.displayWidth / 2 + 10, 0xffffff, 0.55)
       .setBlendMode(Phaser.BlendModes.ADD)
-      .setDepth(5);
+      .setDepth(5), 110 + 200);
     this.tweens.add({ targets: flashOverlay, alpha: 0, scale: 1.4, duration: 110, onComplete: () => flashOverlay.destroy() });
     this.pulseEnemyOrbit(target);
     // 缩放冲击以当前基准为准（视图使用 setDisplaySize + idle 呼吸 tween，scale 不是 1）
@@ -5602,9 +5646,9 @@ export class GameScene extends Phaser.Scene {
   private spawnElectronFlow(fromX: number, fromY: number, toX: number, toY: number, color: number, count: number): void {
     if (!getSettings().electronFeedbackEnabled) return;
     for (let index = 0; index < count; index += 1) {
-      const particle = this.add.circle(fromX + this.rng.between(-14, 14), fromY + this.rng.between(-14, 14), 4, color)
+      const particle = this.ephemeralFx(this.add.circle(fromX + this.rng.between(-14, 14), fromY + this.rng.between(-14, 14), 4, color)
         .setBlendMode(Phaser.BlendModes.ADD)
-        .setDepth(6);
+        .setDepth(6), 260 + index * 45 + 200);
       this.tweens.add({
         targets: particle,
         x: toX,
@@ -5851,8 +5895,8 @@ export class GameScene extends Phaser.Scene {
           enemy.dotTick = 0.5;
           this.damageEnemy(enemy, enemy.dotDamage);
           this.addHitFeedback(enemy, enemy.dotDamage, `#${enemy.dotColor.toString(16).padStart(6, '0')}`);
-          const burn = this.add.circle(enemy.view.x, enemy.view.y, 20, enemy.dotColor, 0.35)
-            .setBlendMode(Phaser.BlendModes.ADD).setDepth(5);
+          const burn = this.ephemeralFx(this.add.circle(enemy.view.x, enemy.view.y, 20, enemy.dotColor, 0.35)
+            .setBlendMode(Phaser.BlendModes.ADD).setDepth(5), 300 + 200);
           this.tweens.add({ targets: burn, scale: 2, alpha: 0, duration: 300, onComplete: () => burn.destroy() });
         }
       }
@@ -6032,7 +6076,7 @@ export class GameScene extends Phaser.Scene {
           enemy.shotTimer = 4.0 * heatAtkMult;
           const angle = Phaser.Math.Angle.Between(enemy.view.x, enemy.view.y, this.player.x, this.player.y);
           // 蓄力激光：先显示瞄准线
-          const laser = this.add.graphics().setDepth(105).setBlendMode(Phaser.BlendModes.ADD);
+          const laser = this.ephemeralFx(this.add.graphics().setDepth(105).setBlendMode(Phaser.BlendModes.ADD), 400 + 200);
           laser.lineStyle(2, 0x38bdf8, 0.9);
           laser.beginPath();
           laser.moveTo(enemy.view.x, enemy.view.y);
@@ -6282,7 +6326,7 @@ export class GameScene extends Phaser.Scene {
     const my = (py + ay) / 2;
     // 氧化打击 Zap 线：从我方核心拉向命中电子的高亮电弧——
     // 「攻击从我出发」的方向性反馈，与敌人来袭弹（自外向内）形成明确区分
-    const zap = this.add.graphics().setDepth(105).setBlendMode(Phaser.BlendModes.ADD);
+    const zap = this.ephemeralFx(this.add.graphics().setDepth(105).setBlendMode(Phaser.BlendModes.ADD), 150 + 200);
     zap.lineStyle(10, this.orbitColor, 0.4);
     zap.beginPath();
     zap.moveTo(this.player.x, this.player.y);
@@ -6294,8 +6338,8 @@ export class GameScene extends Phaser.Scene {
     zap.lineTo(ax, ay);
     zap.strokePath();
     this.tweens.add({ targets: zap, alpha: 0, duration: 150, onComplete: () => zap.destroy() });
-    const ghostMine = this.add.circle(px, py, 4.5, 0xfde047).setBlendMode(Phaser.BlendModes.ADD).setDepth(6);
-    const ghostEnemy = this.add.circle(ax, ay, 4.5, 0xff5c7a).setBlendMode(Phaser.BlendModes.ADD).setDepth(6);
+    const ghostMine = this.ephemeralFx(this.add.circle(px, py, 4.5, 0xfde047).setBlendMode(Phaser.BlendModes.ADD).setDepth(6), CAPTURE_ANIM.flyMs / 2 + 200);
+    const ghostEnemy = this.ephemeralFx(this.add.circle(ax, ay, 4.5, 0xff5c7a).setBlendMode(Phaser.BlendModes.ADD).setDepth(6), CAPTURE_ANIM.flyMs / 2 + 200);
     this.tweens.add({
       targets: [ghostMine, ghostEnemy],
       x: mx,
@@ -6306,7 +6350,7 @@ export class GameScene extends Phaser.Scene {
         ghostMine.destroy();
         ghostEnemy.destroy();
         // 湮灭爆发：白核闪光 + 扩张冲击环，强化「这是我打出的电子对」的存在感
-        const burstCore = this.add.circle(mx, my, 8, 0xffffff, 0.95).setBlendMode(Phaser.BlendModes.ADD).setDepth(7);
+        const burstCore = this.ephemeralFx(this.add.circle(mx, my, 8, 0xffffff, 0.95).setBlendMode(Phaser.BlendModes.ADD).setDepth(7), 180 + 200);
         this.tweens.add({ targets: burstCore, scale: { from: 0.5, to: 2.2 }, alpha: 0, duration: 180, onComplete: () => burstCore.destroy() });
         this.shatterAt(mx, my, 0xfde047, 12, { size: 64, life: 0.42, speed: 2.4 });
         // 电子对脱离轨道，互绕漂浮至存在时间结束
@@ -6438,7 +6482,7 @@ export class GameScene extends Phaser.Scene {
   private shatterPair(mx: number, my: number, mine: Phaser.GameObjects.Arc, theirs: Phaser.GameObjects.Arc): void {
     mine.destroy();
     theirs.destroy();
-    const flash = this.add.circle(mx, my, 16, 0xffffff, 0.9).setBlendMode(Phaser.BlendModes.ADD);
+    const flash = this.ephemeralFx(this.add.circle(mx, my, 16, 0xffffff, 0.9).setBlendMode(Phaser.BlendModes.ADD), 200 + 200);
     this.tweens.add({
       targets: flash,
       alpha: 0,
@@ -6449,8 +6493,8 @@ export class GameScene extends Phaser.Scene {
       }
     });
     for (let index = 0; index < 8; index += 1) {
-      const spark = this.add.circle(mx, my, 3, index % 2 === 0 ? 0xe0aaff : 0xffffff)
-        .setBlendMode(Phaser.BlendModes.ADD);
+      const spark = this.ephemeralFx(this.add.circle(mx, my, 3, index % 2 === 0 ? 0xe0aaff : 0xffffff)
+        .setBlendMode(Phaser.BlendModes.ADD), 240 + 200);
       this.tweens.add({
         targets: spark,
         x: mx + this.rng.between(-60, 60),
@@ -6476,7 +6520,7 @@ export class GameScene extends Phaser.Scene {
     const angle = Phaser.Math.Angle.Between(target.view.x, target.view.y, px, py);
     const slotX = aimed ? aimed.x : target.view.x + Math.cos(angle) * radius;
     const slotY = aimed ? aimed.y : target.view.y + Math.sin(angle) * radius;
-    const ghost = this.add.circle(px, py, 4.5, 0xfde047).setBlendMode(Phaser.BlendModes.ADD).setDepth(6);
+    const ghost = this.ephemeralFx(this.add.circle(px, py, 4.5, 0xfde047).setBlendMode(Phaser.BlendModes.ADD).setDepth(6), CAPTURE_ANIM.flyMs + 200);
     this.tweens.add({
       targets: ghost,
       x: slotX,
@@ -6547,8 +6591,8 @@ export class GameScene extends Phaser.Scene {
       const arc = target.orbitArcs[index];
       if (!arc.visible) continue;
       for (let shard = 0; shard < 4; shard += 1) {
-        const particle = this.add.circle(arc.x, arc.y, 5, shard % 2 === 0 ? 0xff5c7a : 0xfde047)
-          .setBlendMode(Phaser.BlendModes.ADD);
+        const particle = this.ephemeralFx(this.add.circle(arc.x, arc.y, 5, shard % 2 === 0 ? 0xff5c7a : 0xfde047)
+          .setBlendMode(Phaser.BlendModes.ADD), 300 + 200);
         this.tweens.add({
           targets: particle,
           x: arc.x + this.rng.between(-92, 92),
@@ -6589,7 +6633,9 @@ export class GameScene extends Phaser.Scene {
       target.hp = target.maxHp; // 新层回满血，本次剩余伤害作废
       // 破层视觉：顶部圆点减一枚、环状冲击 + 浮字
       const pip = target.layerPips.pop();
-      if (pip) this.tweens.add({ targets: pip, scale: 3, alpha: 0, duration: 250, onComplete: () => pip.destroy() });
+      // 兜底 250+200ms：这条 tween 若被 killTweensOf / 场景暂停打断，onComplete 不触发，
+      // pip 已被 pop 出数组、killEnemy 的 forEach 也覆盖不到它，会永久占着 WorldLayer 的槽位。
+      if (pip) this.tweens.add({ targets: this.ephemeralFx(pip, 250 + 200), scale: 3, alpha: 0, duration: 250, onComplete: () => pip.destroy() });
       // 破一层：碎片像壳一样炸开（原来是描边圆环放大 2.4 倍）
       this.shatterAt(target.view.x, target.view.y, 0x67e8f9, 20, { size: 110, life: 0.55, speed: 3.1 });
       this.shatterAt(target.view.x, target.view.y, 0x5a8bff, 8, { size: 70, life: 0.4, speed: 2.2 });
@@ -6758,9 +6804,9 @@ export class GameScene extends Phaser.Scene {
     // 至于「被打中的那团东西」，改由逸散光雾承担——失电子时雾更浓、更红。
     this.setPlayerOrbitState(result.lostElectron ? 'lost' : 'hurt', result.lostElectron ? 0.45 : 0.24);
     this.attackRecoil = Math.max(this.attackRecoil, 0.5);
-    const flashOverlay = this.add.circle(this.player.x, this.player.y, 56, 0xffffff, 0.4)
+    const flashOverlay = this.ephemeralFx(this.add.circle(this.player.x, this.player.y, 56, 0xffffff, 0.4)
       .setBlendMode(Phaser.BlendModes.ADD)
-      .setDepth(5);
+      .setDepth(5), 120 + 200);
     this.tweens.add({ targets: flashOverlay, alpha: 0, scale: 1.3, duration: 120, onComplete: () => flashOverlay.destroy() });
     this.player.setTint(0xff8a8a);
     this.time.delayedCall(110, () => {
@@ -6845,8 +6891,8 @@ export class GameScene extends Phaser.Scene {
       duration: 700,
       ease: 'Cubic.in'
     });
-    const flash = this.add.circle(this.player.x, this.player.y, 40, 0xffffff, 0.85)
-      .setBlendMode(Phaser.BlendModes.ADD);
+    const flash = this.ephemeralFx(this.add.circle(this.player.x, this.player.y, 40, 0xffffff, 0.85)
+      .setBlendMode(Phaser.BlendModes.ADD), 500 + 200);
     this.tweens.add({ targets: flash, alpha: 0, scale: 3, duration: 500, onComplete: () => flash.destroy() });
     this.cameraShake(160, 0.006);
     this.playTone(60, 0.6, 'sawtooth', 0.1);
@@ -6922,9 +6968,9 @@ export class GameScene extends Phaser.Scene {
     // 碳纤冲刺：冲刺获得护盾（先于 EHP 吸收伤害）
     if (this.boonDashShield > 0) {
       this.gainShield(Math.round(this.boonDashShield), 'dash');
-      const ring = this.add.circle(this.player.x, this.player.y, 70, 0x67e8f9, 0)
+      const ring = this.ephemeralFx(this.add.circle(this.player.x, this.player.y, 70, 0x67e8f9, 0)
         .setStrokeStyle(3, 0x67e8f9, 0.8)
-        .setBlendMode(Phaser.BlendModes.ADD).setDepth(90);
+        .setBlendMode(Phaser.BlendModes.ADD).setDepth(90), 300 + 200);
       this.tweens.add({ targets: ring, scale: 2, alpha: 0, duration: 300, onComplete: () => ring.destroy() });
     }
     // 氧化雾：冲刺起点留下毒雾（每秒夺取敌人电子）
@@ -6997,8 +7043,8 @@ export class GameScene extends Phaser.Scene {
         const lx = dx * cos - dy * sin;
         const ly = dx * sin + dy * cos;
         if (Math.abs(lx) < wall.halfW && Math.abs(ly) < wall.halfH) {
-          const hit = this.add.circle(view.x, view.y, 12, 0x67e8f9, 0.7)
-            .setBlendMode(Phaser.BlendModes.ADD).setDepth(92);
+          const hit = this.ephemeralFx(this.add.circle(view.x, view.y, 12, 0x67e8f9, 0.7)
+            .setBlendMode(Phaser.BlendModes.ADD).setDepth(92), 200 + 200);
           this.tweens.add({ targets: hit, scale: 2.2, alpha: 0, duration: 200, onComplete: () => hit.destroy() });
           return false;
         }
@@ -7026,6 +7072,7 @@ export class GameScene extends Phaser.Scene {
       wall.ttl -= delta;
       if (wall.ttl <= 0) {
         this.tweens.killTweensOf(wall.view);
+        this.ephemeralFx(wall.view, 160 + 200);
         this.tweens.add({ targets: wall.view, alpha: 0, scale: 0.6, duration: 160, onComplete: () => wall.view.destroy() });
         return false;
       }
@@ -7133,13 +7180,14 @@ export class GameScene extends Phaser.Scene {
     // 预警期结束销毁
     this.time.delayedCall(warnMs, () => {
       if (warn.active) {
+        this.ephemeralFx(warn, 80 + 200);
         this.tweens.add({ targets: warn, alpha: 0, duration: 80, onComplete: () => warn.destroy() });
       }
     });
 
     // 2. 真实光束（延迟到预警之后）
     this.time.delayedCall(warnMs, () => {
-      const laser = this.add.graphics().setDepth(104).setBlendMode(Phaser.BlendModes.ADD);
+      const laser = this.ephemeralFx(this.add.graphics().setDepth(104).setBlendMode(Phaser.BlendModes.ADD), 480 + 200);
       laser.lineStyle(4, 0x38bdf8, 0.95);
       laser.beginPath();
       laser.moveTo(fx, fy);
@@ -7202,6 +7250,8 @@ export class GameScene extends Phaser.Scene {
         this.fx.particle(FX_TEX.spark, pool.x + Math.cos(ang) * rr, pool.y + Math.sin(ang) * rr * 0.6, po);
       }
       if (pool.ttl <= 0) {
+        this.ephemeralFx(pool.view, 200 + 200);
+        this.ephemeralFx(pool.halo, 200 + 200);
         this.tweens.add({ targets: [pool.view, pool.halo], alpha: 0, duration: 200, onComplete: () => { pool.view.destroy(); pool.halo.destroy(); } });
         return false;
       }
@@ -7640,9 +7690,9 @@ export class GameScene extends Phaser.Scene {
         }, () => this.overloadBoss(boss, layer));
       }
     }
-    const flashOverlay = this.add.circle(hitX, hitY, 110, 0xffffff, 0.5)
+    const flashOverlay = this.ephemeralFx(this.add.circle(hitX, hitY, 110, 0xffffff, 0.5)
       .setBlendMode(Phaser.BlendModes.ADD)
-      .setDepth(5);
+      .setDepth(5), 120 + 200);
     this.tweens.add({ targets: flashOverlay, alpha: 0, scale: 1.3, duration: 120, onComplete: () => flashOverlay.destroy() });
     const bossBaseScale = boss.view.scale;
     this.tweens.add({ targets: boss.view, scale: { from: bossBaseScale * 1.07, to: bossBaseScale }, duration: 140, ease: 'Cubic.out' });
@@ -7754,8 +7804,8 @@ export class GameScene extends Phaser.Scene {
     for (let i = 0; i < 20; i += 1) {
       const angle = this.rng.float() * Math.PI * 2;
       const dist = this.rng.between(40, 200);
-      const spark = this.add.circle(boss.view.x, boss.view.y, this.rng.between(3, 7),
-        BOSS_ORBIT_COLORS[i % BOSS_ORBIT_COLORS.length]).setBlendMode(Phaser.BlendModes.ADD);
+      const spark = this.ephemeralFx(this.add.circle(boss.view.x, boss.view.y, this.rng.between(3, 7),
+        BOSS_ORBIT_COLORS[i % BOSS_ORBIT_COLORS.length]).setBlendMode(Phaser.BlendModes.ADD), 600 + 200);
       this.tweens.add({
         targets: spark,
         x: boss.view.x + Math.cos(angle) * dist,
@@ -7767,8 +7817,8 @@ export class GameScene extends Phaser.Scene {
         onComplete: () => spark.destroy()
       });
     }
-    const flash = this.add.circle(boss.view.x, boss.view.y, 30, 0xffffff, 0.95)
-      .setBlendMode(Phaser.BlendModes.ADD);
+    const flash = this.ephemeralFx(this.add.circle(boss.view.x, boss.view.y, 30, 0xffffff, 0.95)
+      .setBlendMode(Phaser.BlendModes.ADD), 700 + 200);
     this.tweens.add({ targets: flash, alpha: 0, scale: 12, duration: 700, onComplete: () => flash.destroy() });
     emit('boss', { type: 'defeat' });
     // Boss 必掉一件装备（搜打撤：高危换取高价值战利品）
@@ -7815,9 +7865,9 @@ export class GameScene extends Phaser.Scene {
     this.orbitColor = color;
     this.applyModeTint();
     this.attackRecoil = 1;
-    const inhale = this.add.circle(this.player.x, this.player.y, 60, 0xffffff, 0)
+    const inhale = this.ephemeralFx(this.add.circle(this.player.x, this.player.y, 60, 0xffffff, 0)
       .setStrokeStyle(3, color, 0.9)
-      .setBlendMode(Phaser.BlendModes.ADD);
+      .setBlendMode(Phaser.BlendModes.ADD), 240 + 200);
     this.tweens.add({
       targets: inhale,
       scale: { from: 2.4, to: 0.15 },

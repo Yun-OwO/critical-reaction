@@ -213,6 +213,15 @@ export class MemberSprite {
   /** false = 已销毁，flush 跳过并在带内压实。 */
   alive = true;
 
+  /**
+   * `active` 是 Phaser GameObject 的「还活着」通用字段。成员不是 GameObject，
+   * 但调用方（例如 `GameScene.ephemeralFx` 的兜底销毁）按 GameObject 的契约写，
+   * 这里把 `active` 映射到 `alive`，让同一套兜底逻辑能覆盖两种对象。
+   */
+  public get active(): boolean {
+    return this.alive;
+  }
+
   private readonly baseW: number;
   private readonly baseH: number;
 
