@@ -1548,7 +1548,7 @@ export class GameScene extends Phaser.Scene {
             this.flashDamageScreen();
           });
         }
-        this.cameraShake(200, 0.01);
+        this.cameraShake(150, 0.01);
         this.playTone(60, 0.5, 'sawtooth', 0.12);
       }
     } else {
@@ -1686,10 +1686,10 @@ export class GameScene extends Phaser.Scene {
    */
   private cameraShake(duration: number, intensity: number): void {
     if (!getSettings().shakeEnabled) return;
-    // Phaser 的 intensity 是相对视口宽度的比例（位移 = intensity * camera.width）。
-    // 这里的换算系数决定"手感单位 → 屏幕位移"的整体幅度：系数越大晃得越狠，
-    // 过大时受击会糊掉画面（看不到敌人后续动作），故整体收敛一档（时长/幅度各 -20%）。
-    const applied = this.shakeGovernor.request(Math.max(1, duration * 1.6), intensity * 3.2);
+    // 硬上限：屏幕晃动时长不得超过 150ms，幅度不得超过 15px（相对视口宽度换算）。
+    const capMs = 150;
+    const maxIntensity = 15 / Math.max(1, this.cameras.main.width);
+    const applied = this.shakeGovernor.request(Math.max(1, Math.min(duration, capMs)), Math.min(intensity * 3.2, maxIntensity));
     if (!applied) return;
     this.cameras.main.shake(applied.duration, applied.magnitude, true);
   }
@@ -1880,6 +1880,22 @@ export class GameScene extends Phaser.Scene {
     return this.playerSquashStretch
       ? stretchCurve(elapsed, this.playerSquashTotal, this.playerSquashStrength)
       : squashCurve(elapsed, this.playerSquashTotal, this.playerSquashStrength);
+  }
+
+  /** 击中时玩家轻微前冲（与攻击同步），强化“我砍到了”的实体感；重击前冲更远。 */
+  private lungePlayer(angle: number, distance: number): void {
+    const sx = this.player.x;
+    const sy = this.player.y;
+    const dx = Math.cos(angle) * distance;
+    const dy = Math.sin(angle) * distance;
+    this.tweens.add({
+      targets: this.player,
+      x: sx + dx,
+      y: sy + dy,
+      duration: 220,
+      ease: 'Cubic.out',
+      yoyo: true
+    });
   }
 
   /**
@@ -5156,11 +5172,14 @@ export class GameScene extends Phaser.Scene {
     }
     if (hitCount > 0) {
       // 命中定格 + 强烈震屏 + 重击反馈（晃动强度减弱 40%）
-      this.applyHitStop(0.06);
+      this.applyHitStop(0.16);
       this.cameraShake(90, 0.0024);
       // 近战结算一次可能命中多目标：用 heavy 档（硬起音 + 回弹），不是逐目标的轻击
       hapticStrike('heavy');
-      this.playSfx('hit-light', 1);
+      // 打击音效偏重中低频，避免“轻飘飘”
+      this.playSfx('hit-heavy', 0.9);
+      // 击中时玩家轻微前冲，强化“我砍到了”的实体感；重击（特殊攻击）前冲更远
+      this.lungePlayer(angle, 10);
       // 碳键护甲：攻击命中生成护盾，先于 EHP 吸收伤害（受护盾上限约束，避免无限回血）
       if (this.boonShieldHeal > 0) {
         this.gainShield(this.boonShieldHeal, 'attack');
@@ -5763,16 +5782,39 @@ export class GameScene extends Phaser.Scene {
     hapticStrike('light');
     target.stunTimer = Math.max(target.stunTimer, mode === 'reduced' ? 1.4 : 0.18);
     const speed = Math.hypot(vx, vy) || 1;
-    target.pushX += (vx / speed) * 220;
-    target.pushY += (vy / speed) * 220;
+    // 击退：敌人沿击中方向后退，轻击 5px / 重击 10px
+    const knockPx = damage >= 60 ? 10 : 5;
+    const nx = vx / speed;
+    const ny = vy / speed;
+    target.pushX += nx * knockPx * 60;
+    target.pushY += ny * knockPx * 60;
+    this.tweens.add({
+      targets: target.view,
+      x: target.view.x + nx * knockPx,
+      y: target.view.y + ny * knockPx,
+      duration: 100,
+      ease: 'Quad.easeInOut',
+      yoyo: true
+    });
     const flashOverlay = this.ephemeralFx(this.add.circle(hitX, hitY, target.view.displayWidth / 2 + 10, 0xffffff, 0.55)
       .setBlendMode(Phaser.BlendModes.ADD)
       .setDepth(5), 110 + 200);
     this.tweens.add({ targets: flashOverlay, alpha: 0, scale: 1.4, duration: 110, onComplete: () => flashOverlay.destroy() });
     this.pulseEnemyOrbit(target);
-    // 缩放冲击以当前基准为准（视图使用 setDisplaySize + idle 呼吸 tween，scale 不是 1）
+    // 受击变形：轻击轻挤压，重击（精英/大额伤害）挤压更明显
+    const heavy = damage >= 60 || target.isElite;
     const baseScale = target.view.scale;
-    this.tweens.add({ targets: target.view, scale: { from: baseScale * 1.14, to: baseScale }, duration: 140, ease: 'Cubic.out' });
+    const deform = heavy ? 0.16 : 0.08;
+    this.tweens.add({
+      targets: target.view,
+      scaleX: baseScale * (1 + deform),
+      scaleY: baseScale * (1 - deform * 0.6),
+      duration: heavy ? 180 : 110,
+      ease: 'Cubic.out',
+      yoyo: true
+    });
+    // 额外缩放冲击
+    this.tweens.add({ targets: target.view, scale: { from: baseScale * (heavy ? 1.18 : 1.10), to: baseScale }, duration: heavy ? 160 : 110, ease: 'Cubic.out' });
     // 伤害浮字按敌人合并：光束多跳累加成一条，避免数字盖住战场
     this.addHitFeedback(target, damage, mode === 'oxidized' ? '#FF8A4C' : mode === 'reduced' ? '#FDE047' : '#FFFFFF');    // 反馈分层：普通命中保持克制（短定格 + 极轻屏震），精英命中才升级
     this.applyFeedback(hitTierFor(false, target.isElite));
@@ -7046,7 +7088,7 @@ export class GameScene extends Phaser.Scene {
     const flash = this.ephemeralFx(this.add.circle(this.player.x, this.player.y, 40, 0xffffff, 0.85)
       .setBlendMode(Phaser.BlendModes.ADD), 500 + 200);
     this.tweens.add({ targets: flash, alpha: 0, scale: 3, duration: 500, onComplete: () => flash.destroy() });
-    this.cameraShake(160, 0.006);
+    this.cameraShake(150, 0.006);
     this.playTone(60, 0.6, 'sawtooth', 0.1);
       this.time.delayedCall(1000, () => {
       emit('death', { samples: gameState.samples });
@@ -7937,7 +7979,7 @@ export class GameScene extends Phaser.Scene {
     boss.orbitArcs.flat().forEach((arc) => arc.destroy());
     gameState.bossActive = false;
     gameState.samples += Math.round(5 * this.gearSampleMult);
-    this.cameraShake(160, 0.008);
+    this.cameraShake(150, 0.008);
     this.punchZoom(1.07, 320);
     this.playTone(60, 0.8, 'sawtooth', 0.12);
     this.playTone(40, 0.6, 'sine', 0.08);

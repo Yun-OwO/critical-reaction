@@ -45,21 +45,20 @@ export interface FeedbackSpec {
  * 调整手感只改这张表，避免数值散落到各个调用点。
  */
 export const FEEDBACK: Record<FeedbackTier, FeedbackSpec> = {
-  // 极轻命中：只有定格，完全不晃屏
-  light: { hitStop: 0.026, shakeDuration: 0, shakeIntensity: 0, zoomFactor: 1, zoomDuration: 0 },
-  // 普通命中：比旧实现（0.0015）更克制，连打时是"节奏"而不是"噪音"
-  normal: { hitStop: 0.038, shakeDuration: 60, shakeIntensity: 0.0009, zoomFactor: 1, zoomDuration: 0 },
-  // 精英怪命中
-  elite: { hitStop: 0.07, shakeDuration: 130, shakeIntensity: 0.0042, zoomFactor: 1.018, zoomDuration: 160 },
-  // 击杀：定格略长 + 缩放冲击（"我确实干掉了它"）
-  kill: { hitStop: 0.056, shakeDuration: 110, shakeIntensity: 0.0032, zoomFactor: 1.014, zoomDuration: 140 },
-  // Boss 受击
-  bossHit: { hitStop: 0.068, shakeDuration: 150, shakeIntensity: 0.0052, zoomFactor: 1.02, zoomDuration: 180 },
-  // 玩家受伤：常规反馈里最强的一档，但屏震幅度必须收敛——受伤很频繁，
-  // 幅度过大时画面几乎无法辨认，玩家反而读不出"我被打了"这个信息
-  playerHurt: { hitStop: 0.092, shakeDuration: 220, shakeIntensity: 0.0062, zoomFactor: 1.028, zoomDuration: 220 },
-  // 熔毁 / 终局事件
-  meltdown: { hitStop: 0.11, shakeDuration: 300, shakeIntensity: 0.01, zoomFactor: 1.045, zoomDuration: 300 }
+  // 轻击：定格 50ms，不晃屏，连打时是"节奏"而不是"噪音"
+  light: { hitStop: 0.05, shakeDuration: 0, shakeIntensity: 0, zoomFactor: 1, zoomDuration: 0 },
+  // 普通命中：轻击同档，保持克制
+  normal: { hitStop: 0.05, shakeDuration: 60, shakeIntensity: 0.0009, zoomFactor: 1, zoomDuration: 0 },
+  // 精英怪命中（重击档）：定格 160ms
+  elite: { hitStop: 0.16, shakeDuration: 130, shakeIntensity: 0.0042, zoomFactor: 1.018, zoomDuration: 160 },
+  // 击杀（重击档）：定格略长 + 缩放冲击（"我确实干掉了它"）
+  kill: { hitStop: 0.16, shakeDuration: 110, shakeIntensity: 0.0032, zoomFactor: 1.014, zoomDuration: 140 },
+  // Boss 受击（重击档）
+  bossHit: { hitStop: 0.16, shakeDuration: 150, shakeIntensity: 0.0052, zoomFactor: 1.02, zoomDuration: 180 },
+  // 玩家受伤：定格与重击同档，屏震幅度收敛——受伤很频繁，幅度过大画面无法辨认
+  playerHurt: { hitStop: 0.16, shakeDuration: 150, shakeIntensity: 0.0062, zoomFactor: 1.028, zoomDuration: 220 },
+  // 熔毁 / 终局事件：屏震按上限 150ms 收敛
+  meltdown: { hitStop: 0.16, shakeDuration: 150, shakeIntensity: 0.01, zoomFactor: 1.045, zoomDuration: 300 }
 };
 
 /** 输入缓冲窗口（秒）：按下的攻击/冲刺在此窗口内一旦可用就立即执行。 */

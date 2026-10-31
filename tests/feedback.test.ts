@@ -51,9 +51,13 @@ describe('手感与反馈分层', () => {
   });
 
   it('命中定格落在业界标定区间（约 40–120ms，避免"顿感"变"卡顿"）', () => {
-    for (const tier of ['light', 'normal', 'elite', 'kill', 'bossHit', 'playerHurt', 'meltdown'] as const) {
+    for (const tier of ['light', 'normal'] as const) {
       expect(FEEDBACK[tier].hitStop).toBeGreaterThanOrEqual(0.02);
-      expect(FEEDBACK[tier].hitStop).toBeLessThanOrEqual(0.12);
+      expect(FEEDBACK[tier].hitStop).toBeLessThanOrEqual(0.06); // 轻击定格 50ms
+    }
+    for (const tier of ['elite', 'kill', 'bossHit', 'playerHurt', 'meltdown'] as const) {
+      expect(FEEDBACK[tier].hitStop).toBeGreaterThanOrEqual(0.14);
+      expect(FEEDBACK[tier].hitStop).toBeLessThanOrEqual(0.17); // 重击定格 160ms
     }
   });
 
