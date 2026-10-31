@@ -178,14 +178,8 @@ interface RuntimeEnemy {
 /** 伤害数字合并窗口（ms）：窗口内对同一敌人的多跳伤害累加成一条浮字吐出。 */
 const DAMAGE_FEEDBACK_WINDOW_MS = 110;
 
-/** 仪器图标字形：`offer.icon` 是图标 id（burner/still/…），不能直接当文字画。 */
-const INSTRUMENT_GLYPH: Record<string, string> = {
-  burner: '🔥',
-  icebath: '❄',
-  still: '⚗',
-  electrolytic: '⚡',
-  reactor: '☢',
-};
+/** 仪器图标：使用 Phaser Graphics 矢量绘图（SVG 风格），不使用 emoji。 */
+const INSTRUMENT_ICON_SIZE = 34;
 
 /**
  * 玩家弹体（B2-2b 数据化）：纯数据记录，无显示对象——由 shotBatch（ShapeBatch）
@@ -3925,16 +3919,74 @@ export class GameScene extends Phaser.Scene {
       .setBlendMode(Phaser.BlendModes.ADD).setDepth(5);
     this.tweens.add({ targets: glow, alpha: { from: 0.1, to: 0.26 }, scaleX: { from: 0.9, to: 1.2 }, duration: 1500, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
     this.roomProps.push(glow);
-    // `offer.icon` 是图标 id（burner/still/electrolytic…），不是字形 —— 早先直接把它
-    // 当文字画，真机上仪器中央就印着「still」「burner」这些英文 id（用户 2026-11-01 截图）。
-    const icon = this.add.text(pos.x, pos.y - 8, INSTRUMENT_GLYPH[offer.icon] ?? '⚗', {
-      color: '#F5D0FE', fontFamily: FONT_STACK, fontSize: '30px'
-    }).setOrigin(0.5).setDepth(7);
+    // `offer.icon` 是图标 id（burner/still/electrolytic…）。使用 Graphics 矢量绘图（SVG 风格），
+    // 不使用 emoji，也不依赖外部贴图文件。
+    const iconColor = offer.icon === 'burner' ? 0xff6b35
+      : offer.icon === 'icebath' ? 0x4ecdc4
+      : offer.icon === 'still' ? 0xc084fc
+      : offer.icon === 'electrolytic' ? 0xfde047
+      : 0x5cffb1;
+    const icon = this.add.graphics().setDepth(7).setPosition(pos.x, pos.y - 8);
+    this.drawInstrumentIcon(icon, offer.icon, iconColor);
     this.roomProps.push(icon);
     const label = this.add.text(pos.x, pos.y - 62, `${offer.name} [E]\n${offer.desc}`, {
       color: '#E879F9', fontFamily: FONT_STACK, fontSize: '16px', align: 'center'
     }).setOrigin(0.5).setDepth(7);
     this.instrument = { view, label, offer, used: false };
+  }
+
+  /** 绘制仪器图标（SVG 风格矢量图形，不使用 emoji）。 */
+  private drawInstrumentIcon(g: Phaser.GameObjects.Graphics, iconId: string, color: number): void {
+    const s = INSTRUMENT_ICON_SIZE;
+    const r = s / 2;
+    const dark = Phaser.Display.Color.GetColor(
+      Math.max(0, (color >> 16) - 40), Math.max(0, ((color >> 8) & 0xff) - 40), Math.max(0, (color & 0xff) - 40));
+    g.lineStyle(2.5, color, 1);
+    g.fillStyle(color, 1);
+    if (iconId === 'burner') {
+      // 火焰：三层渐变状外轮廓
+      g.fillCircle(0, -6, r * 0.55);
+      g.fillCircle(-r * 0.42, 2, r * 0.45);
+      g.fillCircle(r * 0.42, 2, r * 0.45);
+      g.fillCircle(0, 10, r * 0.5);
+      g.lineStyle(2, color, 0.9);
+      g.strokeCircle(0, -2, r * 0.55);
+    } else if (iconId === 'icebath') {
+      // 冰晶：六角雪花
+      g.lineStyle(2.5, color, 1);
+      for (let i = 0; i < 6; i += 1) {
+        const a = (i * Math.PI) / 3;
+        g.lineBetween(0, 0, Math.cos(a) * r, Math.sin(a) * r);
+        g.lineBetween(Math.cos(a) * r, Math.sin(a) * r, Math.cos(a) * r * 1.45, Math.sin(a) * r * 1.45);
+      }
+      g.fillCircle(0, 0, r * 0.3);
+    } else if (iconId === 'still') {
+      // 蒸馏烧瓶：圆底 + 颈管
+      g.fillCircle(0, 4, r * 0.62);
+      g.fillRect(-r * 0.22, -r * 0.6, r * 0.44, r * 0.62);
+      g.lineStyle(2.5, color, 1);
+      g.strokeCircle(0, 4, r * 0.62);
+      g.strokeRect(-r * 0.22, -r * 0.6, r * 0.44, r * 0.62);
+    } else if (iconId === 'electrolytic') {
+      // 电池：外框 + 正负极
+      g.fillRect(-r * 0.75, -r * 0.5, r * 1.5, r);
+      g.fillRect(-r * 0.35, -r * 0.85, r * 0.7, r * 0.1);
+      g.fillRect(-r * 0.35, r * 0.75, r * 0.7, r * 0.1);
+      g.lineStyle(2.5, color, 1);
+      g.strokeRect(-r * 0.75, -r * 0.5, r * 1.5, r);
+    } else {
+      // reactor：原子核 + 电子轨道（两个倾斜椭圆模拟轨道，避免 Graphics.rotate）
+      g.fillCircle(0, 0, r * 0.32);
+      g.lineStyle(2, color, 0.85);
+      g.strokeCircle(0, 0, r * 0.62);
+      g.strokeCircle(0, 0, r * 0.9);
+      // 椭圆轨道：倾斜 30 度和 -30 度
+      g.strokeEllipse(0, 0, r * 1.24, r * 0.42, 30 * Math.PI / 180);
+      g.strokeEllipse(0, 0, r * 1.24, r * 0.42, -30 * Math.PI / 180);
+    }
+    // 边框描边增强辨识度
+    g.lineStyle(1.5, dark, 0.35);
+    g.strokeCircle(0, 0, r * 1.05);
   }
 
   /** 使用仪器：结算温度/样本/还原充能，然后销毁装置。 */
