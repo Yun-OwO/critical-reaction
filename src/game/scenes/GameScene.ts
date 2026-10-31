@@ -1530,7 +1530,15 @@ export class GameScene extends Phaser.Scene {
       this.meltdownTimer -= dt;
       if (this.meltdownTimer <= 0) {
         this.meltdownTimer = 15;
-        this.feedbackPop(this.player.x, this.player.y - 96, 0xFF4D6D, 2);
+        // 熔毁扣血反馈（用户 2026-11-01「粒子太小 → 增大 150%，并加间歇性红闪」）：
+        // 粒子按 2.5 倍量级重写（原 feedbackPop(..., 2) 只有 34 颗、尺寸 0.8），
+        // 红闪改成「一次强闪 + 两次余闪」，让扣血在密集战斗里也读得到。
+        this.fx.burst(this.player.x, this.player.y - 96, 150, 85, 0xff4d6d, {
+          tex: FX_TEX.spark, size: 1.25, speed: 3.4, up: 30, life: 0.55, g: 420, a0: 1, a1: 0
+        });
+        this.fx.burst(this.player.x, this.player.y - 96, 120, 40, 0xffb3b3, {
+          tex: FX_TEX.shard, size: 0.95, speed: 3.0, up: 26, life: 0.45, g: 520, a0: 1, a1: 0
+        });
         this.pulseHud('danger');
         // 熔毁是致命级反馈：用专属 meltdown 而非通用 alert，音量也高于普通命中
         this.playSfx('meltdown', 1);
@@ -1538,6 +1546,14 @@ export class GameScene extends Phaser.Scene {
         this.damagePlayer();
         this.damagePlayer();
         this.cameras.main.flash(300, 255, 70, 50);
+        this.flashDamageScreen();
+        for (const delay of [150, 360]) {
+          this.time.delayedCall(delay, () => {
+            if (this.playerDying) return;
+            this.cameras.main.flash(120, 255, 60, 45);
+            this.flashDamageScreen();
+          });
+        }
         this.cameraShake(200, 0.01);
         this.playTone(60, 0.5, 'sawtooth', 0.12);
       }
@@ -1550,6 +1566,9 @@ export class GameScene extends Phaser.Scene {
         this.heatShakeTimer = 2.2;
         this.cameraShake(120, 0.0012);
         this.playTone(180, 0.08, 'sawtooth', 0.03);
+        // 临界温区（≥80）间歇红闪：不扣血但有持续压迫感（用户 2026-11-01）。
+        // 复用 UIScene 的危险 vignette，不新增 GameObject。
+        this.flashDamageScreen();
       }
     } else {
       this.heatShakeTimer = 0;
@@ -3873,10 +3892,27 @@ export class GameScene extends Phaser.Scene {
 
   /** 关面板的唯一出口：关掉时若事件终端还没用掉，标记它已用过（一次一事件房）。 */
   private finishEventTerminal(): void {
-    if (this.eventTerminal && !this.eventTerminal.used) {
-      this.eventTerminal.used = true;
-      this.eventTerminal.label.setText('实验日志\n已阅');
-    }
+    if (!this.eventTerminal || this.eventTerminal.used) return;
+    this.eventTerminal.used = true;
+    const { view, label } = this.eventTerminal;
+    // 用掉即销毁：只把 label 改成「已阅」会让终端留在场上成一个点不动的框，
+    // 玩家读作「按了没反应」（用户 2026-11-01 截图里那个停住的仪器）。
+    this.feedbackPop(view.x, view.y, 0x67e8f9, 1);
+    this.pulseHud('sample');
+    this.playSfx('pickup', 0.7);
+    this.ephemeralFx(view, 320 + 200);
+    this.ephemeralFx(label, 320 + 200);
+    this.tweens.add({
+      targets: [view, label],
+      alpha: 0,
+      scale: 0.86,
+      duration: 320,
+      onComplete: () => {
+        view.destroy();
+        label.destroy();
+      }
+    });
+    this.eventTerminal = null;
   }
 
   private spawnInstrument(): void {

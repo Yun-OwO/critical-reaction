@@ -34,7 +34,7 @@ import type { EventContext } from './events';
 
 const E2 = BALANCE.economy2;
 
-// ── 催化券 ──────────────────────────────────────────────────────────────────
+// ── 样本（字段名 coupons 保留存档兼容） ──────────────────────────────────────────────────────────────────
 
 /** 房间/宝箱的样本产出。`depth` 是层内房间序号（0 起）。 */
 export function couponsForRoom(depth: number, elite: boolean): number {
@@ -92,14 +92,14 @@ export interface SpectrumEntry {
 }
 
 export const SPECTRUM_ENTRIES: SpectrumEntry[] = [
-  { id: 'sp-siphon', name: '虹吸管', desc: '每局开始 +8 催化券', cost: 30 },
+  { id: 'sp-siphon', name: '虹吸管', desc: '每局开始 +8 样本', cost: 30 },
   { id: 'sp-rack', name: '货架空架', desc: '诡商货架 +1 格', cost: 60 },
   { id: 'sp-purity', name: '纯化滤芯', desc: '所有染料纯度 +10%', cost: 100 },
-  { id: 'sp-anneal', name: '退火夹具', desc: '撤离结算券折算率 +0.2', cost: 160 },
+  { id: 'sp-anneal', name: '退火夹具', desc: '撤离结算样本折算率 +0.2', cost: 160 },
   { id: 'sp-atlas', name: '元素图鉴册', desc: '事件房必定出现稀有事件', cost: 240 },
   { id: 'sp-lens', name: '分光镜', desc: '进化槽主槽权重 1.0 → 1.2', cost: 340 },
   { id: 'sp-quench', name: '淬冷环', desc: '每局首战免疫熔毁', cost: 480 },
-  { id: 'sp-ledger', name: '投资账簿', desc: '投资不再占用局内券（改为结算时投入）', cost: 660 },
+  { id: 'sp-ledger', name: '投资账簿', desc: '投资不再占用局内样本（改为结算时投入）', cost: 660 },
   { id: 'sp-core', name: '裂解核心', desc: '每局 +1 个自由电子上限', cost: 880 }
 ];
 

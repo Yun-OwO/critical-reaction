@@ -20,7 +20,7 @@ import { dyes } from './dyes';
 
 /** 事件结算所需的局内快照（只读，不含任何 Phaser 对象）。 */
 export interface EventContext {
-  /** 局内货币催化券 */
+  /** 局内货币（字段名沿用 `coupons` 以兼容存档；对外一律显示为「样本」） */
   coupons: number;
   ehp: number;
   ehpMax: number;
@@ -128,7 +128,7 @@ export const eventDefs: EventDef[] = [
       {
         id: 'read',
         label: '通读全部记录',
-        hint: '+18 催化券 · 每局一次',
+        hint: '+18 样本 · 每局一次',
         resolve: () => ({ text: '你把整叠记录换成了可兑现的价值。', coupons: 18 })
       },
       {
@@ -156,7 +156,7 @@ export const eventDefs: EventDef[] = [
       {
         id: 'sample',
         label: '只取一管冷凝液',
-        hint: '+10 催化券 · 温度 -8',
+        hint: '+10 样本 · 温度 -8',
         resolve: () => ({ text: '冷凝液灌进试管，够兑一笔小钱。', coupons: 10, temperature: -8 })
       }
     ]
@@ -192,8 +192,8 @@ export const eventDefs: EventDef[] = [
     options: [
       {
         id: 'gamble',
-        label: '押上 20 券赌一次',
-        hint: '成本 20 券 · 五成翻四倍',
+        label: '押上 20 样本赌一次',
+        hint: '成本 20 样本 · 五成翻四倍',
         cost: { coupons: 20 },
         resolve: (_ctx, rng) =>
           rng() < 0.5
@@ -217,7 +217,7 @@ export const eventDefs: EventDef[] = [
       {
         id: 'brave',
         label: '徒手取样',
-        hint: '成本 15 EHP · +40 券',
+        hint: '成本 15 EHP · +40 样本',
         cost: { ehp: 15 },
         available: (ctx) => ctx.ehp > 30,
         resolve: () => ({ text: '手套烧穿了，但瓶子在手里安静下来——值。', ehp: -15, coupons: 40 })
@@ -243,7 +243,7 @@ export const eventDefs: EventDef[] = [
         resolve: (_ctx, rng) => {
           const roll = rng();
           if (roll < 0.34) return { text: '瓶里是一管浓缩染料。', dyes: [pickDye(rng)] };
-          if (roll < 0.67) return { text: '瓶底沉着几枚催化券。', coupons: 25 };
+          if (roll < 0.67) return { text: '瓶底沉着几枚样本结晶。', coupons: 25 };
           return { text: '一股辛辣的气体冲上来，你咳了很久。', ehp: -20 };
         }
       },
@@ -266,7 +266,7 @@ export const eventDefs: EventDef[] = [
       {
         id: 'buy',
         label: '买一管染料',
-        hint: '成本 30 券 · +1 随机染料',
+        hint: '成本 30 样本 · +1 随机染料',
         cost: { coupons: 30 },
         available: (ctx) => ctx.coupons >= 30,
         resolve: (_ctx, rng) => {
@@ -292,7 +292,7 @@ export const eventDefs: EventDef[] = [
       {
         id: 'sell',
         label: '卖掉最旧的一件装备',
-        hint: '−1 携带装备 · +45 券',
+        hint: '−1 携带装备 · +45 样本',
         available: (ctx) => ctx.gearCount > 0,
         resolve: () => ({
           text: '传送带吞下了它。数字在秤上跳了几下就停住了。',
@@ -316,8 +316,8 @@ export const eventDefs: EventDef[] = [
     options: [
       {
         id: 'borrow',
-        label: '预支 60 券',
-        hint: '+60 券 · 本局结束时少带一件战利品',
+        label: '预支 60 样本',
+        hint: '+60 样本 · 本局结束时少带一件战利品',
         resolve: () => ({
           text: '他数出六十张券，按了手印。',
           coupons: 60,
@@ -369,7 +369,7 @@ export const eventDefs: EventDef[] = [
       {
         id: 'steal',
         label: '搬走一箱',
-        hint: '+55 券 · 下一战敌人 HP +15%',
+        hint: '+55 样本 · 下一战敌人 HP +15%',
         resolve: () => ({
           text: '箱子很沉，抬到门口时你才想起自己本来不该拿。',
           coupons: 55,
@@ -395,7 +395,7 @@ export const eventDefs: EventDef[] = [
       {
         id: 'burn',
         label: '烧掉一个祝福',
-        hint: '−1 祝福 · +60 券',
+        hint: '−1 祝福 · +60 样本',
         available: (ctx) => ctx.boonCount > 0,
         resolve: () => ({
           text: '纸卷着火苗塌下去，颜色和你手上的一样。',

@@ -273,7 +273,7 @@ export function createRoom(type: RoomType, depth: number, layer: number, rng: ()
     else room.gearDrop = pickGearDrop(rng);
   }
   // 商店商品已由 data/shop.ts 的 rollShop 按层数生成（含每层保底稀有色），
-  // RoomDef 不再携带单件报价——那套「随机抽一件 + 样本定价」已被 4 格券货架取代。
+  // RoomDef 不再携带单件报价——那套「随机抽一件 + 样本定价」已被 4 格样本货架取代。
   return room;
 }
 
