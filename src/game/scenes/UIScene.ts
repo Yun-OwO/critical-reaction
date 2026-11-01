@@ -630,9 +630,13 @@ export class UIScene extends Phaser.Scene {
     // 定位读数每帧对齐（签名里也带，只有内容变了才重画缓存）：换层/换房即时生效，
     // 不依赖 banner 事件是否到达。
     const loc = `${layerStr} · ${theme.banner}`;
+    // 大厅不显示战斗专属读数：LobbyScene 自己在同一角落画了「反应站 / LOBBY」与操作说明
+    // （uiScale 坐标 (40,40)/(40,78)），两者叠在一起会糊成一团（用户 2026-11-01 反馈「左上角
+    // 有重叠字符」）。判据与调试叠层的「战斗 / 大厅」一致：GameScene 不 active 即大厅。
+    const battleActive = (this.scene.get('GameScene') as Phaser.Scene | null)?.scene?.isActive() === true;
     if (textDue) {
-      setTextSafe(this.locationText, this.locationSuffix ? `${loc}  ${this.locationSuffix}` : loc);
-      setTextSafe(this.weaponValText, `[${getWeapon(gameState.currentWeapon).name}]`);
+      setTextSafe(this.locationText, battleActive ? (this.locationSuffix ? `${loc}  ${this.locationSuffix}` : loc) : '');
+      setTextSafe(this.weaponValText, battleActive ? `[${getWeapon(gameState.currentWeapon).name}]` : '');
     }
     // 小地图只用图标：层名/房间文字已删（纯图标 + 颜色语义）
 
@@ -697,8 +701,10 @@ export class UIScene extends Phaser.Scene {
       carriedGearCount: gameState.carriedGear.length,
       reactionLayers: gameState.reactionLayers,
       // 定位读数进签名：换层/换房/进波时只重画一次缓存（低频，不逐帧重画）。
-      location: `${layerStr} · ${theme.banner}`,
-      wave: this.locationSuffix,
+      // 大厅里 locationText 会被清空（避免与 LobbyScene 标题重叠），所以签名也要跟着清，
+      // 否则进出大厅时缓存不会重画，会残留上一次的定位文字。
+      location: battleActive ? `${layerStr} · ${theme.banner}` : '',
+      wave: battleActive ? this.locationSuffix : '',
       boonChipKey: this.boonChipKey,
       bossSig: this.bossSig
     });
