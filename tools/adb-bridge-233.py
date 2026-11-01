@@ -11,7 +11,18 @@
 
 环境变量：
   PHONE_HOST / PHONE_PORT  手机地址，默认 192.168.50.233:5555
-  LISTEN_HOST / LISTEN_PORT 本机监听，默认 127.0.0.1:5555
+  LISTEN_HOST / LISTEN_PORT 监听地址，默认 127.0.0.1:5555
+    （systemd 单元里显式设为 0.0.0.0:5555，以便通过内网穿透从外网接入）
+
+关于「allow-origin」：本中继是**裸 TCP 字节转发**，不解析 HTTP/WebSocket，
+因此没有 Origin / CORS 这类概念，也就不需要放行某个 origin——所有来源地址
+一律接受（这就是 0.0.0.0 + 不做来源校验的效果）。若对端工具（如 adb over
+WebSocket 的网页版客户端）会发 HTTP 握手并要求 `Access-Control-Allow-Origin`，
+那需要在它自己的 HTTP/WS 层上解决，本脚本不涉及。
+
+安全提示：0.0.0.0 意味着同一内网（以及任何能到达该端口的人）都能控制这台
+测试机（adb 权限等于设备 root 级调试）。仅在可信网络使用，用完可
+`systemctl --user stop adb-bridge-233`。
 """
 from __future__ import annotations
 
