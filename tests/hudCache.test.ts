@@ -193,7 +193,7 @@ describe('HudCache 成员管理', () => {
 
 describe('buildHudSignature 量化粒度（纯函数）', () => {
   const base = {
-    ehp: 100, ehpMax: 106, shieldHp: 0, valence: 1, maxValence: 5,
+    charge: 100, chargeCapacity: 106, shieldElectrons: 0, valence: 1, maxValence: 5,
     freeElectrons: 0, maxFreeElectrons: 5, mode: 'reduced', coupons: 0,
     temperature: 20, samples: 0, bagCapacity: 120, carriedGearCount: 0,
     reactionLayers: 0, location: '第一层 · 反应室', wave: '', boonChipKey: '', bossSig: ''
@@ -218,13 +218,11 @@ describe('buildHudSignature 量化粒度（纯函数）', () => {
       .not.toBe(buildHudSignature(base));
   });
 
-  it('血量/护盾向上取整（与显示的 Math.ceil 一致）', () => {
-    expect(buildHudSignature({ ...base, ehp: 99.2 }))
-      .toBe(buildHudSignature({ ...base, ehp: 99.9 }));
-    expect(buildHudSignature({ ...base, shieldHp: 0.3 }))
-      .toBe(buildHudSignature({ ...base, shieldHp: 0.9 }));
-    expect(buildHudSignature({ ...base, shieldHp: 0.3 }))
-      .not.toBe(buildHudSignature({ ...base, shieldHp: 1.2 }));
+  it('电荷向上取整、护盾电子按整数进签名（与显示一致）', () => {
+    expect(buildHudSignature({ ...base, charge: 99.2 }))
+      .toBe(buildHudSignature({ ...base, charge: 99.9 }));
+    expect(buildHudSignature({ ...base, shieldElectrons: 0 }))
+      .not.toBe(buildHudSignature({ ...base, shieldElectrons: 1 }));
   });
 
   it('每个驱动字段都参与签名（改任一字段必变）', () => {

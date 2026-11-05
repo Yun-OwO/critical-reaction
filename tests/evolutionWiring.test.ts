@@ -3,7 +3,7 @@
  *
  * 背景：规格 H1.1 要求「属性必须能被看见也能被打到」。审计发现三个属性
  * **在 UI/浮字里存在，但从未进入真实判定**：
- *   - hpMult：只参与 refreshEvolutionStats 的前后比较，从未乘进 ehpMax；
+ *   - hpMult：只参与 refreshEvolutionStats 的前后比较，从未乘进 chargeCapacity；
  *   - critMult：GameScene 内零引用，是彻底的死属性；
  *   - 且 applyGearEffects() 早于 refreshEvolutionStats() 执行，
  *     即便把 hpMult 乘进去，读到的仍是 NEUTRAL(1.0)，修复会是空操作。
@@ -20,9 +20,9 @@ const ROOT = resolve(__dirname, '..');
 const src = readFileSync(resolve(ROOT, 'src/game/scenes/GameScene.ts'), 'utf8');
 
 describe('T14 四个进化属性都进入战斗', () => {
-  it('hpMult 真的乘进 ehpMax', () => {
-    expect(src, 'ehpMax 必须应用 evolutionStats.hpMult').toMatch(
-      /ehpMax\s*=.*evolutionStats\.hpMult/
+  it('电荷容量真的乘进 evolutionStats.hpMult', () => {
+    expect(src, 'chargeCapacity 必须应用 evolutionStats.hpMult').toMatch(
+      /chargeCapacity\s*=.*evolutionStats\.hpMult/
     );
   });
 

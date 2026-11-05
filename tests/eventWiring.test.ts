@@ -3,7 +3,7 @@
  *
  * data/events.test.ts 覆盖的是「resolve 返回什么」，
  * 这里覆盖的是「拿到这些增量之后，局内状态变成什么样」——
- * 包括那些只在接线时才暴露的问题：EHP 上限能不能被压到 0 以下、
+ * 包括那些只在接线时才暴露的问题：电荷上限能不能被压到 0 以下、
  * 卖装备是不是只动局内携带列表而不动局外仓库。
  */
 
@@ -13,12 +13,12 @@ import { gameState, resetRun } from '../src/game/state/GameState';
 
 /** 与 GameScene.applyEventOutcome 保持同构的落地逻辑（不含 Phaser 表现）。 */
 function applyOutcome(o: {
-  coupons?: number; ehp?: number; ehpMax?: number; temperature?: number;
+  coupons?: number; charge?: number; chargeCapacity?: number; temperature?: number;
   freeElectrons?: number; dyes?: string[]; flags?: string[]; nextCombatHpMult?: number;
 }): { runDamageBonus: number; nextCombatHpMult: number } {
   if (o.coupons) gameState.coupons = Math.max(0, gameState.coupons + o.coupons);
-  if (o.ehp) gameState.ehp = Math.max(0, gameState.ehp + o.ehp);
-  if (o.ehpMax) gameState.ehpMax = Math.max(1, gameState.ehpMax + o.ehpMax);
+  if (o.charge) gameState.charge = Math.max(0, gameState.charge + o.charge);
+  if (o.chargeCapacity) gameState.chargeCapacity = Math.max(1, gameState.chargeCapacity + o.chargeCapacity);
   if (o.temperature) gameState.temperature = Math.min(100, Math.max(0, gameState.temperature + o.temperature));
   if (o.freeElectrons) {
     gameState.freeElectrons = Math.min(gameState.maxFreeElectrons, gameState.freeElectrons + o.freeElectrons);
@@ -44,7 +44,7 @@ function applyOutcome(o: {
 
 function ctx() {
   return {
-    coupons: gameState.coupons, ehp: gameState.ehp, ehpMax: gameState.ehpMax,
+    coupons: gameState.coupons, charge: gameState.charge, chargeCapacity: gameState.chargeCapacity,
     valence: gameState.valence, maxValence: gameState.maxValence,
     temperature: gameState.temperature, layer: gameState.layer,
     dyeCount: gameState.dyeSlots.filter((s) => s.dyeId).length,
@@ -65,19 +65,19 @@ describe('局内增量落地', () => {
     expect(gameState.coupons).toBe(0);
   });
 
-  it('EHP 不会被扣成负数', () => {
-    gameState.ehp = 10;
-    applyOutcome({ ehp: -15 });
-    expect(gameState.ehp).toBe(0);
+  it('电荷不会被扣成负数', () => {
+    gameState.charge = 10;
+    applyOutcome({ charge: -15 });
+    expect(gameState.charge).toBe(0);
   });
 
-  it('EHP 上限有下限 1，不会被「以身试药」压成 0', () => {
-    gameState.ehpMax = 25;
-    applyOutcome({ ehpMax: -20 });
-    expect(gameState.ehpMax).toBe(5);
-    gameState.ehpMax = 5;
-    applyOutcome({ ehpMax: -20 });
-    expect(gameState.ehpMax).toBe(1);
+  it('电荷上限有下限 1，不会被「以身试药」压成 0', () => {
+    gameState.chargeCapacity = 25;
+    applyOutcome({ chargeCapacity: -20 });
+    expect(gameState.chargeCapacity).toBe(5);
+    gameState.chargeCapacity = 5;
+    applyOutcome({ chargeCapacity: -20 });
+    expect(gameState.chargeCapacity).toBe(1);
   });
 
   it('温度夹在 0..100', () => {
@@ -173,11 +173,11 @@ describe('选项门槛在局内状态下的真实表现', () => {
     expect(gameState.samples).toBe(999);
   });
 
-  it('EHP 档位决定「徒手取样」是否可选', () => {
+  it('总电荷档位决定「徒手取样」是否可选', () => {
     const opt = getEvent('ev-unstable-sample')!.options[0];
-    gameState.ehp = 31;
+    gameState.charge = 31;
     expect(optionAvailable(opt, ctx())).toBe(true);
-    gameState.ehp = 20;
+    gameState.charge = 20;
     expect(optionAvailable(opt, ctx())).toBe(false);
   });
 });

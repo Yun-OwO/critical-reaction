@@ -3,8 +3,8 @@ import { readFileSync } from 'node:fs';
 import {
   CAPTURE_ANIM,
   ELECTRON_PAIR_LIFETIME,
+  MIN_ENEMY_ELECTRONS,
   ORBIT_CAPACITY,
-  SINGLE_HIT_MAX_HP,
   annihilatePair,
   captureElectron,
   createOrbit,
@@ -13,22 +13,24 @@ import {
 } from '../src/game/combat/orbit';
 
 describe('enemy orbit system', () => {
-  it('single-hit enemies get no orbit', () => {
-    expect(createOrbit(1)).toBeNull();
-    expect(createOrbit(SINGLE_HIT_MAX_HP)).toBeNull();
+  it('所有敌人都带电子（旧「单发秒杀不给轨道」规则已删除）', () => {
+    for (const electrons of [0, 1, 2, 3, -5, NaN, 0.2]) {
+      const orbit = createOrbit(electrons);
+      expect(orbit.count).toBeGreaterThanOrEqual(MIN_ENEMY_ELECTRONS);
+      expect(orbit.count).toBeLessThanOrEqual(ORBIT_CAPACITY);
+    }
   });
 
-  it('multi-hit enemies get an orbit within capacity bounds', () => {
-    for (const hp of [15, 35, 40, 55, 60, 70, 300]) {
-      const orbit = createOrbit(hp);
-      expect(orbit).not.toBeNull();
-      expect(orbit!.count).toBeGreaterThanOrEqual(1);
-      expect(orbit!.count).toBeLessThanOrEqual(ORBIT_CAPACITY);
+  it('电子数落在容量边界内', () => {
+    for (const electrons of [2, 3, 5, 8, 300]) {
+      const orbit = createOrbit(electrons);
+      expect(orbit.count).toBeGreaterThanOrEqual(MIN_ENEMY_ELECTRONS);
+      expect(orbit.count).toBeLessThanOrEqual(ORBIT_CAPACITY);
     }
   });
 
   it('annihilation consumes exactly one electron per valid hit', () => {
-    const orbit = createOrbit(40)!;
+    const orbit = createOrbit(4);
     orbit.count = 3;
     expect(annihilatePair(orbit)).toBe(true);
     expect(orbit.count).toBe(2);
@@ -42,7 +44,7 @@ describe('enemy orbit system', () => {
   });
 
   it('capture fills the orbit and inertifies exactly at capacity', () => {
-    const orbit = createOrbit(70)!;
+    const orbit = createOrbit(7);
     orbit.count = 0;
     const results = [];
     for (let i = 0; i < ORBIT_CAPACITY; i += 1) {
@@ -69,7 +71,7 @@ describe('enemy orbit system', () => {
   });
 
   it('survives 100 consecutive full interaction cycles without anomalies', () => {
-    const orbit = createOrbit(70)!;
+    const orbit = createOrbit(7);
     for (let cycle = 0; cycle < 100; cycle += 1) {
       orbit.count = 0;
       let inertified = 0;
@@ -153,24 +155,45 @@ describe('player orbit visual states', () => {
   });
 });
 
-describe('轨道电子数健壮性修订（v0.2）', () => {
-  it('高血量怪线性换算：不再被 log2 压到 3-5 颗', () => {
-    const mid = createOrbit(230)!;   // 2 层怪典型 maxHp
-    const high = createOrbit(400)!;  // 3 层怪典型 maxHp
-    expect(mid.count).toBeGreaterThanOrEqual(5);
-    expect(high.count).toBeGreaterThanOrEqual(7);
-    expect(high.count).toBeLessThanOrEqual(8);
+describe('轨道电子数直接构造（v0.3 纯电子体系）', () => {
+  it('电子数直接决定轨道电子数，不再从 maxHp 反推', () => {
+    expect(createOrbit(3).count).toBe(3);
+    expect(createOrbit(5).count).toBe(5);
+    expect(createOrbit(8).count).toBe(8);
   });
 
-  it('多层怪每额外电子层 +1 颗（破层回充同样受益）', () => {
-    const single = createOrbit(230, 1)!;
-    const multi = createOrbit(230, 3)!;
-    expect(multi.count).toBe(Math.min(8, single.count + 2));
+  it('容量 8 封顶且下限 2（0/1 颗也补到 2）', () => {
+    expect(createOrbit(10000).count).toBe(8);
+    expect(createOrbit(0).count).toBe(2);
+    expect(createOrbit(1).count).toBe(2);
   });
 
-  it('容量 8 封顶且下限 2', () => {
-    expect(createOrbit(10000, 3)!.count).toBe(8);
-    expect(createOrbit(13)!.count).toBe(2);
+  it('capacity 参数可覆盖默认容量', () => {
+    expect(createOrbit(9, 4).count).toBe(4);
+  });
+});
+
+describe('纯电子生命模型：电子归零 / 填满惰化 = 死亡', () => {
+  it('① 氧化态命中 n 次后敌人电子归零（第 n 次命中即判死）', () => {
+    const orbit = createOrbit(3);
+    let hits = 0;
+    while (annihilatePair(orbit)) hits += 1;
+    expect(hits).toBe(3);
+    expect(orbit.count).toBe(0); // 调用方以 count<=0 触发 breakLayerOrKill
+  });
+
+  it('② 还原态注入至容量触发惰化（等价死亡，轨道清空）', () => {
+    const orbit = createOrbit(2); // 容量 8，从 2 颗开始注入
+    let last = captureElectron(orbit);
+    let injections = 1;
+    while (!last.inertified) {
+      last = captureElectron(orbit);
+      injections += 1;
+    }
+    expect(injections).toBe(ORBIT_CAPACITY - 2);
+    expect(last.inertified).toBe(true);
+    expect(orbit.count).toBe(0);
+    expect(orbit.inertCount).toBe(1);
   });
 });
 

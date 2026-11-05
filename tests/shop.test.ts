@@ -26,7 +26,7 @@ function seeded(seed: number): () => number {
 }
 
 const ctx = (over: Partial<EventContext> = {}): EventContext => ({
-  coupons: 0, ehp: 100, ehpMax: 100, valence: 3, maxValence: 3, temperature: 20,
+  coupons: 0, charge: 100, chargeCapacity: 100, valence: 3, maxValence: 3, temperature: 20,
   layer: 0, dyeCount: 0, gearCount: 0, boonCount: 0, kills: 0, seen: [], ...over
 });
 

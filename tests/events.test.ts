@@ -30,8 +30,8 @@ function seeded(seed: number): Rng {
 function ctx(over: Partial<EventContext> = {}): EventContext {
   return {
     coupons: 0,
-    ehp: 100,
-    ehpMax: 100,
+    charge: 100,
+    chargeCapacity: 100,
     valence: 3,
     maxValence: 3,
     temperature: 20,
@@ -90,8 +90,8 @@ describe('事件表的基本完整性', () => {
 
 describe('不变量：玩家永远不会被事件卡死', () => {
   it('任何局况下每个事件都有至少一个零代价且总是可选的选项', () => {
-    // 用一组「最不利」的局况逐个验：没券、没装备、没祝福、血少、温度低
-    const worst = ctx({ coupons: 0, gearCount: 0, boonCount: 0, ehp: 1, temperature: 0 });
+    // 用一组「最不利」的局况逐个验：没券、没装备、没祝福、电荷见底、温度低
+    const worst = ctx({ coupons: 0, gearCount: 0, boonCount: 0, valence: 1, charge: 1, temperature: 0 });
     for (const def of eventDefs) {
       const safe = def.options.filter((o) => optionAvailable(o, worst));
       expect(safe.length, `${def.id} 在最不利局况下无路可走`).toBeGreaterThan(0);
@@ -115,24 +115,27 @@ describe('canAfford / optionAvailable', () => {
     expect(canAfford(ctx({ coupons: 30 }), { coupons: 30 })).toBe(true);
   });
 
-  it('EHP 不足以支付代价时置灰（花光 EHP 会丢一个价电子）', () => {
-    expect(canAfford(ctx({ ehp: 14 }), { ehp: 15 })).toBe(false);
+  it('总电荷不足以支付代价时置灰（花光电荷会丢一颗价电子）', () => {
+    // 单电子情境：总电荷 = 当前电荷
+    expect(canAfford(ctx({ valence: 1, charge: 14 }), { charge: 15 })).toBe(false);
     // 刚好够：允许玩家主动把自己打到掉一个价电子——代价已写在 hint 上
-    expect(canAfford(ctx({ ehp: 15 }), { ehp: 15 })).toBe(true);
-    expect(canAfford(ctx({ ehp: 1 }), { ehp: 15 })).toBe(false);
+    expect(canAfford(ctx({ valence: 1, charge: 15 }), { charge: 15 })).toBe(true);
+    expect(canAfford(ctx({ valence: 1, charge: 1 }), { charge: 15 })).toBe(false);
+    // 多电子时按总电荷判定：当前这颗只剩 14，但还有一颗满电的旧电子
+    expect(canAfford(ctx({ valence: 2, charge: 14 }), { charge: 15 })).toBe(true);
   });
 
   it('无 cost 视为总是付得起', () => {
-    expect(canAfford(ctx({ coupons: 0, ehp: 1 }))).toBe(true);
+    expect(canAfford(ctx({ coupons: 0, valence: 1, charge: 1 }))).toBe(true);
   });
 
   it('选项级 available 与 cost 叠加判定', () => {
     const opt = getEvent('ev-unstable-sample')!.options[0];
-    // ehp=30 时 available 钩子不满足（血太少不值得冒险）
-    expect(optionAvailable(opt, ctx({ ehp: 30, coupons: 999 }))).toBe(false);
-    expect(optionAvailable(opt, ctx({ ehp: 31, coupons: 999 }))).toBe(true);
-    // EHP 不够付代价时，无论 available 是否通过都置灰
-    expect(optionAvailable(opt, ctx({ ehp: 10 }))).toBe(false);
+    // 总电荷 30 时 available 钩子不满足（电荷太少不值得冒险）
+    expect(optionAvailable(opt, ctx({ valence: 1, charge: 30, coupons: 999 }))).toBe(false);
+    expect(optionAvailable(opt, ctx({ valence: 1, charge: 31, coupons: 999 }))).toBe(true);
+    // 电荷不够付代价时，无论 available 是否通过都置灰
+    expect(optionAvailable(opt, ctx({ valence: 1, charge: 10 }))).toBe(false);
   });
 
   it('门槛下沉到选项：缺装备时事件照样抽得到，只是「卖」这一项灰掉', () => {
@@ -251,7 +254,7 @@ describe('选项结算（纯函数）', () => {
     for (const seed of [0, 0.5, 0.9]) {
       const out = opt.resolve(ctx(), seeded(Math.floor(seed * 1000) + 1));
       expect(out.text.length).toBeGreaterThan(0);
-      expect(out.dyes !== undefined || out.coupons !== undefined || out.ehp !== undefined).toBe(true);
+      expect(out.dyes !== undefined || out.coupons !== undefined || out.charge !== undefined).toBe(true);
     }
   });
 
@@ -265,7 +268,7 @@ describe('选项结算（纯函数）', () => {
   it('道德抉择的收益是「本局永久」标记，代价是即时数值', () => {
     const out = getEvent('ev-human-trial')!.options[0].resolve(ctx(), seeded(1));
     expect(out.flags).toContain('trial-buff');
-    expect(out.ehpMax).toBeLessThan(0);
+    expect(out.chargeCapacity).toBeLessThan(0);
   });
 
   it('样本盗窃把难度代价挂在 nextCombatHpMult 上', () => {
@@ -285,13 +288,13 @@ describe('选项结算（纯函数）', () => {
       expect(
         out.coupons ?? 0, o.id
       ).toBe(0);
-      expect(out.ehp ?? 0, o.id).toBe(0);
+      expect(out.charge ?? 0, o.id).toBe(0);
       expect(out.dyes, o.id).toBeUndefined();
     }
   });
 
   it('所有选项的结算都不修改传入的 ctx（纯函数）', () => {
-    const snapshot = ctx({ coupons: 50, ehp: 80 });
+    const snapshot = ctx({ coupons: 50, charge: 80 });
     const before = JSON.stringify(snapshot);
     for (const def of eventDefs) {
       for (const opt of def.options) {
@@ -330,8 +333,8 @@ describe('与 GameState 的字段对齐', () => {
     gameState.coupons = 40;
     const built: EventContext = {
       coupons: gameState.coupons,
-      ehp: gameState.ehp,
-      ehpMax: gameState.ehpMax,
+      charge: gameState.charge,
+      chargeCapacity: gameState.chargeCapacity,
       valence: gameState.valence,
       maxValence: gameState.maxValence,
       temperature: gameState.temperature,

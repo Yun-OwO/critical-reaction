@@ -153,8 +153,6 @@ export const BALANCE = {
     equivalentSwapChance: 0.5,
     /** 等价替换的战力容差（±25% 内视为等价） */
     equivalentSwapTolerance: 0.25,
-    /** 敌人轨道电子换算：每这么多点 maxHp 一颗电子（线性，容量 8 封顶） */
-    enemyHpPerElectron: 55,
     /**
      * 近战攻击前摇（秒）：先给出可读预警、再结算伤害（Hades「敌人意图必须 100% 可读」）。
      * 两条伤害路径各给一个值，压迫感不同：

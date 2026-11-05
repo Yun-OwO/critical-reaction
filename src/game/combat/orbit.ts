@@ -1,8 +1,13 @@
 /** 敌方电子轨道容量标准值（填满 8 颗触发惰化击杀）。 */
 export const ORBIT_CAPACITY = 8;
 
-/** 单次攻击可消灭的敌人 HP 上限：不产生电子轨道。 */
-export const SINGLE_HIT_MAX_HP = 12;
+/**
+ * 敌人最少携带的电子数。
+ *
+ * 纯电子体系下**没有「一击秒杀、不产生轨道」的敌人**：任何敌人都必须
+ * 至少留下 2 颗电子，否则氧化/还原两条交互都会在第一次命中时失去作用对象。
+ */
+export const MIN_ENEMY_ELECTRONS = 2;
 
 export interface OrbitState {
   /** 当前轨道电子数量。 */
@@ -14,20 +19,21 @@ export interface OrbitState {
 }
 
 /**
- * 根据最大生命值创建轨道状态。
- * 单发生物（maxHp <= SINGLE_HIT_MAX_HP）不产生轨道，返回 null。
+ * 按敌人携带的电子颗数直接构造轨道。
  *
- * 电子数换算（v0.2 健壮性修订）：旧公式在 HP>90 后走 log2 且上限 5 颗，
- * 导致 2/3 层高血量怪只有 3-5 颗电子，多夺压力下一两下即破层——
- * 现改为线性换算（每 hpPerElectron 点 maxHp 一颗电子，可预测可调参），
- * 多层怪每额外电子层 +1 颗，容量 8 封顶。
+ * 这里不再从 HP 反推电子数：电子的「颗数」本身就是敌人的生命值，
+ * HP 只在生成阶段作为难度档位的输入（见 GameScene.ENEMY_ELECTRONS）。
+ * 取整 + clamp 到 [2, 8]，保证所有敌人至少可被氧化两次、至多 8 颗填满惰化。
+ *
+ * @param electrons 期望电子数（来自敌人类型/层数/难度缩放）
+ * @param capacity 轨道容量，默认标准值 8
  */
-export function createOrbit(maxHp: number, layers = 1, hpPerElectron = 55): OrbitState | null {
-  if (maxHp <= SINGLE_HIT_MAX_HP) return null;
-  const base = Math.ceil(maxHp / hpPerElectron) + Math.max(0, layers - 1);
+export function createOrbit(electrons: number, capacity = ORBIT_CAPACITY): OrbitState {
+  const cap = Math.max(MIN_ENEMY_ELECTRONS, Math.round(capacity));
+  const raw = Number.isFinite(electrons) ? Math.round(electrons) : MIN_ENEMY_ELECTRONS;
   return {
-    count: Math.min(ORBIT_CAPACITY, Math.max(2, base)),
-    capacity: ORBIT_CAPACITY,
+    count: Math.min(cap, Math.max(MIN_ENEMY_ELECTRONS, raw)),
+    capacity: cap,
     inertCount: 0
   };
 }

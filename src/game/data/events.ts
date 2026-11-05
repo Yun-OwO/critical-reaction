@@ -22,8 +22,8 @@ import { dyes } from './dyes';
 export interface EventContext {
   /** 局内货币（字段名沿用 `coupons` 以兼容存档；对外一律显示为「样本」） */
   coupons: number;
-  ehp: number;
-  ehpMax: number;
+  charge: number;
+  chargeCapacity: number;
   valence: number;
   maxValence: number;
   temperature: number;
@@ -46,8 +46,8 @@ export interface EventOutcome {
   /** 展示给玩家的结果文案 */
   text: string;
   coupons?: number;
-  ehp?: number;
-  ehpMax?: number;
+  charge?: number;
+  chargeCapacity?: number;
   temperature?: number;
   freeElectrons?: number;
   /** 获得的染料 id */
@@ -60,7 +60,7 @@ export interface EventOutcome {
 
 export interface EventCost {
   coupons?: number;
-  ehp?: number;
+  charge?: number;
 }
 
 export interface EventOption {
@@ -101,11 +101,20 @@ function pickDye(rng: Rng): string {
   return dyes[Math.floor(rng() * dyes.length) % dyes.length].id;
 }
 
+/**
+ * 当前总电荷 = 当前这颗电子剩余电荷 + 其余价电子的满电荷。
+ * 与 GameState.playerTotalCharge() 同口径：事件的「电气生命」消耗一律按总电荷衡量，
+ * 而不是单看当前这颗电子的余量（否则快满血时也会因「只剩 30 点电荷」被误判为付不起）。
+ */
+export function totalCharge(ctx: EventContext): number {
+  return Math.max(0, ctx.valence - 1) * Math.max(1, ctx.chargeCapacity) + ctx.charge;
+}
+
 /** 券够不够。事件选项的置灰判定与结算必须用同一把尺子，否则会出现「能点但扣成负数」。 */
 export function canAfford(ctx: EventContext, cost?: EventCost): boolean {
   if (!cost) return true;
   if (cost.coupons && ctx.coupons < cost.coupons) return false;
-  if (cost.ehp && ctx.ehp < cost.ehp) return false; // 花光 EHP 会丢一个价电子，允许但不默认
+  if (cost.charge && totalCharge(ctx) < cost.charge) return false; // 电荷耗尽才会丢一颗价电子，允许但不默认
   return true;
 }
 
@@ -217,10 +226,10 @@ export const eventDefs: EventDef[] = [
       {
         id: 'brave',
         label: '徒手取样',
-        hint: '成本 15 EHP · +40 样本',
-        cost: { ehp: 15 },
-        available: (ctx) => ctx.ehp > 30,
-        resolve: () => ({ text: '手套烧穿了，但瓶子在手里安静下来——值。', ehp: -15, coupons: 40 })
+        hint: '成本 15 电荷 · +40 样本',
+        cost: { charge: 15 },
+        available: (ctx) => totalCharge(ctx) > 30,
+        resolve: () => ({ text: '手套烧穿了，但瓶子在手里安静下来——值。', charge: -15, coupons: 40 })
       },
       {
         id: 'walk-away',
@@ -244,7 +253,7 @@ export const eventDefs: EventDef[] = [
           const roll = rng();
           if (roll < 0.34) return { text: '瓶里是一管浓缩染料。', dyes: [pickDye(rng)] };
           if (roll < 0.67) return { text: '瓶底沉着几枚样本结晶。', coupons: 25 };
-          return { text: '一股辛辣的气体冲上来，你咳了很久。', ehp: -20 };
+          return { text: '一股辛辣的气体冲上来，你咳了很久。', charge: -20 };
         }
       },
       {
@@ -340,15 +349,15 @@ export const eventDefs: EventDef[] = [
     flavor: '受试者栏空着。笔就在桌上。',
     weight: 7,
     once: true,
-    available: (ctx) => ctx.ehpMax > 60,
+    available: (ctx) => ctx.chargeCapacity > 60,
     options: [
       {
         id: 'sign',
         label: '签下名字',
-        hint: '本局伤害 +12% · EHP 上限 −20',
+        hint: '本局伤害 +12% · 电荷上限 −20',
         resolve: () => ({
           text: '针剂推进去的时候你笑了一下。剩下的路会更快，也会更薄。',
-          ehpMax: -20,
+          chargeCapacity: -20,
           flags: ['trial-buff']
         })
       },

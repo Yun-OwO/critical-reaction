@@ -48,9 +48,9 @@ type Cacheable = Phaser.GameObjects.GameObject & { visible: boolean };
 
 /** 签名的输入：全部来自 gameState 与 Boss 现场（见 buildHudSignature）。 */
 export interface HudSignatureInput {
-  ehp: number;
-  ehpMax: number;
-  shieldHp: number;
+  charge: number;
+  chargeCapacity: number;
+  shieldElectrons: number;
   valence: number;
   maxValence: number;
   freeElectrons: number;
@@ -78,9 +78,9 @@ export interface HudSignatureInput {
  */
 export function buildHudSignature(s: HudSignatureInput): string {
   return [
-    Math.ceil(s.ehp),
-    s.ehpMax,
-    Math.ceil(s.shieldHp),
+    Math.ceil(s.charge),
+    s.chargeCapacity,
+    s.shieldElectrons,
     s.valence,
     s.maxValence,
     s.freeElectrons,

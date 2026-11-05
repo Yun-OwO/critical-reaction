@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { on } from '../events/EventBus';
-import { gameState } from '../state/GameState';
+import { gameState, playerEnergyRatio } from '../state/GameState';
 import { mobileInput } from '../input/mobileInput';
 import { degradedTextureKeys } from '../utils/TextureGuard';
 import { getWeapon } from '../data/weapons';
@@ -97,6 +97,16 @@ const TEMP_STATES = [
 /** HUD 脉冲通道（与 GameScene 的 hud-pulse 事件载荷一致）。 */
 type HudPulseChannel = 'ehp' | 'shield' | 'electron' | 'sample' | 'temperature' | 'danger';
 
+/**
+ * 电子点阵槽位数：maxValence 之上再留出护盾电子的空间。
+ * 命名沿用旧的 'ehp'/'shield' 脉冲通道，但通道现在指向这套点阵。
+ */
+const HUD_ELECTRON_DOT_SLOTS = 12;
+/** 点阵配色：价电子青、护盾电子金、电荷环黄（与 STATE_COLORS 的档位色语义一致）。 */
+const ELECTRON_DOT_COLOR = 0x67e8f9;
+const SHIELD_DOT_COLOR = 0xfbbf24;
+const CHARGE_RING_COLOR = 0xfde047;
+
 export class UIScene extends Phaser.Scene {
   private freeElectronText!: Phaser.GameObjects.Text;
   private bossNameText!: Phaser.GameObjects.Text;
@@ -106,8 +116,7 @@ export class UIScene extends Phaser.Scene {
   private locationText!: Phaser.GameObjects.Text;
   /** 波次读数后缀（'波 1/2'）；非波次房间为空。与定位读数同一行，避免多一行文字。 */
   private locationSuffix = '';
-  /** 哈迪斯式紧凑数值：条右血量 / 电子数 / 模式芯片 / 右下样本负载催化 */
-  private hpValText!: Phaser.GameObjects.BitmapText;
+  /** 哈迪斯式紧凑数值：电子数 / 模式芯片 / 右下样本负载催化 */
   private electronValText!: Phaser.GameObjects.BitmapText;
   private modeChipText!: Phaser.GameObjects.Text;
   /** 局内样本读数（常驻）。 */
@@ -139,9 +148,11 @@ export class UIScene extends Phaser.Scene {
   private thermoH = 1;
   private tempLabel!: Phaser.GameObjects.BitmapText;
   private tempStateLabel!: Phaser.GameObjects.Text;
-  // ---- EHP 血条 ----
-  private ehpBarFill!: Phaser.GameObjects.Rectangle;
-  private shieldBarFill!: Phaser.GameObjects.Rectangle;
+  // ---- 电子点阵（HUD 生命读数：valence 个实心点 + 当前电子的电荷环 + 护盾电子点）----
+  /** 点阵槽位（最多 HUD_ELECTRON_DOT_SLOTS 个）：前 valence 个为价电子，其后为护盾电子。 */
+  private electronDots: Phaser.GameObjects.Arc[] = [];
+  /** 当前这颗价电子的电荷环（弧长 = charge / chargeCapacity，满圈即满电荷）。 */
+  private chargeRing!: Phaser.GameObjects.Arc;
 
   /** 电子态（§2.1）：与攻击模式无关，由价电子亏损/自由电子持有量推导。 */
   /** 染料槽图形化（§14.5）：主/副/底 三个色块 + 纯度。 */
@@ -184,8 +195,8 @@ export class UIScene extends Phaser.Scene {
   private dashBtnCircle: Phaser.GameObjects.Arc | null = null;
   private dashBtnText: Phaser.GameObjects.Text | null = null;
   private attackBtnText!: Phaser.GameObjects.Text;
-  /** HUD 布局缓存。 */
-  private ehpBarW = 340;
+  /** HUD 布局缓存（电子点阵所占宽度）。 */
+  private energyBarW = 340;
   /** UI 几何缩放因子：1920 宽设计稿基准。内部分辨率随设备缩小时等比缩放，
    *  保证控件在屏幕上的实际大小与贴边位置恒定（移动端画布更小，不缩放会显示过大且错位）。 */
   private s = 1;
@@ -245,38 +256,40 @@ export class UIScene extends Phaser.Scene {
     this.hudCache = new HudCache(this, 'ui-hud-cache', W, H, 11.9);
     const hc = this.hudCache;
 
-    // ---- 左下：EHP 血条 + 价电子 + 自由电子 ----
+    // ---- 左下：电子点阵（生命读数）+ 价电子 + 自由电子 ----
     // 宽度按屏宽封顶：移动端 s 最高 1.6 倍，若把 260 直接乘上去，
-    // 窄屏上血条会连同右侧的数值一起顶出屏幕。字变大是为可读性，
+    // 窄屏上点阵会连同右侧的读数一起顶出屏幕。字变大是为可读性，
     // 但元素占位必须按屏宽封顶（见 hudMaxWidth 注释）。
-    this.ehpBarW = hudMaxWidth((this.isMobile ? 330 : 430) * s, W, this.isMobile ? 0.42 : 0.3);
+    const maxBarW = hudMaxWidth((this.isMobile ? 330 : 430) * s, W, this.isMobile ? 0.42 : 0.3);
+    const dotGap = 3 * s;
+    // 点径 = 在封顶宽度内均分；上限 22s 防止大屏上点阵被拉得过稀
+    const dotD = Math.max(10 * s, Math.min((maxBarW - dotGap * (HUD_ELECTRON_DOT_SLOTS - 1)) / HUD_ELECTRON_DOT_SLOTS, 22 * s));
+    this.energyBarW = dotD * HUD_ELECTRON_DOT_SLOTS + dotGap * (HUD_ELECTRON_DOT_SLOTS - 1);
     const barX = 40 * s;
     // 底部状态栏**固定贴屏幕下沿**（用户指令 2026-10-17）。
     // 原实现让 barY 跟随摇杆位置上下浮动：同一局里只要摇杆半径或触控布局有变化，
-    // 血条/核心/冲刺提示这一整组元素就会整体位移；再加上不同文本行数（提示文字
-    // 一行/两行），底部几组信息的基线互相对不齐。现在只按屏幕高度定位置，
-    // 行数变化不再影响其它元素的锚点。
+    // 这一整组元素就会整体位移；现在只按屏幕高度定位置，行数变化不影响其它锚点。
     const barY = H - 66 * s;
-    // 冲刺提示行已删除（用户 2026-10-31），原先为它预留的高度与上界计算一并移除。
+    const barH = 34 * s;
+    const dotY = barY + barH / 2;
     // 勾线风格（用户 2026-10-25 指令，与场景美术同一语言：深底弱填充 + 亮描边）：
-    // 面板=深色弱底+亮描边框；轨道=近无底+内描边；血量=低透明填充+同色 2px 亮描边
-    //（进度读数以描边亮线为主、填充为辅）；护盾=纯描边细条（无实心填充）。
-    hc.add(this.add.rectangle(barX - 3 * s, barY - 3 * s, this.ehpBarW + 6 * s, 34 * s, BASE_COLORS.panel, 0.5)
+    // 面板=深色弱底+亮描边框；电子点=低透明填充+同色亮描边；电荷环=亮黄描边。
+    hc.add(this.add.rectangle(barX - 3 * s, barY - 3 * s, this.energyBarW + 6 * s, barH, BASE_COLORS.panel, 0.5)
       .setStrokeStyle(1.5, 0x3d7ea6, 0.95).setDepth(9).setOrigin(0, 0));
-    hc.add(this.add.rectangle(barX, barY, this.ehpBarW, 27 * s, 0x0b1e2d, 0.35)
-      .setStrokeStyle(1, 0x3d7ea6, 0.45)
-      .setOrigin(0, 0).setDepth(10));
-    this.ehpBarFill = hc.add(this.add.rectangle(barX + 1, barY + 1, this.ehpBarW - 2, 25 * s, STATE_COLORS.tempCold, 0.42)
-      .setStrokeStyle(2, STATE_COLORS.tempCold, 1)
-      .setOrigin(0, 0).setDepth(11));
-    this.shieldBarFill = hc.add(this.add.rectangle(barX + 1, barY - 8 * s, this.ehpBarW - 2, 7 * s, STATE_COLORS.shield, 0)
-      .setStrokeStyle(1.5, STATE_COLORS.shield, 0.95)
-      .setOrigin(0, 0).setDepth(11));
-    // 哈迪斯式血量：条右侧纯数值（护盾以 +N 追加），不再写句子
-    // 位图字体：同一张图集，多个读数共用一张纹理，不再逐字段中断批处理。
-    // 字号与位置与改造前完全一致（UI 基线冻结），只是渲染方式换了。
-    this.hpValText = hc.add(this.add.bitmapText(barX + this.ehpBarW + 16 * s, barY + 13 * s, HUD_FONT, '', Math.round(19 * fs))
-      .setOrigin(0, 0.5).setDepth(12).setTint(0xffffff));
+    // 点阵先建满槽位，刷新时只切换可见/配色——避免每次受伤增删 GameObject
+    this.electronDots = [];
+    const dotR = dotD / 2;
+    for (let i = 0; i < HUD_ELECTRON_DOT_SLOTS; i += 1) {
+      const cx = barX + dotR + i * (dotD + dotGap);
+      const dot = hc.add(this.add.circle(cx, dotY, dotR, ELECTRON_DOT_COLOR, 0.18)
+        .setStrokeStyle(2, ELECTRON_DOT_COLOR, 0.9).setDepth(11));
+      dot.setVisible(false);
+      this.electronDots.push(dot);
+    }
+    // 电荷环半径略大于点，既包住当前电子又不与相邻点重叠
+    this.chargeRing = hc.add(this.add.circle(barX + dotR, dotY, dotR * 1.55)
+      .setFillStyle(0x000000, 0).setStrokeStyle(3, CHARGE_RING_COLOR, 1).setDepth(12));
+    this.chargeRing.setVisible(false);
 
     // ---- 电子读数行（价电子 / 模式芯片 / 样本）----
     // 左下角的电子轨道核心已整体移除（用户 2026-10-31），这一行原本挂在核心
@@ -516,23 +529,36 @@ export class UIScene extends Phaser.Scene {
     const now = this.time.now;
     const textDue = now - this.hudTextAt >= 100;
     if (textDue) this.hudTextAt = now;
-    const ehpRatio = gameState.ehpMax > 0 ? Phaser.Math.Clamp(gameState.ehp / gameState.ehpMax, 0, 1) : 1;
-    // EHP 血条：颜色随比例 青→黄→红（仅在值变化时更新，避免每帧触发渲染状态变更）
-    const ehpColor = ehpRatio > 0.55 ? STATE_COLORS.tempCold : ehpRatio > 0.28 ? STATE_COLORS.tempOverheat : STATE_COLORS.tempMeltdown;
-    const ehpW = Math.max(0, (this.ehpBarW - 2) * ehpRatio);
-    if (this.ehpBarFill.width !== ehpW) this.ehpBarFill.width = ehpW;
-    // 勾线风：填充与描边同色，血量态色变时一起换
-    if (this.ehpBarFill.fillColor !== ehpColor) {
-      this.ehpBarFill.fillColor = ehpColor;
-      this.ehpBarFill.setStrokeStyle(2, ehpColor, 1);
+    // ---- 电子点阵：价电子实心点 + 当前电子电荷环 + 护盾电子（另色）----
+    const valence = Math.max(0, Math.floor(gameState.valence));
+    const shield = Math.max(0, Math.floor(gameState.shieldElectrons));
+    const chargeCapacity = Math.max(1, gameState.chargeCapacity);
+    const chargeRatio = Phaser.Math.Clamp(gameState.charge / chargeCapacity, 0, 1);
+    const currentColor = chargeRatio > 0.55 ? STATE_COLORS.tempCold : chargeRatio > 0.28 ? STATE_COLORS.tempOverheat : STATE_COLORS.tempMeltdown;
+    const shown = Math.min(valence + shield, this.electronDots.length);
+    for (let i = 0; i < this.electronDots.length; i += 1) {
+      const dot = this.electronDots[i];
+      if (i >= shown) {
+        if (dot.visible) dot.setVisible(false);
+        continue;
+      }
+      const isShield = i >= valence;
+      const isCurrent = !isShield && i === valence - 1;
+      const color = isShield ? SHIELD_DOT_COLOR : isCurrent ? currentColor : STATE_COLORS.tempCold;
+      if (!dot.visible) dot.setVisible(true);
+      if (dot.fillColor !== color) dot.setFillStyle(color, isShield ? 0.9 : isCurrent ? 0.35 + 0.5 * chargeRatio : 0.72);
+      if (dot.strokeColor !== color) dot.setStrokeStyle(2, color, 0.95);
     }
-    this.shieldBarFill.visible = gameState.shieldHp > 0;
-    if (gameState.shieldHp > 0) {
-      const shieldW = Math.max(4, (this.ehpBarW - 2) * Math.min(1, gameState.shieldHp / 200));
-      if (this.shieldBarFill.width !== shieldW) this.shieldBarFill.width = shieldW;
+    // 电荷环套在「当前这颗」（最后一颗价电子）上，弧长 = 剩余电荷比例
+    const currentDot = valence > 0 ? this.electronDots[Math.min(valence - 1, this.electronDots.length - 1)] : null;
+    if (currentDot) {
+      this.chargeRing.setPosition(currentDot.x, currentDot.y);
+      this.chargeRing.setRadius(currentDot.radius * 1.55);
+      this.chargeRing.setEndAngle(chargeRatio * 360);
+      this.chargeRing.setVisible(true);
+    } else if (this.chargeRing.visible) {
+      this.chargeRing.setVisible(false);
     }
-    // 哈迪斯式紧凑数值：条右数字 / 电子数 / 模式芯片
-    setTextSafe(this.hpValText, `${Math.max(0, Math.ceil(gameState.ehp))}/${gameState.ehpMax}${gameState.shieldHp > 0 ? ` +${Math.ceil(gameState.shieldHp)}` : ''}`);
     setTextSafe(this.electronValText, `${gameState.freeElectrons}/${gameState.maxFreeElectrons}`);
     // §2.1 电子态：把真实生效的修正直接写出来，避免玩家只能靠猜
     const es = describeElectronState(
@@ -623,8 +649,6 @@ export class UIScene extends Phaser.Scene {
     // 过载/濒死仅以颜色告警
     const esHud = describeElectronState(gameState.valence, gameState.maxValence, gameState.freeElectrons, gameState.maxFreeElectrons, gameState.temperature >= BALANCE.overload.tempThreshold);
     setColorSafe(this.electronValText, esHud.overloaded ? '#FF5C7A' : esHud.overOxidized ? '#FF4D6D' : '#FFFFFF');
-    // 条右血量数值（护盾以 +N 追加）
-    setTextSafe(this.hpValText, `${Math.max(0, Math.ceil(gameState.ehp))}/${gameState.ehpMax}${gameState.shieldHp > 0 ? ` +${Math.ceil(gameState.shieldHp)}` : ''}`);
     const theme = ROOM_THEMES[gameState.currentRoomType];
     const layerStr = gameState.currentRoomType === 'finalBoss' ? '最终决战' : getLayerName(gameState.layer);
     // 定位读数每帧对齐（签名里也带，只有内容变了才重画缓存）：换层/换房即时生效，
@@ -686,9 +710,9 @@ export class UIScene extends Phaser.Scene {
     // Boss 段用上一帧的 refreshBossBar 结果（refreshBossBar 在 refresh 之后跑），
     // Boss 出现/掉电子会晚一帧触发重画，肉眼不可察。
     const sig = buildHudSignature({
-      ehp: gameState.ehp,
-      ehpMax: gameState.ehpMax,
-      shieldHp: gameState.shieldHp,
+      charge: gameState.charge,
+      chargeCapacity: gameState.chargeCapacity,
+      shieldElectrons: gameState.shieldElectrons,
       valence: gameState.valence,
       maxValence: gameState.maxValence,
       freeElectrons: gameState.freeElectrons,
@@ -756,10 +780,10 @@ export class UIScene extends Phaser.Scene {
     return boss.orbits.reduce((sum, o) => sum + o.count, 0);
   }
 
-  /** 低 EHP / 高温危险红晕。 */
+  /** 低电子 / 高温危险红晕。 */
   private refreshDangerVignette(): void {
-    const ehpRatio = gameState.ehpMax > 0 ? gameState.ehp / gameState.ehpMax : 1;
-    const lowHp = ehpRatio < 0.3 ? (0.3 - ehpRatio) / 0.3 : 0;
+    const energyRatio = playerEnergyRatio();
+    const lowHp = energyRatio < 0.3 ? (0.3 - energyRatio) / 0.3 : 0;
     const lowHpPulse = lowHp * (0.35 + 0.3 * Math.sin(this.time.now * 0.008));
     const heat = Phaser.Math.Clamp((gameState.temperature - 60) / 40, 0, 1);
     const heatPulse = heat * (0.3 + 0.25 * Math.sin(this.time.now * (gameState.temperature >= 95 ? 0.016 : 0.006)));
@@ -956,8 +980,12 @@ export class UIScene extends Phaser.Scene {
     }
     const targets: Array<Phaser.GameObjects.GameObject & { scale: number }> = [];
     switch (channel) {
-      case 'ehp': targets.push(this.ehpBarFill, this.hpValText); break;
-      case 'shield': targets.push(this.shieldBarFill); break;
+      case 'ehp': targets.push(this.chargeRing, ...this.electronDots.filter((dot) => dot.visible)); break;
+      case 'shield': {
+        const shieldDots = this.electronDots.filter((dot) => dot.visible && dot.fillColor === SHIELD_DOT_COLOR);
+        targets.push(...(shieldDots.length > 0 ? shieldDots : [this.chargeRing]));
+        break;
+      }
       case 'electron': targets.push(this.electronValText); break;
       case 'sample': targets.push(this.couponText, this.sampleValText); break;
       case 'temperature': targets.push(this.tempLabel, this.tempStateLabel); break;

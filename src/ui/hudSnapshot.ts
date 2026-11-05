@@ -19,11 +19,15 @@ export function hudSnapshot(s: Readonly<GameState>, inBattle: boolean, meltdownL
     : temperature >= 60 ? 'hot' : temperature >= 20 ? 'stable' : 'cold';
   const state = { cold: '低温', stable: '稳定', hot: '过热', critical: '临界', meltdown: '熔毁' }[heat];
   const load = describeLoad(s.samples, s.bagCapacity);
+  // 生命比例 = 完整电子 + 当前这颗的电荷，分母是满价电子对应的总电荷
+  const energyRatio = Math.max(0, Math.min(1,
+    (Math.max(0, s.valence - 1) * s.chargeCapacity + s.charge) /
+    Math.max(1, s.maxValence * Math.max(1, s.chargeCapacity))));
   return {
-    health: `${Math.max(0, Math.ceil(s.ehp))}/${s.ehpMax}`,
-    healthRatio: Math.max(0, Math.min(1, s.ehp / Math.max(1, s.ehpMax))),
-    healthBand: s.ehp / Math.max(1, s.ehpMax) <= 0.28 ? 'critical' : s.ehp / Math.max(1, s.ehpMax) <= 0.55 ? 'low' : 'normal',
-    shield: s.shieldHp > 0 ? `护盾 ${Math.ceil(s.shieldHp)}` : '',
+    health: `电荷 ${Math.max(0, Math.ceil(s.charge))}/${s.chargeCapacity}`,
+    healthRatio: energyRatio,
+    healthBand: energyRatio <= 0.28 ? 'critical' : energyRatio <= 0.55 ? 'low' : 'normal',
+    shield: s.shieldElectrons > 0 ? `护盾电子 ${s.shieldElectrons}` : '',
     electrons: `自由 ${s.freeElectrons}/${s.maxFreeElectrons}`,
     valence: `价电子 ${s.valence}/${s.maxValence}`,
     mode: s.mode === 'oxidized' ? '氧化' : '还原', weapon: getWeapon(s.currentWeapon).name,

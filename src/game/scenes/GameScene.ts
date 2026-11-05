@@ -8,13 +8,13 @@ import { COMBAT_POOL, EXTRACTION_DEFS, ROOM_ICON_SIZE, ROOM_THEMES, buildComposi
 import type { EnemyKind, ExtractionDef, InstrumentOffer, RoomDef, RoomEnemyDef, RoomReward, RoomType } from '../data/rooms';
 import { availableEvents, optionAvailable, rollEvent, type EventContext, type EventDef, type EventOption, type EventOutcome } from '../data/events';
 import {
-  computeEhpMax,
+  computeChargeCapacity,
   planInvestment,
   projectedInvestment,
   settleInvestment,
   unlockedDelta
 } from '../combat/derivedStats';
-import { HP_PER_VALENCE } from '../combat/derivedStats';
+import { enemyElectronCount } from '../combat/enemyElectrons';
 import { contactShadow } from '../visual/AoBaker';
 import { CAMERA_ZOOM_IN, cameraZoomFor } from '../visual/cameraZoom';
 import { DESIGN_LONG_EDGE } from '../ui/uiScale';
@@ -62,7 +62,15 @@ import type { BoonDef, BoonRarity } from '../data/upgrades';
 import { SCHOOL_COLORS, RARITY_COLORS, RARITY_LABELS, SCHOOL_NAMES, SCHOOL_SYMBOLS, SLOT_ICONS, SLOT_NAMES, formatBoonDesc } from '../data/upgrades';
 import { gameState } from '../state/GameState';
 import type { ReactionMode } from '../state/GameState';
-import { damagePlayerState, gainFreeElectrons, resetRun } from '../state/GameState';
+import {
+  CHARGE_PER_ELECTRON,
+  damagePlayerState,
+  gainFreeElectrons,
+  playerEnergyRatio,
+  resetRun,
+  restorePlayerCharge,
+  restorePlayerEnergyFull
+} from '../state/GameState';
 import {
   profileState, saveProfile, applyProgress,
   getActiveRelicDefs, getRelicLevel, getLoadoutEffects, loseGearOnDeath, bankCarriedGear
@@ -78,10 +86,10 @@ import {
   ELECTRON_PAIR_ANIM,
   ELECTRON_PAIR_LIFETIME,
   ORBIT_CAPACITY,
-  SINGLE_HIT_MAX_HP,
   annihilatePair,
   captureElectron,
   createOrbit,
+  MIN_ENEMY_ELECTRONS,
   orbitVisualParams,
   pickSlotToward
 } from '../combat/orbit';
@@ -119,13 +127,16 @@ interface RuntimeEnemy {
   view: EnemyViewLike;
   aura: EnemyViewLike;
   glow: EnemyViewLike;
-  hp: number;
-  maxHp: number;
+  /**
+   * 当前电子数 —— 敌人唯一的生命值。派生自 `orbit.count`，不单独存一份，
+   * 否则氧化/还原改了一边、另一边没改，生命读数就会与轨道画面脱节。
+   */
+  readonly electrons: number;
+  /** 电子容量（唯一生命上限），派生自 `orbit.capacity`。 */
+  readonly electronCapacity: number;
   speed: number;
   kind: EnemyKind;
-  /** 多层电子：当前剩余层数（每层独立满血，最多 3 层，类似 Boss 多段）。 */
-  electronLayers: number;
-  /** 多层电子可视圆点（随破层减少）。 */
+  /** 多层电子可视圆点（层数只影响生成时的电子数，不再承载独立血量）。 */
   layerPips: MemberSprite[];
   /** 敌人光晕色（击杀残渣/碎屑取色用；原先读 glow.fillColor，成员位后改走这里）。 */
   glowTint: number;
@@ -134,7 +145,7 @@ interface RuntimeEnemy {
   stunTimer: number;
   pushX: number;
   pushY: number;
-  orbit: OrbitState | null;
+  orbit: OrbitState;
   enteredCombat: boolean;
   orbitAngle: number;
   orbitArcs: Phaser.GameObjects.Arc[];
@@ -645,7 +656,6 @@ export class GameScene extends Phaser.Scene {
   private relicReduceBonus = 0;
   private relicCritChance = 0;
   private relicThornsChance = 0;
-  private relicThornsDamage = 0;
   private relicMaxValence = 0;
   /** 遗物「活化电极」：自由电子上限加成 */
   private relicMaxElectron = 0;
@@ -850,7 +860,9 @@ export class GameScene extends Phaser.Scene {
             ${slots[3]}
           </div>
           <div class="inv-attrs">
-            ${row('电子上限', `${Math.round(gameState.ehpMax)}${gameState.shieldHp > 0 ? ` + 护盾 ${Math.ceil(gameState.shieldHp)}` : ''}`)}
+            ${row('电子', `${gameState.valence} / 上限 ${gameState.maxValence}`)}
+            ${row('电荷', `${Math.ceil(gameState.charge)} / ${gameState.chargeCapacity}`)}
+            ${row('护盾电子', `${gameState.shieldElectrons}`)}
             ${row('伤害倍率', `×${damageMult}`)}
             ${row('移速加成', `+${moveBonus}%`)}
             ${row('冲刺冷却', `-${cdRed}%`)}
@@ -1014,7 +1026,7 @@ export class GameScene extends Phaser.Scene {
       this.orbitColor = equipped.hex;
     }
     // 染色进化必须**先于**装备/遗物效果结算：
-    // applyGearEffects() 里的 ehpMax 要乘 evolutionStats.hpMult，
+    // applyGearEffects() 里的 chargeCapacity 要乘 evolutionStats.hpMult，
     // 若此时 stats 还是 NEUTRAL(1.0)，该倍率会被静默丢弃。
     this.refreshEvolutionStats();
     // 应用染色槽效果（主/副/底三槽）
@@ -1284,8 +1296,8 @@ export class GameScene extends Phaser.Scene {
       if (overloadTick(this.overloadTickTimer - BALANCE.overload.graceSec)) {
         this.overloadTickTimer -= 1;
         const selfDamage = BALANCE.overload.selfDamagePerSec;
-        gameState.ehp = Math.max(0, gameState.ehp - selfDamage);
-        if (gameState.ehp <= 0 && !this.playerDying) this.playerDeath();
+        // 过载自损走统一受伤结算（护盾电子 → 电荷 → 价电子逐级扣除）
+        if (damagePlayerState(selfDamage).died && !this.playerDying) this.playerDeath();
         this.feedbackPop(this.player.x, this.player.y - 92, 0xFF8A4C, 2);
         this.pulseHud('danger');
       }
@@ -1310,8 +1322,7 @@ export class GameScene extends Phaser.Scene {
       this.formSelfDamageTimer += dt;      if (overloadTick(this.formSelfDamageTimer)) {
         this.formSelfDamageTimer -= 1;
         const self = this.weaponMods.selfDamagePerSec;
-        gameState.ehp = Math.max(0, gameState.ehp - self);
-        if (gameState.ehp <= 0 && !this.playerDying) this.playerDeath();
+        if (damagePlayerState(self).died && !this.playerDying) this.playerDeath();
         this.feedbackPop(this.player.x, this.player.y - 108, 0xC4B5FD, 1);
       }
     } else if (this.formSelfDamageTimer !== 0) {
@@ -1503,10 +1514,9 @@ export class GameScene extends Phaser.Scene {
     // 地图上唯一还在自动冒雾的东西。脉冲本身原本是个圆形环（m03170 要求去掉），
     // 改成撒雾只是把一个不该有的特效换了个形式，所以现在整个删掉。
     this.enforceDiamondBounds();
-    // 护盾自然衰减（v0.2.2）：停止获取即流失，护盾不再是永久存档
-    if (gameState.shieldHp > 0) {
-      gameState.shieldHp = Math.max(0, gameState.shieldHp - delta * BALANCE.shield.decayPerSec);
-    }
+    // 护盾衰减：旧版按「每秒 4 点护盾值」做连续衰减，护盾值改成整数颗电子后
+    // 无法再表达小数速率，改为「只在承受命中时消耗」（见 damagePlayerState）。
+    // 取舍：护盾不再随时间流失，但换来与「电子 = 生命」完全一致的可读整数口径。
     const heatRatio = Phaser.Math.Clamp(gameState.temperature / 100, 0, 1);
     const inCombat = this.countAliveHostiles() > 0;
     // 战斗外温度缓慢下降，战斗内温度上升
@@ -2129,7 +2139,7 @@ export class GameScene extends Phaser.Scene {
     const params = orbitVisualParams(state);
     const flicker = params.flicker && Math.floor(this.time.now / 60) % 2 === 0;
     const lineColor = flicker ? 0xffffff : state === 'idle' ? this.orbitColor : params.color;
-    const hpRatio = gameState.ehpMax > 0 ? Phaser.Math.Clamp(gameState.ehp / gameState.ehpMax, 0, 1) : 1;
+    const hpRatio = playerEnergyRatio();
     const quality = getVisualProfile();
     const electronAlpha = Phaser.Math.Clamp((0.55 + 0.45 * hpRatio) * params.electronAlpha, 0, 1);
     const jx = params.jitter > 0 ? Phaser.Math.FloatBetween(-params.jitter, params.jitter) : 0;
@@ -2265,6 +2275,8 @@ export class GameScene extends Phaser.Scene {
   private spawnEnemy(key: string, x: number, y: number, kind: EnemyKind, hp: number, speed: number, layer: number = this.roomDef.layer, isElite = false): void {
     const pos = this.clampToPlayArea(x, y);
     const layers = Math.min(3, Math.max(1, layer + 1));
+    // `hp` 已不再是生命值，只作为难度档位输入（层数/波次/精英倍率都乘在它上面）
+    const orbit = createOrbit(enemyElectronCount(kind, hp, layers, isElite), ORBIT_CAPACITY);
     const size = key === 'polymer' ? 132 : 116;
     const eliteScale = isElite ? 1.16 : 1;
     const glowColor = isElite
@@ -2339,9 +2351,9 @@ export class GameScene extends Phaser.Scene {
       aura,
       glow,
       glowTint: glowColor,
-      hp,
-      maxHp: hp,
-      electronLayers: layers,
+      // 纯电子生命：电子数由类型/层数/难度档位换算，轨道是唯一数据源
+      get electrons() { return orbit.count; },
+      get electronCapacity() { return orbit.capacity; },
       layerPips,
       speed,
       kind,
@@ -2350,7 +2362,7 @@ export class GameScene extends Phaser.Scene {
       stunTimer: 0,
       pushX: 0,
       pushY: 0,
-      orbit: createOrbit(hp, layers, BALANCE.combat.enemyHpPerElectron),
+      orbit,
       enteredCombat: false,
       orbitAngle: this.rng.float() * Math.PI * 2,
       orbitArcs: [],
@@ -2638,8 +2650,8 @@ export class GameScene extends Phaser.Scene {
   private eventContext(): EventContext {
     return {
       coupons: gameState.coupons,
-      ehp: gameState.ehp,
-      ehpMax: gameState.ehpMax,
+      charge: gameState.charge,
+      chargeCapacity: gameState.chargeCapacity,
       valence: gameState.valence,
       maxValence: gameState.maxValence,
       temperature: gameState.temperature,
@@ -2663,7 +2675,8 @@ export class GameScene extends Phaser.Scene {
     // 祝福「自修复」：每清完房间恢复HP（数值随强化等级提升）
     if (this.boonHealValencePerRoom > 0) {
       const heal = Math.round(this.boonHealValencePerRoom);
-      gameState.ehp = Math.min(gameState.ehpMax, gameState.ehp + heal);
+      // 自修复只补当前这颗电子的电荷（不是直接回一整颗电子），保持加成平滑
+      restorePlayerCharge(heal);
       this.feedbackPop(this.player.x, this.player.y - 60, 0x5CFFB1, 1);
       this.pulseHud('ehp');
     }
@@ -3026,17 +3039,21 @@ export class GameScene extends Phaser.Scene {
     this.relicReduceBonus = 0;
     this.relicCritChance = 0;
     this.relicThornsChance = 0;
-    this.relicThornsDamage = 0;
     this.relicMaxValence = 0;
     this.relicMaxElectron = 0;
     this.relicBagCapacity = 0;
   }
 
-  /** 护盾上限：基础 100 + 遗物/装备加成，再乘 §2.1 还原态的自由电子加成。 */
-  private shieldCap(): number {
-    // v0.2.2：基础护盾上限 100 → 10（冲刺/攻击刷盾不再无敌）
+  /**
+   * 护盾上限（单位：颗电子）。旧版是 10 点护盾值（1 点 = 1 HP），本作合并为纯电子体系后
+   * 护盾只能是整数颗电子，故按 CHARGE_PER_ELECTRON 换算并保底 1 颗。
+   * 取舍：等价护盾从「10 点 HP」变成「1 颗电子（=吸收一次命中）」，偏强，
+   * 但换来了与「电子 = 生命」一致的可读口径，不再有点/血/电子三套单位。
+   */
+  private shieldCapElectrons(): number {
     const base = BALANCE.shield.baseMax + this.relicMaxShield + this.gearMaxShield;
-    return Math.round(base * (1 + this.electronState.shieldBonusPct / 100));
+    const points = base * (1 + this.electronState.shieldBonusPct / 100);
+    return Math.max(1, Math.round(points / CHARGE_PER_ELECTRON));
   }
   /** 上次获得同源护盾的时间（收益递减窗口判定）。 */
   private lastShieldGainAt = -9999;
@@ -3049,7 +3066,9 @@ export class GameScene extends Phaser.Scene {
       gain = Math.max(1, Math.floor(gain * 0.5));
     }
     this.lastShieldGainAt = now;
-    gameState.shieldHp = Math.min(this.shieldCap(), gameState.shieldHp + gain);
+    // 护盾收益是「点」，换算成整数颗电子；不足 1 颗也至少给 1 颗，避免刷盾完全无效
+    const gained = Math.max(1, Math.round(gain / CHARGE_PER_ELECTRON));
+    gameState.shieldElectrons = Math.min(this.shieldCapElectrons(), gameState.shieldElectrons + gained);
     this.feedbackPop(this.player.x, this.player.y - 62, 0x34D399, 1);
     this.pulseHud('shield');
     // 护盾获得：长音有记忆点，与"护盾破裂/受伤"的短促音区分
@@ -3142,14 +3161,16 @@ export class GameScene extends Phaser.Scene {
     this.gearMoveSpeedPct = eff.moveSpeedPct;
     this.gearCdReduction = eff.dashCdReduce;
     this.gearMaxShield = eff.maxShield;
-    // 背包容量与最大 EHP 是即时生效的派生值：扩容直接降低 §4.3 负载档位
+    // 背包容量与「单电子电荷上限」是即时生效的派生值：扩容直接降低 §4.3 负载档位
     gameState.bagCapacity += eff.bagCapacity;
-    // 算式见 computeEhpMax。装备给的是加值、进化给的是倍率，先加后乘；
-    // 这里曾经把 eff.maxEhp 加了两遍（T14 复盘），故算式与测试都外置。
-    gameState.ehpMax = computeEhpMax(gameState.ehpMax, eff.maxEhp, this.evolutionStats.hpMult);
-    gameState.ehp = gameState.ehpMax;
+    // 取舍：装备/进化的「最大生命」加值作用于**单电子电荷**（chargeCapacity）而非电子颗数。
+    // 理由：电子颗数是整数、颗粒度极大（+20 点生命直接变 +1 颗电子会让小加成消失），
+    // 电荷是连续值，能把 hpMult 这类百分比倍率平滑保留。算式见 computeChargeCapacity。
+    gameState.chargeCapacity = computeChargeCapacity(gameState.chargeCapacity, eff.maxEhp, this.evolutionStats.hpMult);
+    gameState.charge = gameState.chargeCapacity;
     if (this.gearMaxShield > 0) {
-      gameState.shieldHp = Math.min(gameState.shieldHp + this.gearMaxShield, this.shieldCap());
+      const gained = Math.max(1, Math.round(this.gearMaxShield / CHARGE_PER_ELECTRON));
+      gameState.shieldElectrons = Math.min(gameState.shieldElectrons + gained, this.shieldCapElectrons());
     }
   }
 
@@ -3166,7 +3187,7 @@ export class GameScene extends Phaser.Scene {
     }
     // 应用护盾上限
     if (this.relicMaxShield > 0) {
-      gameState.shieldHp = Math.min(gameState.shieldHp, this.shieldCap());
+      gameState.shieldElectrons = Math.min(gameState.shieldElectrons, this.shieldCapElectrons());
     }
     // 应用价电子上限（+n，叠在基础 1 上；撤离充能/水池/商人按此上限恢复）
     if (this.relicMaxValence > 0) {
@@ -3191,9 +3212,8 @@ export class GameScene extends Phaser.Scene {
       case 'dual_state_bonus': this.relicOxidizeBonus += effect.value; this.relicReduceBonus += effect.value; break;
       // 催化循环：冷却与攻速同时再进一步，形成高频循环
       case 'cycle_bonus': this.relicCdReduction += effect.value; this.relicAtkSpeedBonus += effect.value; break;
-      // 惰性护壁：反弹必定触发且伤害提高，把承伤转成输出
-      // 惰性护壁：反弹必定触发，反弹倍率 +50%（叠加在遗物自身的倍率上）
-      case 'wall_bonus': this.relicThornsChance = 100; this.relicThornsDamage += effect.value / 100; break;
+      // 惰性护壁：反弹必定触发（纯电子体系下固定抵消 1 颗电子，与倍率无关）
+      case 'wall_bonus': this.relicThornsChance = 100; break;
       // 临界反应堆：资源扩容换爆发
       case 'reactor_bonus': this.relicCritChance += effect.value; break;
     }
@@ -3213,9 +3233,8 @@ export class GameScene extends Phaser.Scene {
       case 'reduce_bonus': this.relicReduceBonus += effect.value; break;
       case 'crit_chance': this.relicCritChance += effect.value; break;
       case 'thorns':
-        // 反弹概率 = value%；反弹比例 = value/60（30%→50%、45%→75%、60%→100% 所受伤害）
+        // 纯电子体系下反伤固定抵消 1 颗轨道电子，只由概率决定是否触发
         this.relicThornsChance += effect.value;
-        this.relicThornsDamage = effect.value / 60;
         break;
       case 'max_valence': this.relicMaxValence += effect.value; break;
       // 活化电极：自由电子上限
@@ -3305,8 +3324,9 @@ export class GameScene extends Phaser.Scene {
     switch (boon.id) {
       // ===== 觉醒祝福（Boss 后 · 独立槽位）=====
       case 'sp-vitality':
-        gameState.ehpMax += sign * 20;
-        gameState.ehp = Math.min(gameState.ehpMax, gameState.ehp + sign * 20);
+        // 觉醒「生命」按「单电子电荷」加成，理由同 applyGearEffects：整数电子颗粒度太粗
+        gameState.chargeCapacity = Math.max(1, gameState.chargeCapacity + sign * 20);
+        gameState.charge = Math.min(gameState.chargeCapacity, gameState.charge + sign * 20);
         break;
       case 'sp-awaken':
         gameState.extraBoonSlots += sign;
@@ -3378,21 +3398,11 @@ export class GameScene extends Phaser.Scene {
       // 否则 switch 整个 body 共享一个词法作用域，同名 const 在别的 case
       // 里再声明一次就会编译报错。
       case 'c-sp-fortify': {
+        // 纯电子体系下「价电子上限 +1」本身就是生命上限 +1 颗电子，不必再折算 HP。
+        // 但必须保持增量式（sign*v），不能整值覆盖，否则会清空装备/进化/事件给的电荷加成
+        // （T14 复盘记录过的同类缺陷）。valence 仍保留下限 1 的钳制。
         gameState.maxValence += sign * v;
-        // 真实缺陷（T14 复盘第三处）：原先是 `ehpMax = valence * 80`，
-        // 整值覆盖会把**别的来源**全部抹掉——装备 maxEhp、染色进化 hpMult、
-        // sp-vitality 与事件的 ehpMax 加成都被清零。也就是说玩家拿了
-        // 「聚合加固」，之前攒的血量加成集体消失，看起来像游戏在坑人。
-        //
-        // 改为只补「价电子变化」带来的增量。valence 有下限 1 的钳制，
-        // 所以用实际变化量而不是 sign*v ——被钳住时不应白给血。
-        const prevValence = gameState.valence;
         gameState.valence = Math.max(1, gameState.valence + sign * v);
-        const hpDelta = (gameState.valence - prevValence) * HP_PER_VALENCE;
-        if (hpDelta !== 0) {
-          gameState.ehpMax = Math.max(1, gameState.ehpMax + hpDelta);
-          gameState.ehp = Phaser.Math.Clamp(gameState.ehp + hpDelta, 1, gameState.ehpMax);
-        }
         break;
       }
       case 'c-dash-barrier':
@@ -3831,12 +3841,12 @@ export class GameScene extends Phaser.Scene {
       gameState.coupons = Math.max(0, gameState.coupons + o.coupons);
       if (o.coupons > 0) { this.feedbackPop(p.x, p.y - 128, 0x67E8F9, 1); this.pulseHud('sample'); };
     }
-    if (o.ehp) {
-      gameState.ehp = Math.max(0, gameState.ehp + o.ehp);
-      this.feedbackPop(p.x, p.y - 96, o.ehp > 0 ? 0x5CFFB1 : 0xFF5C7A, 1);
+    if (o.charge) {
+      gameState.charge = Math.max(0, gameState.charge + o.charge);
+      this.feedbackPop(p.x, p.y - 96, o.charge > 0 ? 0x5CFFB1 : 0xFF5C7A, 1);
       this.pulseHud('ehp');
     }
-    if (o.ehpMax) gameState.ehpMax = Math.max(1, gameState.ehpMax + o.ehpMax);
+    if (o.chargeCapacity) gameState.chargeCapacity = Math.max(1, gameState.chargeCapacity + o.chargeCapacity);
     if (o.temperature) {
       gameState.temperature = Phaser.Math.Clamp(gameState.temperature + o.temperature, 0, 100);
       this.feedbackPop(p.x, p.y - 62, 0xFF8A4C, 1);
@@ -4021,8 +4031,7 @@ export class GameScene extends Phaser.Scene {
       this.pulseHud('sample');
     }
     if (offer.refill) {
-      gameState.valence = gameState.maxValence;
-      gameState.ehp = gameState.ehpMax;
+      restorePlayerEnergyFull();
       this.feedbackPop(this.player.x, this.player.y - 60, 0x5CFFB1, 1);
       this.pulseHud('electron');
       this.spawnElectronFlow(this.player.x + 60, this.player.y - 40, this.player.x, this.player.y, 0x5cffb1, 6);
@@ -4214,12 +4223,8 @@ export class GameScene extends Phaser.Scene {
         const d = Phaser.Math.Distance.Between(this.player.x, this.player.y, pos.x, pos.y);
         if (d < 120) {
           poolUsed = true;
-          // 完全恢复 HP
-          gameState.ehp = gameState.ehpMax;
-          // 恢复丢失的价电子
-          if (gameState.valence < gameState.maxValence) {
-            gameState.valence = gameState.maxValence;
-          }
+          // 完全恢复电子（价电子补满 + 电荷充满）
+          restorePlayerEnergyFull();
           // 降温
           gameState.temperature = Math.max(0, gameState.temperature - 30);
           // 视觉反馈
@@ -4475,8 +4480,7 @@ export class GameScene extends Phaser.Scene {
           this.feedbackPop(x, y - 80, 0x67E8F9, 1);
           this.pulseHud('electron');
         } else if (code === 2) {
-          gameState.ehp = gameState.ehpMax;
-          if (gameState.valence < gameState.maxValence) gameState.valence = gameState.maxValence;
+          restorePlayerEnergyFull();
           this.feedbackPop(x, y - 80, 0x5CFFB1, 1);
           this.pulseHud('electron');
         } else if (code === 3) {
@@ -5432,13 +5436,12 @@ export class GameScene extends Phaser.Scene {
             nearestEnemy = enemy;
           }
         }
-        // 伤害时机：对束内最近敌人结算"一层电子伤害"（以 maxHp 级别伤害触发破层），
-        // 使大血量的多层怪被逐层击破（非只掉 1 点），总预算 5 层封顶
+        // 伤害时机：激光每次结算抵消束内最近敌人 1 颗轨道电子（纯电子体系不再有血量层）
         if (isDamageTick) {
           const theme = color === 0xff8a4c ? '#FF8A4C' : '#FDE047';
           if (nearestEnemy) {
-            this.damageEnemy(nearestEnemy, nearestEnemy.maxHp);
-            this.damageImpact(nearestEnemy.view.x, nearestEnemy.view.y - 26, nearestEnemy.maxHp, theme);
+            this.damageEnemy(nearestEnemy, 1);
+            this.damageImpact(nearestEnemy.view.x, nearestEnemy.view.y - 26, 1, theme);
           } else if (this.boss?.view.visible) {
             const rx = this.boss.view.x - this.player.x;
             const ry = this.boss.view.y - this.player.y;
@@ -5549,8 +5552,8 @@ export class GameScene extends Phaser.Scene {
           } else {
             const spectralBonus = 1 + this.getSpectralBonus(enemy);
             const finalDmg = baseDmg * spectralBonus;
-            this.damageEnemy(enemy, finalDmg);
-            this.damageImpact(enemy.view.x, enemy.view.y - 30, finalDmg, color === 0xff8a4c ? '#FF8A4C' : '#FDE047');
+            const removedElectrons = this.damageEnemy(enemy, finalDmg);
+            this.damageImpact(enemy.view.x, enemy.view.y - 30, removedElectrons, color === 0xff8a4c ? '#FF8A4C' : '#FDE047');
             enemy.pushX += Math.cos(angleTo) * 150;
             enemy.pushY += Math.sin(angleTo) * 150;
           }
@@ -5778,7 +5781,11 @@ export class GameScene extends Phaser.Scene {
     const damage = baseDamage * spectralBonus;
     const hitX = target.view.x;
     const hitY = target.view.y;
-    target.hp -= damage;
+    // 纯电子体系：命中直接作用于轨道电子。
+    // 氧化态抵消 1 颗（重击/暴击/精英 2 颗）；还原态注入 1 颗（填满容量即惰化死亡）。
+    const heavy = damage >= 60 || target.isElite;
+    const removed = mode === 'oxidized' ? this.annihilateEnemyElectrons(target, heavy ? 2 : 1) : 0;
+    if (mode === 'reduced') this.injectEnemyElectron(target);
     hapticStrike('light');
     target.stunTimer = Math.max(target.stunTimer, mode === 'reduced' ? 1.4 : 0.18);
     const speed = Math.hypot(vx, vy) || 1;
@@ -5802,7 +5809,6 @@ export class GameScene extends Phaser.Scene {
     this.tweens.add({ targets: flashOverlay, alpha: 0, scale: 1.4, duration: 110, onComplete: () => flashOverlay.destroy() });
     this.pulseEnemyOrbit(target);
     // 受击变形：轻击轻挤压，重击（精英/大额伤害）挤压更明显
-    const heavy = damage >= 60 || target.isElite;
     const baseScale = target.view.scale;
     const deform = heavy ? 0.16 : 0.08;
     this.tweens.add({
@@ -5816,7 +5822,9 @@ export class GameScene extends Phaser.Scene {
     // 额外缩放冲击
     this.tweens.add({ targets: target.view, scale: { from: baseScale * (heavy ? 1.18 : 1.10), to: baseScale }, duration: heavy ? 160 : 110, ease: 'Cubic.out' });
     // 伤害浮字按敌人合并：光束多跳累加成一条，避免数字盖住战场
-    this.addHitFeedback(target, damage, mode === 'oxidized' ? '#FF8A4C' : mode === 'reduced' ? '#FDE047' : '#FFFFFF');    // 反馈分层：普通命中保持克制（短定格 + 极轻屏震），精英命中才升级
+    // 无 HP 体系下浮字显示的是「电子增减量」而不是伤害点数
+    this.addHitFeedback(target, mode === 'oxidized' ? removed : 1, mode === 'oxidized' ? '#FF8A4C' : mode === 'reduced' ? '#FDE047' : '#FFFFFF');
+    // 反馈分层：普通命中保持克制（短定格 + 极轻屏震），精英命中才升级
     this.applyFeedback(hitTierFor(false, target.isElite));
     // 音高抖动：连续命中不出现机械的同一音高
     this.playTone(pitchJitter(220), 0.06, 'square', 0.07);
@@ -5834,7 +5842,7 @@ export class GameScene extends Phaser.Scene {
       this.playTone(520, 0.07, 'sine', 0.05);
     }
     this.spawnReaction(hitX, hitY, target.kind === 'ranged' ? 'O' : 'C');
-    if (target.hp <= 0) this.breakLayerOrKill(target);
+    if (!target.dead && target.orbit.count <= 0) this.breakLayerOrKill(target);
   }
 
   private spawnElectronFlow(fromX: number, fromY: number, toX: number, toY: number, color: number, count: number): void {
@@ -5892,13 +5900,13 @@ export class GameScene extends Phaser.Scene {
    * 每个数字都要重画一次文本纹理。改成**按伤害量级分档的碎片迸发**：
    * 读数交给敌人血条/破层描边，HUD 侧由 `pulseHud` 承担。
    *
-   * 分档阈值按「一跳能否打掉大部分血」定：>=60 视为大额（通常是破层、
-   * 引爆、技能结算），>=20 是中额（普通近战/弹体），其余是小额（DoT 跳伤）。
+   * 分档阈值按**本次实际移除的电子颗数**定（纯电子体系下不再有血量点数）：
+   * >=3 颗是大额（破层、重击、暴击），2 颗是中额，1 颗是小额。
    */
   private damageImpact(x: number, y: number, amount: number, color: string): void {
     if (!this.fx) return;
     const tint = this.cssHex(color);
-    const tier = amount >= 60 ? 3 : amount >= 20 ? 2 : 1;
+    const tier = amount >= 3 ? 3 : amount >= 2 ? 2 : 1;
     this.fx.burst(x, y, tier === 3 ? 46 : tier === 2 ? 34 : 24, tier === 3 ? 10 : tier === 2 ? 7 : 4, tint, {
       tex: FX_TEX.shard,
       size: tier === 3 ? 0.7 : tier === 2 ? 0.55 : 0.42,
@@ -6087,8 +6095,8 @@ export class GameScene extends Phaser.Scene {
         enemy.dotTick -= delta;
         if (enemy.dotTick <= 0) {
           enemy.dotTick = 0.5;
-          this.damageEnemy(enemy, enemy.dotDamage);
-          this.addHitFeedback(enemy, enemy.dotDamage, `#${enemy.dotColor.toString(16).padStart(6, '0')}`);
+          const dotRemoved = this.damageEnemy(enemy, enemy.dotDamage);
+          this.addHitFeedback(enemy, dotRemoved, `#${enemy.dotColor.toString(16).padStart(6, '0')}`);
           const burn = this.ephemeralFx(this.add.circle(enemy.view.x, enemy.view.y, 20, enemy.dotColor, 0.35)
             .setBlendMode(Phaser.BlendModes.ADD).setDepth(5), 300 + 200);
           this.tweens.add({ targets: burn, scale: 2, alpha: 0, duration: 300, onComplete: () => burn.destroy() });
@@ -6254,12 +6262,14 @@ export class GameScene extends Phaser.Scene {
         if (enemy.shotTimer <= 0) {
           enemy.shotTimer = 3 * heatAtkMult;
           const wounded = this.enemies
-            .filter((ally) => ally !== enemy && ally.view.visible && ally.hp < ally.maxHp)
+            .filter((ally) => ally !== enemy && ally.view.visible && ally.orbit.count < ally.orbit.capacity)
             .sort((left, right) => Phaser.Math.Distance.Between(enemy.view.x, enemy.view.y, left.view.x, left.view.y) - Phaser.Math.Distance.Between(enemy.view.x, enemy.view.y, right.view.x, right.view.y))[0];
           if (wounded) {
-            wounded.hp = Math.min(wounded.maxHp, wounded.hp + 12);
+            // 治疗者不再「回血」，改为给友方轨道补 1 颗电子（不超容量、不触发惰化）
+            wounded.orbit.count = Math.min(wounded.orbit.capacity, wounded.orbit.count + 1);
+            this.pulseEnemyOrbit(wounded);
             this.spawnElectronFlow(enemy.view.x, enemy.view.y, wounded.view.x, wounded.view.y, 0x5cffb1, 4);
-            this.damageImpact(wounded.view.x, wounded.view.y - 30, 12, '#5CFFB1');
+            this.damageImpact(wounded.view.x, wounded.view.y - 30, 1, '#5CFFB1');
           }
         }
       } else if (enemy.kind === 'sniper') {
@@ -6316,8 +6326,9 @@ export class GameScene extends Phaser.Scene {
             // —— 一次打击感的「上盾」动作，而不是一圈会呼吸的环。
             this.shatterAt(ally.view.x, ally.view.y, 0xfbbf24, 12, { size: 74, life: 0.5, speed: 1.8, up: 1.0 });
             this.shatterAt(ally.view.x, ally.view.y, 0xfff7c2, 4, { size: 50, life: 0.34, speed: 2.4, up: 1.2 });
-            // 临时增加 HP
-            ally.hp = Math.min(ally.maxHp + 15, ally.hp + 15);
+            // 护盾 = 额外 1 颗轨道电子（先于本体电子被氧化抵消），不触发惰化
+            ally.orbit.count = Math.min(ally.orbit.capacity, ally.orbit.count + 1);
+            this.pulseEnemyOrbit(ally);
           }
           if (nearby.length > 0) this.playTone(520, 0.1, 'sine', 0.04);
         }
@@ -6810,35 +6821,47 @@ export class GameScene extends Phaser.Scene {
     this.breakLayerOrKill(target);
   }
 
-  /** 当层生命/轨道电子耗尽结算：多层怪破一层（重建轨道供后续氧化继续），否则正常击杀。避免氧化一次即秒杀多层怪。 */
+  /**
+   * 轨道电子归零 / 惰化后的统一死亡入口。
+   * 名字保留以兼容既有调用点（历史语义是「破一层或击杀」）；
+   * 纯电子体系下多层怪的生命已由电子数表达，这里只做死亡。
+   */
   private breakLayerOrKill(target: RuntimeEnemy): void {
-    this.damageEnemy(target, target.maxHp);
-    // 破层回充：剩余层数参与电子数换算（层数越多回充越多，多层怪真正耐打）
-    target.orbit = createOrbit(target.maxHp, Math.max(1, target.electronLayers), BALANCE.combat.enemyHpPerElectron);
+    this.killEnemy(target, target.view.x, target.view.y);
   }
 
-  /** 对敌人造成伤害；多层电子下耗尽一层则回满血并破一层，否则真正击杀。 */
-  private damageEnemy(target: RuntimeEnemy, amount: number): void {
-    // v0.2.2：单次攻击最多破坏一层——溢出伤害不顺延到下一层（避免一击穿多层）
-    target.hp -= amount;
-    if (target.hp > 0) return;
-    if (target.electronLayers > 1) {
-      target.electronLayers -= 1;
-      target.hp = target.maxHp; // 新层回满血，本次剩余伤害作废
-      // 破层视觉：顶部圆点减一枚、环状冲击 + 浮字
-      const pip = target.layerPips.pop();
-      // 兜底 250+200ms：这条 tween 若被 killTweensOf / 场景暂停打断，onComplete 不触发，
-      // pip 已被 pop 出数组、killEnemy 的 forEach 也覆盖不到它，会永久占着 WorldLayer 的槽位。
-      if (pip) this.tweens.add({ targets: this.ephemeralFx(pip, 250 + 200), scale: 3, alpha: 0, duration: 250, onComplete: () => pip.destroy() });
-      // 破一层：碎片像壳一样炸开（原来是描边圆环放大 2.4 倍）
-      this.shatterAt(target.view.x, target.view.y, 0x67e8f9, 20, { size: 110, life: 0.55, speed: 3.1 });
-      this.shatterAt(target.view.x, target.view.y, 0x5a8bff, 8, { size: 70, life: 0.4, speed: 2.2 });
-      this.feedbackPop(target.view.x, target.view.y - 56, 0x67E8F9, 1);
-      this.playTone(460, 0.12, 'triangle', 0.06);
-      this.cameraShake(30, 0.001);
-      return;
+  /** 氧化：逐颗湮灭轨道电子，返回实际抵消数（只改轨道，不判死）。 */
+  private annihilateEnemyElectrons(target: RuntimeEnemy, count: number): number {
+    let removed = 0;
+    for (let i = 0; i < count && target.orbit.count > 0; i += 1) {
+      if (!annihilatePair(target.orbit)) break;
+      removed += 1;
     }
-    this.killEnemy(target, target.view.x, target.view.y);
+    if (removed > 0) this.pulseEnemyOrbit(target);
+    return removed;
+  }
+
+  /** 还原：注入 1 颗电子；填满容量触发惰化，由 overloadEnemy 走完整死亡演出。 */
+  private injectEnemyElectron(target: RuntimeEnemy): void {
+    const result = captureElectron(target.orbit);
+    this.pulseEnemyOrbit(target);
+    if (result.inertified) this.overloadEnemy(target);
+  }
+
+  /**
+   * 对敌人结算一次「电子层面的伤害」。
+   * amount 不再是血量点数，只用于判定一次抵消 1 颗还是 2 颗电子
+   * （沿用旧重击阈值 60，保持轻/重击分档手感不变）。
+   */
+  private damageEnemy(target: RuntimeEnemy, amount: number): number {
+    if (target.dead) return 0;
+    if (gameState.mode === 'reduced') {
+      this.injectEnemyElectron(target);
+      return 0;
+    }
+    const removed = this.annihilateEnemyElectrons(target, amount >= 60 ? 2 : 1);
+    if (removed > 0 && target.orbit.count <= 0) this.breakLayerOrKill(target);
+    return removed;
   }
 
   /**
@@ -6900,7 +6923,8 @@ export class GameScene extends Phaser.Scene {
     // 遗物「电子心脏」：击杀回血
     if (this.relicHealOnKill > 0) {
       const healAmount = this.relicHealOnKill;
-      gameState.ehp = Math.min(gameState.ehp + healAmount, gameState.ehpMax);
+      // 击杀回复的是当前电子的电荷，不再有独立的 HP 条
+      restorePlayerCharge(healAmount);
       this.feedbackPop(this.player.x, this.player.y - 40, 0x22C55E, 1);
       this.pulseHud('ehp');
     }
@@ -6908,7 +6932,7 @@ export class GameScene extends Phaser.Scene {
     this.playTone(pitchJitter(110), 0.18, 'sawtooth', 0.08);
     // 击杀反馈：按层级给出定格 + 屏震 + 缩放冲击（精英怪更高一级）
     this.applyFeedback(target.isElite ? 'elite' : 'kill');
-    if (target.maxHp <= SINGLE_HIT_MAX_HP) {
+    if (target.electronCapacity <= MIN_ENEMY_ELECTRONS) {
       const view = target.view;
       this.tweens.add({
         targets: view,
@@ -6974,7 +6998,8 @@ export class GameScene extends Phaser.Scene {
     // 玻璃大炮：受伤额外失去1个价电子
     if (this.boonGlassCannonPenalty > 0 && gameState.valence > 0) {
       gameState.valence -= this.boonGlassCannonPenalty;
-      gameState.ehp = gameState.ehpMax;
+      // 多失去 1 颗价电子后，剩余那颗按满电荷继续（旧版等价于回满 HP）
+      gameState.charge = gameState.chargeCapacity;
       if (gameState.valence <= 0) {
         this.playerDeath();
         return;
@@ -7021,9 +7046,8 @@ export class GameScene extends Phaser.Scene {
         if (!this.playerDying) this.orbitColor = gameState.dyeColor || 0x67e8f9;
       });
     }
-    // 遗物「价电子护盾」反伤效果：按比例反弹所受伤害
+    // 遗物「价电子护盾」反伤：改为直接抵消最近敌人 1 颗轨道电子
     if (this.relicThornsChance > 0 && this.rng.float() * 100 < this.relicThornsChance) {
-      const thornsDmg = Math.max(1, Math.round(10 * this.relicThornsDamage));
       // 对最近的敌人造成反伤
       let nearestDist = Infinity;
       let nearestEnemy: RuntimeEnemy | null = null;
@@ -7036,9 +7060,11 @@ export class GameScene extends Phaser.Scene {
         }
       }
       if (nearestEnemy && nearestDist < 400) {
-        nearestEnemy.hp -= thornsDmg;
-        this.damageImpact(nearestEnemy.view.x, nearestEnemy.view.y - 30, thornsDmg, '#8B5CF6');
-        if (nearestEnemy.hp <= 0) this.breakLayerOrKill(nearestEnemy);
+        const removed = this.annihilateEnemyElectrons(nearestEnemy, 1);
+        if (removed > 0) {
+          this.damageImpact(nearestEnemy.view.x, nearestEnemy.view.y - 30, removed, '#8B5CF6');
+          if (nearestEnemy.orbit.count <= 0) this.breakLayerOrKill(nearestEnemy);
+        }
       }
       this.feedbackPop(this.player.x, this.player.y - 80, 0x8B5CF6, 1);
       this.pulseHud('ehp');
@@ -7060,7 +7086,8 @@ export class GameScene extends Phaser.Scene {
     if (overlay) overlay.classList.remove('show', 'fade-out');
     const cards = document.getElementById('upgrade-cards');
     if (cards) cards.innerHTML = '';
-    gameState.ehp = 0;
+    gameState.valence = 0;
+    gameState.charge = 0;
     this.playerBody.setAcceleration(0, 0);
     this.playerBody.setVelocity(0, 0);
     this.orbitElectrons.forEach((sat) => {
@@ -7187,8 +7214,8 @@ export class GameScene extends Phaser.Scene {
           } else {
             const spectralBonus = 1 + this.getSpectralBonus(enemy);
             const finalDmg = 5 * spectralBonus;
-            this.damageEnemy(enemy, finalDmg);
-            this.damageImpact(enemy.view.x, enemy.view.y - 30, finalDmg, '#FF8A4C');
+            const detonateRemoved = this.damageEnemy(enemy, finalDmg);
+            this.damageImpact(enemy.view.x, enemy.view.y - 30, detonateRemoved, '#FF8A4C');
           }
         }
       }
@@ -7467,8 +7494,8 @@ export class GameScene extends Phaser.Scene {
           } else {
             const spectralBonus = 1 + this.getSpectralBonus(enemy);
             const finalDmg = pool.count * 5 * spectralBonus;
-            this.damageEnemy(enemy, finalDmg);
-            this.damageImpact(enemy.view.x, enemy.view.y - 30, finalDmg, css);
+            const poolRemoved = this.damageEnemy(enemy, finalDmg);
+            this.damageImpact(enemy.view.x, enemy.view.y - 30, poolRemoved, css);
           }
         }
       }

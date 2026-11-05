@@ -1,45 +1,50 @@
 /**
- * 派生数值（最大电子 HP / 定向投资账目）
+ * 派生数值（单电子电荷容量 / 定向投资账目）
  *
  * 抽出来的原因很具体：这些算式原先内联在 `GameScene` 的两个方法里，
  * 于是**无法被单元测试覆盖**——只能退化成「读源码 + 正则匹配」，
  * 而那类断言只能证明「代码里出现过某个词」，发现不了算错。
  *
  * 复盘时就栽在这上面，两个真实缺陷都因此漏网：
- *   1. 装备 maxEhp 被累加两次（`+= maxEhp` 之后又 `(ehpMax + maxEhp) * hpMult`）；
+ *   1. 装备电荷加成被累加两次（`+= maxEhp` 之后又 `(chargeCapacity + maxEhp) * hpMult`）；
  *   2. 同一笔投资在「投入」与「撤离结算」两处各记一次，累计额凭空翻倍，
  *      同时让「死亡作废」彻底失效——钱在死亡前就已经永久落袋了。
  *
  * 现在算式在这里、且有行为级测试锁死，`GameScene` 只负责调用与表现。
  */
 
-/** 生命倍率下限：倍率被压到 0 会让生命上限归零，故设一个下限。 */
-export const MIN_HP_MULT = 0.1;
+/** 电荷容量倍率下限：倍率被压到 0 会让单电子容量归零，故设一个下限。 */
+export const MIN_CHARGE_MULT = 0.1;
 
 /**
- * 计算最终最大电子 HP。
+ * 计算单颗价电子的最终电荷容量。
  *
  * 语义约定：**装备给的是加值，进化给的是倍率**——所以先加后乘。
  *
- *   ehpMax' = round((ehpMax + gearMaxEhp) * hpMult)
+ *   chargeCapacity' = round((chargeCapacity + gearAdd) * chargeMult)
+ *
+ * 为什么是「单电子电荷」而不是「价电子颗数」：
+ * 价电子必须是整数，而装备/进化的加成是连续小量（+20、×1.15 等），
+ * 四舍五入成整数电子会让多数加成**直接消失**，也让 hpMult 这类倍率失去意义。
+ * 把平滑成长挂到电荷容量上，价电子颗数只由「上限 +N」这类大额加成改变。
  *
  * 陷阱（已修过一次）：不要写成
  *
- *   gameState.ehpMax += gearMaxEhp;                 // ← 加了第一遍
- *   gameState.ehpMax = round((ehpMax + gearMaxEhp) * hpMult);  // ← 又加一遍
+ *   gameState.chargeCapacity += gearAdd;                        // ← 加了第一遍
+ *   gameState.chargeCapacity = round((c + gearAdd) * mult);     // ← 又加一遍
  *
- * @param ehpMax 基础/当前上限（不含本项加成）
- * @param gearMaxEhp 装备提供的加值
- * @param hpMult 染色进化的生命倍率
+ * @param chargeCapacity 基础/当前单电子容量（不含本项加成）
+ * @param gearAdd 装备提供的加值
+ * @param chargeMult 染色进化的生命倍率
  */
-export function computeEhpMax(ehpMax: number, gearMaxEhp: number, hpMult: number): number {
+export function computeChargeCapacity(chargeCapacity: number, gearAdd: number, chargeMult: number): number {
   // NaN 传播是这里最容易踩的坑：Math.max(0.1, NaN) === NaN，
-  // 上一行 Math.max(0, NaN) === NaN，于是 NaN 一路传到 ehpMax，
-  // 玩家生命上限变成 NaN —— 那会让所有 HP 比较失效（NaN 恒不等于任何值），
-  // 表现为「血量条乱跳 / 不掉血」。所以三个入参都要先排除非有限值。
-  const base = Number.isFinite(ehpMax) ? ehpMax : 0;
-  const add = Number.isFinite(gearMaxEhp) ? Math.max(0, gearMaxEhp) : 0;
-  const mult = Number.isFinite(hpMult) ? Math.max(MIN_HP_MULT, hpMult) : 1;
+  // 上一行 Math.max(0, NaN) === NaN，于是 NaN 一路传到容量，
+  // 玩家生命上限变成 NaN —— 那会让所有比较失效（NaN 恒不等于任何值），
+  // 表现为「血条乱跳 / 不掉血」。所以三个入参都要先排除非有限值。
+  const base = Number.isFinite(chargeCapacity) ? chargeCapacity : 0;
+  const add = Number.isFinite(gearAdd) ? Math.max(0, gearAdd) : 0;
+  const mult = Number.isFinite(chargeMult) ? Math.max(MIN_CHARGE_MULT, chargeMult) : 1;
   const v = Math.round((base + add) * mult);
   return Number.isFinite(v) ? Math.max(1, v) : 1;
 }
@@ -127,21 +132,4 @@ export function unlockedDelta(
   listUnlocked: (total: number) => readonly unknown[]
 ): number {
   return Math.max(0, listUnlocked(totalAfter).length - listUnlocked(totalBefore).length);
-}
-
-/** 每点价电子对应的基础电子 HP。 */
-export const HP_PER_VALENCE = 80;
-
-/**
- * 价电子变化带来的 HP 增量。
- *
- * 用「增量」而非「重算总值」是刻意的：ehpMax 上挂着多个来源
- * （装备加值、染色进化倍率、觉醒祝福、事件加成），任何一处写
- * `ehpMax = 某公式` 都会把其余来源抹掉。
- *
- * @param prev 上限钳制前的价电子数
- * @param next 实际生效的价电子数（可能因下限 1 而小于预期）
- */
-export function hpDeltaForValence(prev: number, next: number): number {
-  return (next - prev) * HP_PER_VALENCE;
 }

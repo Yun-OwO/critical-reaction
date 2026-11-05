@@ -31,10 +31,13 @@ export interface DyeSlot {
 export interface GameState {
   valence: number;
   maxValence: number;
-  /** 当前价电子剩余 HP（EHP）。 */
-  ehp: number;
-  /** 单个价电子的 HP 上限。 */
-  ehpMax: number;
+  /**
+   * 当前这颗价电子剩余的电荷（0..chargeCapacity）。
+   * 纯电子体系下**没有独立的 HP**：生命 = 完整电子颗数 + 当前这颗的电荷。
+   */
+  charge: number;
+  /** 单颗价电子的电荷上限（原「单电子 HP 上限」）。 */
+  chargeCapacity: number;
   inner: number;
   maxInner: number;
   freeElectrons: number;
@@ -47,9 +50,9 @@ export interface GameState {
   samples: number;
   kills: number;
   dashCd: number;
-  /** 护盾值：先于 EHP 吸收伤害（祝福「碳键护甲/碳纤冲刺」等获得）。 */
-  shieldHp: number;
-  /** 护盾剩余时间（秒），到期后护盾耗尽。 */
+  /** 护盾电子颗数：每颗完整吸收一颗电子的电荷量（替代旧护盾 HP）。 */
+  shieldElectrons: number;
+  /** 护盾剩余时间（秒），到期后护盾电子清零。 */
   shieldTtl: number;
   dyeBonus: number;
   dyeColor: number;
@@ -107,12 +110,15 @@ export interface GameState {
   seenEvents: string[];
 }
 
+/** 单颗价电子能容纳的电荷量。所有「点数 → 电子」的换算都以它为基准。 */
+export const CHARGE_PER_ELECTRON = 100;
+
 export const gameState: GameState = {
   valence: 1,
   maxValence: 1,
   investedThisRun: 0,
-  ehp: 100,
-  ehpMax: 100,
+  charge: CHARGE_PER_ELECTRON,
+  chargeCapacity: CHARGE_PER_ELECTRON,
   inner: 0,
   maxInner: 0,
   freeElectrons: 0,
@@ -125,7 +131,7 @@ export const gameState: GameState = {
   samples: 0,
   kills: 0,
   dashCd: 0,
-  shieldHp: 0,
+  shieldElectrons: 0,
   shieldTtl: 0,
   dyeBonus: 0,
   dyeColor: 0,
@@ -172,38 +178,67 @@ export interface PlayerDamageResult {
   died: boolean;
 }
 
+/** 玩家当前总电荷：完整电子按满额计，加上当前这颗的剩余电荷。 */
+export function playerTotalCharge(): number {
+  return Math.max(0, gameState.valence - 1) * gameState.chargeCapacity + gameState.charge;
+}
+
+/** 电子生命比例（0..1）：用于血条/轨道亮度等表现层读数。 */
+export function playerEnergyRatio(): number {
+  const max = Math.max(1, gameState.maxValence) * Math.max(1, gameState.chargeCapacity);
+  return Math.max(0, Math.min(1, playerTotalCharge() / max));
+}
+
 /**
- * 玩家受伤结算：先扣当前电子 EHP，扣穿则失去一个价电子并溢出伤害，
- * 价电子全部耗尽时死亡。
+ * 玩家受伤结算：护盾电子 → 当前电子电荷 → 击碎一颗价电子并溢出到下一颗。
+ *
+ * 纯电子体系下生命就是电子：`charge` 是当前这颗电子的剩余电荷，
+ * `valence` 是它背后还有几颗满电子。所有价电子耗尽即死亡。
+ *
+ * 取舍：护盾按**整颗**结算——一次伤害不足 CHARGE_PER_ELECTRON 也会消耗一颗
+ * 护盾电子（整数颗数无法表达「半颗护盾」）。昂贵但可预测。
  */
 export function damagePlayerState(amount: number): PlayerDamageResult {
   if (amount <= 0) return { lostElectron: false, died: gameState.valence <= 0 };
-  // 护盾优先吸收伤害
-  if (gameState.shieldHp > 0) {
-    const absorbed = Math.min(gameState.shieldHp, amount);
-    gameState.shieldHp -= absorbed;
-    amount -= absorbed;
+  let remaining = amount;
+  // 护盾优先吸收：每颗护盾电子吃掉一整颗电子的电荷量
+  while (remaining > 0 && gameState.shieldElectrons > 0) {
+    gameState.shieldElectrons -= 1;
+    remaining -= CHARGE_PER_ELECTRON;
   }
-  gameState.ehp -= amount;
+  if (remaining <= 0) return { lostElectron: false, died: false };
+  gameState.charge -= remaining;
   let lostElectron = false;
-  while (gameState.ehp <= 0 && gameState.valence > 0) {
+  while (gameState.charge <= 0 && gameState.valence > 0) {
     gameState.valence -= 1;
-    gameState.ehp += gameState.ehpMax;
+    gameState.charge += gameState.chargeCapacity;
     lostElectron = true;
   }
   if (gameState.valence <= 0) {
-    gameState.ehp = 0;
+    gameState.charge = 0;
     return { lostElectron, died: true };
   }
   return { lostElectron, died: false };
+}
+
+/** 恢复电荷（祝福/遗物回血）：只补当前这颗电子，不凭空长出新的价电子。 */
+export function restorePlayerCharge(amount: number): void {
+  if (!(amount > 0)) return;
+  gameState.charge = Math.min(gameState.chargeCapacity, gameState.charge + amount);
+}
+
+/** 完全恢复能量：价电子回满、当前电子充满（护盾电子不在此列）。 */
+export function restorePlayerEnergyFull(): void {
+  gameState.valence = gameState.maxValence;
+  gameState.charge = gameState.chargeCapacity;
 }
 
 export function resetRun(): void {
   Object.assign(gameState, {
     valence: 1,
     maxValence: 1,
-    ehp: 100,
-    ehpMax: 100,
+    charge: CHARGE_PER_ELECTRON,
+    chargeCapacity: CHARGE_PER_ELECTRON,
     freeElectrons: 0,
     maxFreeElectrons: 5,
     oxidationState: -1,
@@ -214,7 +249,7 @@ export function resetRun(): void {
     samples: 0,
     kills: 0,
     dashCd: 0,
-    shieldHp: 0,
+    shieldElectrons: 0,
     shieldTtl: 0,
     dyeBonus: 0,
     dyeColor: 0,
