@@ -1893,7 +1893,13 @@ export class GameScene extends Phaser.Scene {
       : squashCurve(elapsed, this.playerSquashTotal, this.playerSquashStrength);
   }
 
-  /** 击中时玩家轻微前冲（与攻击同步），强化“我砍到了”的实体感；重击前冲更远。 */
+  /**
+   * 击中时玩家轻微前冲（与攻击同步），强化“我砍到了”的实体感；重击前冲更远。
+   *
+   * 时长必须短：`yoyo: true` 让总时长翻倍，原来的 220ms 实际锁住玩家 440ms，
+   * 被读成「普攻命中后有一段长停顿」（m17028）。压到 70ms（往返 140ms）后，
+   * 前冲只在打击瞬间出现，停下马上能继续操作。
+   */
   private lungePlayer(angle: number, distance: number): void {
     const sx = this.player.x;
     const sy = this.player.y;
@@ -1903,7 +1909,7 @@ export class GameScene extends Phaser.Scene {
       targets: this.player,
       x: sx + dx,
       y: sy + dy,
-      duration: 220,
+      duration: 70,
       ease: 'Cubic.out',
       yoyo: true
     });
@@ -5539,6 +5545,9 @@ export class GameScene extends Phaser.Scene {
       }
     }
 
+    // 特殊攻击只前冲一次（每次攻击一个位移事件），不随三斩重复。
+    let lunged = false;
+
     const runSlash = (delayMs: number): void => {
       this.time.delayedCall(delayMs, () => {
         const px = this.player.x;
@@ -5586,6 +5595,11 @@ export class GameScene extends Phaser.Scene {
           this.applyHitStop(HEAVY_HIT_STOP);
           this.cameraShake(90, 0.0024);
           hapticStrike('heavy');
+          // 前冲与普攻同源、但更远；三斩只冲一次，避免位移叠成三段抖动
+          if (!lunged) {
+            lunged = true;
+            this.lungePlayer(aimAngle, 16);
+          }
         }
 
         // ---- 近战端祝福适配（与远程分支对齐；只在首斩结算，避免三斩叠加）----
