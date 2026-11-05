@@ -5037,6 +5037,10 @@ export class GameScene extends Phaser.Scene {
       ? Phaser.Math.Angle.Between(px, py, target.x, target.y)
       : Math.atan2(this.lastDirection.y, this.lastDirection.x);
     if (weapon.type === 'ranged') {
+      // 重击（特殊攻击）：远程特殊攻击在开火瞬间给一次重击定格，与近战 spinSlash 对齐
+      this.applyHitStop(0.16);
+      this.cameraShake(90, 0.0024);
+      hapticStrike('heavy');
       this.laserAttack(aimAngle, consumed);
       // 祝福「多相催化」：特殊攻击额外发射弹体
       this.fireMultiProjectiles(px, py, aimAngle, target?.enemy ?? null);
@@ -5175,8 +5179,8 @@ export class GameScene extends Phaser.Scene {
       hitCount += 1;
     }
     if (hitCount > 0) {
-      // 命中定格 + 强烈震屏 + 重击反馈（晃动强度减弱 40%）
-      this.applyHitStop(0.16);
+      // 普通近战只给轻击档定格（0.05）；重击档留给特殊攻击，见 spinSlash 与 specialAttack
+      this.applyHitStop(0.05);
       this.cameraShake(90, 0.0024);
       // 近战结算一次可能命中多目标：用 heavy 档（硬起音 + 回弹），不是逐目标的轻击
       hapticStrike('heavy');
@@ -5574,9 +5578,10 @@ export class GameScene extends Phaser.Scene {
           }
         }
         if (hitCount > 0) {
-          this.applyHitStop(0.06);
-          this.cameraShake(80, 0.0025);
-          hapticStrike('light');
+          // 特殊攻击（重击）用 0.16 定格
+          this.applyHitStop(0.16);
+          this.cameraShake(90, 0.0024);
+          hapticStrike('heavy');
         }
 
         // ---- 近战端祝福适配（与远程分支对齐；只在首斩结算，避免三斩叠加）----
