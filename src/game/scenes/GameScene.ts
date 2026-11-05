@@ -1896,23 +1896,18 @@ export class GameScene extends Phaser.Scene {
   /**
    * 击中时玩家轻微前冲（与攻击同步），强化“我砍到了”的实体感；重击前冲更远。
    *
-   * 时长必须短：`yoyo: true` 让总时长翻倍，原来的 220ms 实际锁住玩家 440ms，
-   * 被读成「普攻命中后有一段长停顿」（m17028）。压到 70ms（往返 140ms）后，
-   * 前冲只在打击瞬间出现，停下马上能继续操作。
+   * **必须是速度脉冲，不能是位移 tween**：旧实现 tween 直接写 `player.x/y`，而
+   * Arcade Body 每帧 `preUpdate` 会 `updateFromGameObject()` 把 body 吸附到游戏对象位置，
+   * 于是 tween 期间 body 被反复瞬移；`yoyo` 结束时再瞬移回起点，连打时多个 tween 叠在
+   * 同一对属性上互相覆盖 —— 表现就是「攻击后角色完全动不了 / 位移被吃掉」（m17152）。
+   * 改成给 body 加一次冲量后，玩家位置始终由物理与输入决定，任何时刻都能继续移动。
    */
   private lungePlayer(angle: number, distance: number): void {
-    const sx = this.player.x;
-    const sy = this.player.y;
-    const dx = Math.cos(angle) * distance;
-    const dy = Math.sin(angle) * distance;
-    this.tweens.add({
-      targets: this.player,
-      x: sx + dx,
-      y: sy + dy,
-      duration: 70,
-      ease: 'Cubic.out',
-      yoyo: true
-    });
+    const impulse = distance * 26;
+    this.playerBody.setVelocity(
+      this.playerBody.velocity.x + Math.cos(angle) * impulse,
+      this.playerBody.velocity.y + Math.sin(angle) * impulse
+    );
   }
 
   /**

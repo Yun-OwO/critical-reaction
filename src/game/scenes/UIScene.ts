@@ -509,6 +509,8 @@ export class UIScene extends Phaser.Scene {
   }
 
   public update(_time: number, delta: number): void {
+    // 指针失联自愈：必须放在最前，摇杆/攻击指针卡死时本帧就能恢复
+    this.syncPointerTracking();
     // 受伤红闪衰减：同样按帧上限 50ms 推进，切走再回来不会一次性闪完
     if (this.hurtFlashTimer > 0) this.hurtFlashTimer = Math.max(0, this.hurtFlashTimer - Math.min(delta, 50) / 1000);
     this.refresh();
@@ -1104,6 +1106,41 @@ export class UIScene extends Phaser.Scene {
     };
     this.input.on('pointerup', releaseJoystick);
     this.input.on('pointerupoutside', releaseJoystick);
+  }
+
+  /**
+   * 指针失联自愈。
+   *
+   * `pointerup` 并不保证一定送达：手指移出画布边缘、被其它控件吞掉、
+   * 或 WebView 的手势被系统侧拦截时都可能收不到。一旦丢失，
+   * `joystickPointerId` 会永久停留在非 −1，后续 `pointerdown` 全部因为
+   * `joystickPointerId === -1` 不成立而被忽略 —— 表现为「摇杆彻底失效、
+   * 角色完全动不了」（m17152）。攻击指针同理会让 `mobileInput.attackHeld`
+   * 永远为真，蓄力逻辑再也收不到「松手」。
+   *
+   * 因此每帧核对一次：被跟踪的指针若已不在按下状态，就强制复位。
+   */
+  private syncPointerTracking(): void {
+    const pointers =
+      (this.input.manager as unknown as { pointers?: Phaser.Input.Pointer[] }).pointers ??
+      [];
+    if (this.joystickPointerId !== -1) {
+      const tracked = pointers.find((it) => it.id === this.joystickPointerId);
+      if (!tracked || !tracked.isDown) {
+        this.joystickPointerId = -1;
+        mobileInput.moveX = 0;
+        mobileInput.moveY = 0;
+        mobileInput.active = false;
+        this.joystickThumb.setPosition(this.joystickBase.x, this.joystickBase.y);
+      }
+    }
+    if (this.attackPointerId !== -1) {
+      const tracked = pointers.find((it) => it.id === this.attackPointerId);
+      if (!tracked || !tracked.isDown) {
+        this.attackPointerId = -1;
+        mobileInput.attackHeld = false;
+      }
+    }
   }
 
   private updateJoystick(pointer: Phaser.Input.Pointer): void {
