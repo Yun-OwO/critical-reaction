@@ -52,7 +52,7 @@ interface MerchantStand {
 }
 import { getBossConfigForLayer } from '../data/bosses';
 import { BALANCE } from '../data/balance';
-import { ATTACK_BUFFER_SEC, DASH_BUFFER_SEC, FEEDBACK, ShakeGovernor, hitTierFor, pitchJitter, squashCurve, stretchCurve } from '../visual/feedback';
+import { ATTACK_BUFFER_SEC, DASH_BUFFER_SEC, FEEDBACK, HEAVY_HIT_STOP, LIGHT_HIT_STOP, ShakeGovernor, hitTierFor, pitchJitter, squashCurve, stretchCurve } from '../visual/feedback';
 import type { FeedbackTier } from '../visual/feedback';
 import { describeElectronState, overloadTick } from '../combat/electronState';
 import type { ElectronState } from '../combat/electronState';
@@ -1704,6 +1704,9 @@ export class GameScene extends Phaser.Scene {
     this.cameras.main.shake(applied.duration, applied.magnitude, true);
   }
 
+  /** 本次攻击是否属于「重击」（特殊攻击）：命中定格时长由它决定，而不是由是否击杀决定。 */
+  private attackHeavy = false;
+
   /** 施加命中定格：时长与「至少 2 个实际帧」取较大者（防低帧率下单帧吞掉定格）。 */
   private applyHitStop(seconds: number): void {
     const fps = this.game.loop.actualFps;
@@ -1715,7 +1718,11 @@ export class GameScene extends Phaser.Scene {
     // 教程条件：对敌伤害（排除玩家受击/熔毁的自伤反馈）
     if (tier !== 'playerHurt' && tier !== 'meltdown') this.tutorial?.notifyAttackHit();
     const spec = FEEDBACK[tier];
-    if (spec.hitStop > 0) this.applyHitStop(spec.hitStop);
+    // 命中定格只认「普通攻击 / 重击」两类：kill/elite/bossHit 的 hitStop 不再直接使用，
+    // 否则普攻每次击杀都会变成 0.16 的长停顿（m16738 / m16811）。屏震与缩放冲击仍按档位。
+    const selfHurt = tier === 'playerHurt' || tier === 'meltdown';
+    const hitStop = selfHurt ? spec.hitStop : this.attackHeavy ? HEAVY_HIT_STOP : LIGHT_HIT_STOP;
+    if (hitStop > 0) this.applyHitStop(hitStop);
     if (spec.shakeIntensity > 0) this.cameraShake(spec.shakeDuration, spec.shakeIntensity);
     if (spec.zoomFactor > 1) this.punchZoom(spec.zoomFactor, spec.zoomDuration);
   }
@@ -4779,6 +4786,7 @@ export class GameScene extends Phaser.Scene {
 
   private attack(): void {
     if (this.attackTimer > 0) return;
+    this.attackHeavy = false;
     const weapon = getWeapon(gameState.currentWeapon);
     // §7 武器等级 + 形态修正（形态需满级解锁）；道尔顿形态还会读取当前负载
     const wmods = this.weaponMods;
@@ -5007,6 +5015,8 @@ export class GameScene extends Phaser.Scene {
     }
     // 消耗自由电子强化特殊攻击（单次上限 BALANCE.combat.specialMaxConsume）：
     // 伤害 +25%/颗；氧化态下每颗使命中额外夺取 1 颗电子
+    // 重击：从这里开始，本次攻击的命中定格走 0.16（见 applyFeedback）
+    this.attackHeavy = true;
     const consumed = Math.min(gameState.freeElectrons, BALANCE.combat.specialMaxConsume);
     gameState.freeElectrons -= consumed;
     if (consumed > 0) {
@@ -5038,7 +5048,7 @@ export class GameScene extends Phaser.Scene {
       : Math.atan2(this.lastDirection.y, this.lastDirection.x);
     if (weapon.type === 'ranged') {
       // 重击（特殊攻击）：远程特殊攻击在开火瞬间给一次重击定格，与近战 spinSlash 对齐
-      this.applyHitStop(0.16);
+      this.applyHitStop(HEAVY_HIT_STOP);
       this.cameraShake(90, 0.0024);
       hapticStrike('heavy');
       this.laserAttack(aimAngle, consumed);
@@ -5179,8 +5189,9 @@ export class GameScene extends Phaser.Scene {
       hitCount += 1;
     }
     if (hitCount > 0) {
-      // 普通近战只给轻击档定格（0.05）；重击档留给特殊攻击，见 spinSlash 与 specialAttack
-      this.applyHitStop(0.05);
+      // 定格由「这次是不是特殊攻击」决定：普攻 LIGHT_HIT_STOP、特殊攻击（spinSlash 路径或远程分支）HEAVY_HIT_STOP。
+      // 注意不要用击杀档（kill = 0.16）来决定定格，否则纯电子体系下普攻几乎每击都击杀、会被读成长停顿。
+      this.applyHitStop(this.attackHeavy ? HEAVY_HIT_STOP : LIGHT_HIT_STOP);
       this.cameraShake(90, 0.0024);
       // 近战结算一次可能命中多目标：用 heavy 档（硬起音 + 回弹），不是逐目标的轻击
       hapticStrike('heavy');
@@ -5578,8 +5589,8 @@ export class GameScene extends Phaser.Scene {
           }
         }
         if (hitCount > 0) {
-          // 特殊攻击（重击）用 0.16 定格
-          this.applyHitStop(0.16);
+          // 特殊攻击（重击）：定格 HEAVY_HIT_STOP；与普攻的 LIGHT_HIT_STOP 对照
+          this.applyHitStop(HEAVY_HIT_STOP);
           this.cameraShake(90, 0.0024);
           hapticStrike('heavy');
         }

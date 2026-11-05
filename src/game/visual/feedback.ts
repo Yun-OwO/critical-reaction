@@ -66,6 +66,15 @@ export const ATTACK_BUFFER_SEC = 0.12;
 export const DASH_BUFFER_SEC = 0.14;
 
 /**
+ * 命中定格时长只由「这一次是不是重击」决定，与是否击杀无关：
+ * 普通攻击 0.05s、重击（特殊攻击）0.16s。
+ * 纯电子体系下普攻几乎每击都击杀，若沿用击杀档的 0.16 会让普攻读作长停顿、
+ * 而特殊攻击反而没有额外停顿（m16738 / m16811）。
+ */
+export const LIGHT_HIT_STOP = 0.05;
+export const HEAVY_HIT_STOP = 0.16;
+
+/**
  * 屏震治理器。
  *
  * 解决的问题：原实现每次调用都以 force=true 重触发相机震动，
