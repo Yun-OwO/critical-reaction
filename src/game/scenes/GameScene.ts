@@ -568,6 +568,11 @@ export class GameScene extends Phaser.Scene {
   private dashMotionTimer = 0;
   /** 受伤后的无敌窗口剩余时间（秒），见 BALANCE.player.hurtIFrameSeconds */
   private playerHurtIFrameTimer = 0;
+  /** 受击僵直剩余秒数：只作用于玩家本身（m17275），期间不接受移动输入。 */
+  private playerStaggerTimer = 0;
+
+  /** 高温热屑发射节流（m17399）：温度越高间隔越短、颗粒越多，让「高温」持续可读。 */
+  private heatFxTimer = 0;
   private playerDying = false;
   private playerOrbitState: OrbitVisualState = 'idle';
   private playerOrbitTimer = 0;
@@ -1357,7 +1362,8 @@ export class GameScene extends Phaser.Scene {
     if (mobileInput.active) {
       direction.set(mobileInput.moveX, mobileInput.moveY);
     }
-    if (direction.lengthSq() > 0.001) {
+    this.playerStaggerTimer = Math.max(0, this.playerStaggerTimer - dt);
+    if (this.playerStaggerTimer <= 0 && direction.lengthSq() > 0.001) {
       if (mobileInput.active) {
         // 移动端：拖动幅度决定加速度大小，朝向始终归一化
         const mag = direction.length();
@@ -1529,6 +1535,19 @@ export class GameScene extends Phaser.Scene {
         * (1 - heatBoon / 100) * this.weaponMods.heatMult * this.evolutionStats.heatMult;
       gameState.temperature = Math.min(100, gameState.temperature + rise);
     } // 自然散热已移除（v0.2.2）：温度只升不降——还原注入/里程碑/水池是唯一降温手段
+    // 高温热屑（m17399）：温度 ≥60 起，玩家身上持续冒出上升的热屑。
+    // 之前只有「熔毁那一刻」有粒子，临界区（≥80）完全静默 ⇒ 「高温」读不出来。
+    // 温度越高 → 间隔越短、颗粒越多越大越快向上。
+    this.heatFxTimer -= dt;
+    if (gameState.temperature >= 60 && this.heatFxTimer <= 0) {
+      const heat = Phaser.Math.Clamp((gameState.temperature - 60) / 40, 0, 1);
+      this.heatFxTimer = 0.26 - 0.16 * heat;
+      this.fx.burst(this.player.x, this.player.y + 8, 34 + 30 * heat, 3 + Math.round(6 * heat), 0xff7a4a, {
+        tex: FX_TEX.spark, size: 0.55 + 0.45 * heat, speed: 0.7 + 1.1 * heat,
+        up: 24 + 30 * heat, life: 0.42 + 0.26 * heat, g: 90, a0: 0.85, a1: 0
+      });
+    }
+
     // 温度分级机制（设计文档 §6.1）：临界震屏预警 / 熔毁倒计时重创
     if (gameState.temperature >= 95) {
       this.meltdownTimer -= dt;
@@ -7031,6 +7050,8 @@ export class GameScene extends Phaser.Scene {
     }
     this.applyFeedback('playerHurt');
     this.flashDamageScreen();
+    // 受击僵直 0.1s：只锁玩家自己的移动输入，不触碰敌人（m17275）
+    this.playerStaggerTimer = 0.1;
     this.playerHurtIFrameTimer = BALANCE.player.hurtIFrameSeconds;
     // 受击形变：向内挤压一下，配合屏震把"被打到"的信息做实
     this.playPlayerSquash(0.16, 0.2);
@@ -8081,18 +8102,46 @@ export class GameScene extends Phaser.Scene {
 
   /**
    * 还原态吸热降温（§2.2 还原 = 吸热方向）：每次向敌人注入 1 颗电子触发一次。
-   * 还原态因此成为本作唯一的主动控温手段——高热时的安全模式。
+   * 还原态不再降温（m17275）：降温只由水池与事件提供。
    */
-  private coolFromReduction(x: number, y: number): void {
+  private coolFromReduction(_x: number, _y: number): void {
+    // m17275：还原态注入**不再降温**。降温改由水池与事件类决策承担，
+    // 让「在哪降温」成为可规划的资源，而不是攻击的免费副产品。
     this.gainReactionLayers(1); // 还原注入 = 催化层数 +1
-    const before = gameState.temperature;
-    gameState.temperature = Phaser.Math.Clamp(gameState.temperature - BALANCE.temperature.reduceCoolPerCapture, 0, 100);
-    if (gameState.temperature === before) return;
-    this.shatterAt(x, y, 0x67e8f9, 8, { size: 54, life: 0.34, speed: 2.0, up: 0.7 });
-    this.playTone(420, 0.05, 'sine', 0.025);
+  }
+
+  /** 方案 5：切态代价（电荷量）。收割窗口内减半。 */
+  private modeSwitchCost(): number {
+    const base = gameState.chargeCapacity * BALANCE.player.modeSwitchCostRatio;
+    return this.hasFinisherWindow() ? base * 0.5 : base;
+  }
+
+  /** 收割窗口：存在「马上就能结算」的敌人 —— 只剩最后一颗电子，或轨道已蓄满即将惰化。 */
+  private hasFinisherWindow(): boolean {
+    for (const e of this.enemies) {
+      if (e.dead) continue;
+      if (e.electrons <= 1) return true;
+      if (e.orbit.count >= e.orbit.capacity) return true;
+    }
+    return false;
   }
 
   private toggleMode(): void {
+    // 方案 5（m17399）：切态不再是免费动作 —— 代价是当前电子电荷的一部分 + 0.25s 僵直。
+    // 刻意不扣 valence：那是「价电子颗数」，默认 maxValence = 1，扣 1 颗直接判死。
+    // 折扣：场上存在收割窗口（敌人只剩最后一层电子 / 轨道蓄满即将惰化）时消耗减半。
+    const cost = this.modeSwitchCost();
+    const chargeFloor = gameState.chargeCapacity * 0.2;
+    if (gameState.charge - cost < chargeFloor) {
+      // 电荷不足以支付切态：拒绝并给出与「电子不足」同源的反馈。
+      this.feedbackPop(this.player.x, this.player.y - 46, 0x67e8f9, 1);
+      this.pulseHud('electron', -1);
+      this.playSfx('deny', 0.5);
+      return;
+    }
+    gameState.charge -= cost;
+    this.playerStaggerTimer = Math.max(this.playerStaggerTimer, BALANCE.player.modeSwitchStaggerSeconds);
+    this.pulseHud('electron', -1);
     this.tutorial?.notifyModeSwitched();
     this.reactionPairs.forEach((p) => { p.mine.destroy(); p.theirs.destroy(); });
     this.reactionPairs = [];

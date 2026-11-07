@@ -174,6 +174,8 @@ export class UIScene extends Phaser.Scene {
   private hurtFlashTimer = 0;
   private readonly hurtFlashSeconds = 0.7;
   private readonly hurtFlashPeak = 0.65;
+  /** 受击全屏红闪层：独立 ADD 矩形，不依赖低 alpha 的危险渐晕（m17275）。 */
+  private hurtFlashOverlay!: Phaser.GameObjects.Rectangle;
   private indicatorGfx!: Phaser.GameObjects.Graphics;
   private touchControls: Phaser.GameObjects.GameObject[] = [];
   private unlisten: Array<() => void> = [];
@@ -246,6 +248,14 @@ export class UIScene extends Phaser.Scene {
     this.vignette = this.buildVignette('ui-vignette', 0x020810, 0.016, 7).setDepth(1);
     this.dangerVignette = this.buildVignette('ui-danger-vignette', 0xff2040, 0.05, 6).setDepth(2);
     this.dangerVignette.setAlpha(0);
+
+    // 受击红闪：独立的整屏 ADD 红层。
+    // 危险渐晕的贴图 alpha 只有 0.05–0.16，再乘 hurtFlashPeak 后有效不透明度 ≈0.03，
+    // 几乎看不见（m17275）；这里另起一层，峰值直接可见。
+    this.hurtFlashOverlay = this.add.rectangle(W / 2, H / 2, W, H, 0xff2a3c, 0)
+      .setDepth(2.6)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setScrollFactor(0);
 
     // ---- 屏幕外单位指示器 ----
     this.indicatorGfx = this.add.graphics().setDepth(3);
@@ -796,6 +806,8 @@ export class UIScene extends Phaser.Scene {
       : 0;
     const alpha = Math.max(lowHpPulse, heatPulse, hurt);
     this.dangerVignette.setAlpha(alpha);
+    // 受击红闪走独立整屏层（峰值 hurt=0.65 × 0.55 ≈ 0.36，ADD 混合下是明确的屏幕级红闪）
+    this.hurtFlashOverlay.setAlpha(hurt * 0.55);
   }
 
   /**

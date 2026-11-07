@@ -21,6 +21,12 @@ export const BALANCE = {
      * （dash.motionSeconds 内免疫）构成 Hades 式的双保险。
      */
     hurtIFrameSeconds: 0.7,
+
+    // 方案 5（m17399）：切换氧化/还原态的代价。
+    // 不复用 valence —— 那是「价电子颗数」（默认 maxValence = 1），扣一颗等于直接判死。
+    // switchCostRatio 是「单电子电荷容量」的比例；switchStaggerSeconds 只锁玩家输入。
+    modeSwitchCostRatio: 0.35,
+    modeSwitchStaggerSeconds: 0.25,
     /**
      * 高速反向时的加速度保留系数（<1 会降低加速度）。
      * 曾取 0.8 用于抑制反向飘移，但实测让转向明显发钝（"很重"），
@@ -79,13 +85,6 @@ export const BALANCE = {
     pacingMaxRise: 18,
     /** 推进最慢时的单次房间升温（°） */
     pacingMinRise: 4,
-    /**
-     * 还原态吸热降温（§2.2 还原 = 吸热方向）：每次向敌人注入 1 颗电子降温此值。
-     * 定位：还原态是本作唯一的"主动控温"手段——高热时切还原既安全又降温，
-     * 但击杀效率低于氧化，构成「输出 vs 控温」的真实取舍。1.6 × 每次 3-5 颗注入
-     * ≈ 每个怪 -6~-8°，热危机时切还原约两三个怪就能拉回稳定区。
-     */
-    reduceCoolPerCapture: 1.6,
     /** 波次冷却随温度缩短的上限与系数（§6.1 过热 ⇒ 敌人更凶） */
     waveCooldownMin: 0.6,
     waveCooldownBase: 4,
@@ -95,7 +94,7 @@ export const BALANCE = {
     /**
      * 过载触发阈值：温度超过第二阈值（60° 过热线）即进入过载。
      * 定位变更：过载从"自由电子满仓"改为纯温度机制——高温本身就是必须管理的状态，
-     * 还原态降温（reduceCoolPerCapture）成为唯一主动解法，避免玩家在电子满仓时
+     * 降温只由水池与事件提供（m17275 已移除还原态攻击降温），避免玩家在电子满仓时
      * 被"满仓=过载"的隐性条件莫名其妙扣血。
      */
     tempThreshold: 60,
