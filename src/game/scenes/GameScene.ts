@@ -5388,6 +5388,9 @@ export class GameScene extends Phaser.Scene {
     this.applyHitStop(LIGHT_HIT_STOP);
     this.cameraShake(55, 0.0004);
     this.playSfx('cast', 0.9);
+    // 炮（远程）没有前冲，改为反向后坐力（m17673）：开火瞬间把玩家沿开火反方向推开。
+    // 距离 4 → peak 440px/s、约 31px 后坐；近战仍是向前 lungePlayer(angle, 10)。
+    this.lungePlayer(angle + Math.PI, 4);
   }
 
   /** 炮特殊攻击：持续激光束，由细到粗（最宽约 50px），持续伤害并短距击退敌人。
@@ -5396,6 +5399,8 @@ export class GameScene extends Phaser.Scene {
     const color = gameState.mode === 'oxidized' ? 0xff8a4c : 0xfde047;
     const oxidizedBoost = electronBoost > 0 && gameState.mode === 'oxidized';
     this.playSfx('spray', 0.9); // 语义同 Chemic castRay=释放射线
+    // 炮的特殊攻击同样是「炮」：起手给一次反向后坐（与 rangedAttack 同源，m17673）。
+    this.lungePlayer(angle + Math.PI, 6);
     const beamLen = 2400;
     const totalMs = 700;
     const tickMs = 60;
