@@ -492,6 +492,13 @@ export class GameScene extends Phaser.Scene {
   private bgm: BgmManager | null = null;
   private attackTimer = 0;
   private hitStopTimer = 0;
+  /** 定格期间是否已暂停 Arcade 物理世界（配合 hitStopTimer 成对恢复）。 */
+  private hitStopPaused = false;
+  /** 命中前冲：短促的位移冲刺（不用一次性冲量——会被 maxVelocity 与 drag 吃掉）。 */
+  private lungeTimer = 0;
+  private lungeDur = 0.14;
+  private lungeVX = 0;
+  private lungeVY = 0;
   /** 屏震治理器：保证「更强覆盖更弱」，避免连击把重击震感洗掉。 */
   private readonly shakeGovernor = new ShakeGovernor();
   /** 攻击输入缓冲计时：按下时攻击尚在冷却，则在窗口内自动补发。 */
@@ -1347,8 +1354,23 @@ export class GameScene extends Phaser.Scene {
         this.pendingDashBuffered = true;
         mobileInput.dashQueued = false;
       }
-      resetQueuedActions();
-      return;
+      // 真正冻结画面：光靠 update 早退不够 —— Phaser 的 Arcade 世界仍会按自身
+      // 节奏做速度积分，玩家与敌人会继续滑行，定格观感被抹平（用户 m17598
+      // 「击中停顿仍未生效」）。这里显式暂停物理世界，定格结束的那一帧再恢复。
+      if (!this.hitStopPaused) {
+        this.physics.world.pause();
+        this.hitStopPaused = true;
+      }
+      if (this.hitStopTimer > 0) {
+        resetQueuedActions();
+        return;
+      }
+      // 定格刚好在本帧结束：恢复物理后继续走完这一帧，避免多丢一帧输入。
+      this.physics.world.resume();
+      this.hitStopPaused = false;
+    } else if (this.hitStopPaused) {
+      this.physics.world.resume();
+      this.hitStopPaused = false;
     }
     const accelBase = gameState.mode === 'oxidized' ? BALANCE.player.accelOxidized : BALANCE.player.accelReduced;
     // §2.1 氧化态（失去价电子提速） + §4.3 负载（携带样本越多越慢）
@@ -1396,7 +1418,15 @@ export class GameScene extends Phaser.Scene {
     const BASE_MAX_VEL = BALANCE.player.maxVelocity;
     // 移速加成（黄染/降低活化能/电子加速器/氧化态）与 §4.3 负载同时作用于最大速度与加速度
     const maxVel = Math.round(BASE_MAX_VEL * (1 + speedBoon / 100) * loadMult);
-    if (this.dashMotionTimer <= 0 && this.playerBody.maxVelocity.x !== maxVel) {
+    // 命中前冲：在 lungeDur 内按线性衰减覆盖速度，期间不被常规 maxVelocity 归一化打断
+    if (this.lungeTimer > 0) {
+      this.lungeTimer = Math.max(0, this.lungeTimer - dt);
+      const k = this.lungeDur > 0 ? this.lungeTimer / this.lungeDur : 0;
+      const peak = Math.hypot(this.lungeVX, this.lungeVY);
+      this.playerBody.setMaxVelocity(Math.max(peak, maxVel), Math.max(peak, maxVel));
+      this.playerBody.setVelocity(this.lungeVX * k, this.lungeVY * k);
+    }
+    if (this.dashMotionTimer <= 0 && this.lungeTimer <= 0 && this.playerBody.maxVelocity.x !== maxVel) {
       this.playerBody.setMaxVelocity(maxVel, maxVel);
       this.playerBody.setVelocity(
         Phaser.Math.Clamp(this.playerBody.velocity.x, -maxVel, maxVel),
@@ -1931,11 +1961,16 @@ export class GameScene extends Phaser.Scene {
    * 改成给 body 加一次冲量后，玩家位置始终由物理与输入决定，任何时刻都能继续移动。
    */
   private lungePlayer(angle: number, distance: number): void {
-    const impulse = distance * 26;
-    this.playerBody.setVelocity(
-      this.playerBody.velocity.x + Math.cos(angle) * impulse,
-      this.playerBody.velocity.y + Math.sin(angle) * impulse
-    );
+    // 为什么不是一次性速度冲量：Arcade 会把速度钳到 maxVelocity(506)、drag 又立刻
+    // 吃掉，原实现（distance*26 = 260）实测只走约 28px，用户读作「没有前冲」（m17598）。
+    // 这里改为在 lungeDur 内持续覆盖速度并临时抬高 maxVelocity，位移 = peak*dur/2，可控。
+    const peak = distance * 110; // 10 → 1100px/s（约 77px）；16 → 1760px/s（约 123px）
+    this.lungeDur = 0.14;
+    this.lungeTimer = this.lungeDur;
+    this.lungeVX = Math.cos(angle) * peak;
+    this.lungeVY = Math.sin(angle) * peak;
+    this.playerBody.setMaxVelocity(peak, peak);
+    this.playerBody.setVelocity(this.lungeVX, this.lungeVY);
   }
 
   /**
@@ -5829,14 +5864,17 @@ export class GameScene extends Phaser.Scene {
     const hitY = target.view.y;
     // 纯电子体系：命中直接作用于轨道电子。
     // 氧化态抵消 1 颗（重击/暴击/精英 2 颗）；还原态注入 1 颗（填满容量即惰化死亡）。
-    const heavy = damage >= 60 || target.isElite;
+    // 纯电子体系下 damage 只是 14/8×谱系加成，`>= 60` 永不成立 ⇒ 改用精英判定。
+    const heavy = target.isElite;
     const removed = mode === 'oxidized' ? this.annihilateEnemyElectrons(target, heavy ? 2 : 1) : 0;
     if (mode === 'reduced') this.injectEnemyElectron(target);
     hapticStrike('light');
     target.stunTimer = Math.max(target.stunTimer, mode === 'reduced' ? 1.4 : 0.18);
     const speed = Math.hypot(vx, vy) || 1;
-    // 击退：敌人沿击中方向后退，轻击 5px / 重击 10px
-    const knockPx = damage >= 60 ? 10 : 5;
+    // 击退：敌人沿击中方向后退。原 5/10px 实测位移仅约 46/92px 且 `damage >= 60`
+    // 在纯电子体系下几乎永不成立（baseDamage 只有 14/8），所以永远走轻击档 ——
+    // 改为按精英/普通分档并整体加大（用户 m17598「击退距离太短」）。
+    const knockPx = target.isElite ? 24 : 14;
     const nx = vx / speed;
     const ny = vy / speed;
     target.pushX += nx * knockPx * 60;
