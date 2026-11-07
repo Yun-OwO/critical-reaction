@@ -361,6 +361,10 @@ const POOL_TICK_SEC = 1.0;
 const GATE_W = 132;
 const GATE_H = 196;
 
+/** 撤离立柱的尺寸（比房间门更高大，因为它是单局目标的终点）。 */
+const EXTRACT_W = 168;
+const EXTRACT_H = 232;
+
 /**
  * 破碎粒子的整体范围倍率。
  *
@@ -586,6 +590,8 @@ export class GameScene extends Phaser.Scene {
   private lastDirection = new Phaser.Math.Vector2(1, 0);
   private extractZone: Phaser.GameObjects.Rectangle | null = null;
   private extractionText: Phaser.GameObjects.Text | null = null;
+  /** 撤离立柱的可见本体（竖立拱门 + 光带），判定仍走 extractZone。 */
+  private extractBeacon: Phaser.GameObjects.Graphics | null = null;
   /** 当前撤离房呈现的撤离点类型（进房时按温度/试剂/Boss 进度选定，§6.4） */
   private extractionDef: ExtractionDef = EXTRACTION_DEFS.vent;
   private roomBoundaryColor = 0x67e8f9;
@@ -4768,6 +4774,9 @@ export class GameScene extends Phaser.Scene {
     // 销毁房间辅助视觉
     this.roomProps.forEach((p) => p.destroy());
     this.roomProps = [];
+    // 撤离立柱的 Graphics 在 roomProps 里，一并失去引用：置空避免后续 paintExtractionBeacon
+    // 对着已销毁对象 clear/draw（换房后 refreshExtractionDef 仍可能被调用）。
+    this.extractBeacon = null;
     this.pendingSpawns = 0;
     this.roomClearRewardGiven = false;
     this.extractionEnabled = false;
@@ -8242,19 +8251,50 @@ export class GameScene extends Phaser.Scene {
     });
     const def = this.extractionDef;
     const pos = this.clampToPlayArea(2400, 2000);
-    // 撤离区的光晕：原来除了压扁的 340×210 椭圆，还叠了 scaleX/scaleY 的呼吸
-    // （正是 m03170 要删的「圆形环的缩放」）。现在只呼吸 alpha，几何不动；
-    // 压扁保留 —— 它是投在地上的光，不是立起来的物件。
-    const glow = this.add.ellipse(pos.x, pos.y, 340, 210, def.color, 0.1)
+    // 地面上的光晕：保留压扁形状（它是投在地上的光，不是立起来的物件），
+    // 且只呼吸 alpha、几何不动（m03170 要删的是「圆形环的缩放」）。
+    const glow = this.add.ellipse(pos.x, pos.y, 380, 236, def.color, 0.1)
       .setBlendMode(Phaser.BlendModes.ADD);
     this.roomProps.push(glow);
     this.tweens.add({ targets: glow, alpha: { from: 0.05, to: 0.18 }, duration: 2000, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
-    this.extractZone = this.add.rectangle(pos.x, pos.y, 180, 110, def.color, 0.06)
-      .setStrokeStyle(2, def.color, 0.85)
-      .setBlendMode(Phaser.BlendModes.ADD);
-    this.extractionText = this.add.text(pos.x, pos.y, this.extractionLabel(), {
+    // 立柱本体：与房间门、大堂站点同一套竖立语言（接地影 + 圆顶拱 + 竖直光带 + 图标），
+    // 原先只有一个 180×110 的压扁描边矩形，读作「地上的一张贴纸」。
+    // 命中判定仍用矩形（updateExtraction 依赖 getBounds），所以先建一个不可见的矩形，
+    // 尺寸与立柱底部一致，避免「看得见的立柱」与「判定框」不一致；立柱再按它的位置绘制。
+    this.extractZone = this.add.rectangle(pos.x, pos.y, EXTRACT_W, 96, def.color, 0)
+      .setStrokeStyle(0, def.color, 0);
+    this.extractBeacon = this.add.graphics().setDepth(4).setBlendMode(Phaser.BlendModes.ADD);
+    this.paintExtractionBeacon(def.color);
+    this.roomProps.push(this.extractBeacon);
+    this.tweens.add({
+      targets: this.extractBeacon,
+      alpha: { from: 0.78, to: 1 },
+      duration: 1700, yoyo: true, repeat: -1, ease: 'Sine.inOut'
+    });
+    this.extractionText = this.add.text(pos.x, pos.y - EXTRACT_H - 26, this.extractionLabel(), {
       color: `#${def.color.toString(16).padStart(6, '0')}`, fontFamily: FONT_STACK, fontSize: '18px', align: 'center'
-    }).setOrigin(0.5);
+    }).setOrigin(0.5, 1);
+  }
+
+  /** 绘制撤离立柱（颜色变化时重绘；形状固定，只换色）。 */
+  private paintExtractionBeacon(color: number): void {
+    const g = this.extractBeacon;
+    if (!g) return;
+    const zone = this.extractZone;
+    const x = zone ? zone.x : 2400;
+    const y = zone ? zone.y : 2000;
+    g.clear();
+    // 接地影：把立柱「钉」在地面上
+    g.fillStyle(0x000000, 0.3);
+    g.fillEllipse(x, y + 6, 176, 44);
+    // 圆顶拱门外框
+    g.fillStyle(color, 0.14);
+    g.fillRoundedRect(x - EXTRACT_W / 2, y - EXTRACT_H, EXTRACT_W, EXTRACT_H, { tl: EXTRACT_W / 2, tr: EXTRACT_W / 2, bl: 8, br: 8 });
+    g.lineStyle(3, color, 0.85);
+    g.strokeRoundedRect(x - EXTRACT_W / 2, y - EXTRACT_H, EXTRACT_W, EXTRACT_H, { tl: EXTRACT_W / 2, tr: EXTRACT_W / 2, bl: 8, br: 8 });
+    // 内部竖直光带：从地面往上收窄，读作「通道」
+    g.fillStyle(color, 0.3);
+    g.fillRoundedRect(x - EXTRACT_W * 0.26, y - EXTRACT_H * 0.86, EXTRACT_W * 0.52, EXTRACT_H * 0.84, { tl: EXTRACT_W * 0.26, tr: EXTRACT_W * 0.26, bl: 4, br: 4 });
   }
 
   /** 撤离点未激活/已激活两种文案。 */
@@ -8273,7 +8313,7 @@ export class GameScene extends Phaser.Scene {
     });
     if (next.id === this.extractionDef.id) return;
     this.extractionDef = next;
-    this.extractZone?.setStrokeStyle(2, next.color, 0.85).setFillStyle(next.color, 0.06);
+    this.paintExtractionBeacon(next.color);
     this.extractionText
       ?.setColor(`#${next.color.toString(16).padStart(6, '0')}`)
       .setText(this.extractionLabel(true));
