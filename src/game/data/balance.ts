@@ -26,7 +26,7 @@ export const BALANCE = {
     // 不复用 valence —— 那是「价电子颗数」（默认 maxValence = 1），扣一颗等于直接判死。
     // switchCostRatio 是「单电子电荷容量」的比例；switchStaggerSeconds 只锁玩家输入。
     modeSwitchCostRatio: 0.35,
-    modeSwitchStaggerSeconds: 0.25,
+    modeSwitchStaggerSeconds: 0.1,
     /**
      * 高速反向时的加速度保留系数（<1 会降低加速度）。
      * 曾取 0.8 用于抑制反向飘移，但实测让转向明显发钝（"很重"），

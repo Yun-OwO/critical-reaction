@@ -1542,9 +1542,18 @@ export class GameScene extends Phaser.Scene {
     if (gameState.temperature >= 60 && this.heatFxTimer <= 0) {
       const heat = Phaser.Math.Clamp((gameState.temperature - 60) / 40, 0, 1);
       this.heatFxTimer = 0.26 - 0.16 * heat;
-      this.fx.burst(this.player.x, this.player.y + 8, 34 + 30 * heat, 3 + Math.round(6 * heat), 0xff7a4a, {
-        tex: FX_TEX.spark, size: 0.55 + 0.45 * heat, speed: 0.7 + 1.1 * heat,
-        up: 24 + 30 * heat, life: 0.42 + 0.26 * heat, g: 90, a0: 0.85, a1: 0
+      // 高温热屑（用户 2026-11-07「高温的碎屑粒子太小，所以看不见」）：
+      // 原来 size 只有 0.55–1.0（spark 基础 12px ⇒ 屏上 7–12px），在满屏战斗特效里
+      // 直接被淹没。这里把单粒放大到 2.2–3.4（约 4 倍面积观感），并改用 shard 多边形
+      // 读作「碎屑」而不是「光点」；数量降到 2–6 颗避免变成火海，靠尺寸而非数量表达。
+      this.fx.burst(this.player.x, this.player.y + 8, 34 + 30 * heat, 2 + Math.round(4 * heat), 0xff7a4a, {
+        tex: FX_TEX.shard, size: 2.2 + 1.2 * heat, speed: 0.7 + 1.1 * heat,
+        up: 24 + 30 * heat, life: 0.5 + 0.3 * heat, g: 90, a0: 0.95, a1: 0, spin: 2.4
+      });
+      // 每颗热屑再叠一颗小的高亮芯，让放大后的碎屑仍有「燃烧」的亮度层次。
+      this.fx.burst(this.player.x, this.player.y + 8, 26 + 22 * heat, 2 + Math.round(3 * heat), 0xffd9a0, {
+        tex: FX_TEX.spark, size: 0.9 + 0.5 * heat, speed: 0.6 + 1.0 * heat,
+        up: 26 + 30 * heat, life: 0.34 + 0.2 * heat, g: 80, a0: 0.8, a1: 0
       });
     }
 
@@ -8127,12 +8136,13 @@ export class GameScene extends Phaser.Scene {
   }
 
   private toggleMode(): void {
-    // 方案 5（m17399）：切态不再是免费动作 —— 代价是当前电子电荷的一部分 + 0.25s 僵直。
+    // 方案 5（m17399）：切态不再是免费动作 —— 代价是当前电子电荷的一部分 + 0.1s 僵直。
     // 刻意不扣 valence：那是「价电子颗数」，默认 maxValence = 1，扣 1 颗直接判死。
     // 折扣：场上存在收割窗口（敌人只剩最后一层电子 / 轨道蓄满即将惰化）时消耗减半。
+    // 用户 m17524「容量要求移除」：不再要求「扣完后剩余电荷 ≥ 20% 容量」，
+    // 只要当前电荷够付这一次代价就能切（不足则仍拒绝，避免切态把玩家切死）。
     const cost = this.modeSwitchCost();
-    const chargeFloor = gameState.chargeCapacity * 0.2;
-    if (gameState.charge - cost < chargeFloor) {
+    if (gameState.charge < cost) {
       // 电荷不足以支付切态：拒绝并给出与「电子不足」同源的反馈。
       this.feedbackPop(this.player.x, this.player.y - 46, 0x67e8f9, 1);
       this.pulseHud('electron', -1);
