@@ -579,6 +579,8 @@ export class GameScene extends Phaser.Scene {
   private dashMotionTimer = 0;
   /** 受伤后的无敌窗口剩余时间（秒），见 BALANCE.player.hurtIFrameSeconds */
   private playerHurtIFrameTimer = 0;
+  /** 挥刀瞬间的无敌窗口（秒）：近战出手到收招之间受击无效（用户 m17949）。 */
+  private playerSwingIFrameTimer = 0;
   /** 受击僵直剩余秒数：只作用于玩家本身（m17275），期间不接受移动输入。 */
   private playerStaggerTimer = 0;
 
@@ -1421,6 +1423,7 @@ export class GameScene extends Phaser.Scene {
     this.dashWindowTimer = Math.max(0, this.dashWindowTimer - dt);
     this.dashMotionTimer = Math.max(0, this.dashMotionTimer - dt);
     this.playerHurtIFrameTimer = Math.max(0, this.playerHurtIFrameTimer - dt);
+    this.playerSwingIFrameTimer = Math.max(0, this.playerSwingIFrameTimer - dt);
     const BASE_MAX_VEL = BALANCE.player.maxVelocity;
     // 移速加成（黄染/降低活化能/电子加速器/氧化态）与 §4.3 负载同时作用于最大速度与加速度
     const maxVel = Math.round(BASE_MAX_VEL * (1 + speedBoon / 100) * loadMult);
@@ -5190,6 +5193,8 @@ export class GameScene extends Phaser.Scene {
   }
 
   private meleeAttack(baseDamage: number, boost = 0): void {
+    // 挥刀瞬间无敌（用户 m17949）：覆盖到收招之前，约 0.18s。
+    this.playerSwingIFrameTimer = Math.max(this.playerSwingIFrameTimer, 0.18);
     const px = this.player.x;
     const py = this.player.y;
     const color = gameState.mode === 'oxidized' ? 0xff8a4c : 0xfde047;
@@ -5262,7 +5267,8 @@ export class GameScene extends Phaser.Scene {
       // 打击音效偏重中低频，避免“轻飘飘”
       this.playSfx('hit-heavy', 0.9);
       // 击中时玩家轻微前冲，强化“我砍到了”的实体感；重击（特殊攻击）前冲更远
-      this.lungePlayer(angle, 10);
+      // 用户 m17949：刀的前冲冲量太大，减 50%（10 → 5，约 39px）
+      this.lungePlayer(angle, 5);
       // 碳键护甲：攻击命中生成护盾，先于 EHP 吸收伤害（受护盾上限约束，避免无限回血）
       if (this.boonShieldHeal > 0) {
         this.gainShield(this.boonShieldHeal, 'attack');
@@ -5585,6 +5591,8 @@ export class GameScene extends Phaser.Scene {
   /** 刀特殊攻击：360° 全周挥斩 3 次（沿用普攻光剑横扫视觉 + 火花特效）。
    *  electronBoost = 消耗的自由电子数：伤害 +25%/颗、范围 +12%/颗；氧化态下命中额外夺取该数量的电子。 */
   private spinSlash(electronBoost = 0): void {
+    // 特殊攻击（旋斩）全程偏长，无敌窗口覆盖三斩的前两段（用户 m17949）。
+    this.playerSwingIFrameTimer = Math.max(this.playerSwingIFrameTimer, 0.42);
     const color = gameState.mode === 'oxidized' ? 0xff8a4c : 0xfde047;
     const oxidizedBoost = electronBoost > 0 && gameState.mode === 'oxidized';
     const bladeLen = getWeapon(gameState.currentWeapon).range * this.boonSpecialAoeMult * this.weaponMods.rangeMult * (1 + 0.12 * electronBoost);
@@ -7089,6 +7097,8 @@ export class GameScene extends Phaser.Scene {
     if (this.dashMotionTimer > 0) return;
     // 受伤后的短暂无敌：挡住贴身连击的逐次结算与反馈轰炸，给玩家一个能退出来的空档
     if (this.playerHurtIFrameTimer > 0) return;
+    // 挥刀瞬间无敌（用户 m17949）：冲锋与挥砍本身就是「用进攻换安全」的手段。
+    if (this.playerSwingIFrameTimer > 0) return;
     // 温度档位（设计文档 §6.1）：过热(60-80)敌人伤害 +10%，临界(80+) +20%
     const heatDmgMult = gameState.temperature >= 80 ? 1.2 : gameState.temperature >= 60 ? 1.1 : 1;
     const incoming = Math.round(10 * heatDmgMult);

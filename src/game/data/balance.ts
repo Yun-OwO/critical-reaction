@@ -63,9 +63,9 @@ export const BALANCE = {
   },
   temperature: {
     /** 战斗中的基础升温（/s）：用户标定 = 原 0.12 的 40% */
-    riseBase: 0.075,
+    riseBase: 0.04,
     /** 战斗中的温度相关升温系数（越热升得越快）：用户标定 = 原 0.28 的 40% */
-    riseHeatScale: 0.14,
+    riseHeatScale: 0.08,
     /** 战斗中的自然散热（/s）：v0.2.2 = 0——温度只升不降，唯一出路是还原注入/里程碑/水池 */
     coolInCombat: 0,
     /** 非战斗散热（/s）：v0.2.2 = 0（同上，温度压力常驻） */
@@ -82,9 +82,9 @@ export const BALANCE = {
      */
     pacingParSeconds: 45,
     /** 推进最快时的单次房间升温（°） */
-    pacingMaxRise: 18,
+    pacingMaxRise: 10,
     /** 推进最慢时的单次房间升温（°） */
-    pacingMinRise: 4,
+    pacingMinRise: 2,
     /** 波次冷却随温度缩短的上限与系数（§6.1 过热 ⇒ 敌人更凶） */
     waveCooldownMin: 0.6,
     waveCooldownBase: 4,

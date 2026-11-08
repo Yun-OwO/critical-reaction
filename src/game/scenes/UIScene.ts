@@ -252,7 +252,8 @@ export class UIScene extends Phaser.Scene {
     // 受击红闪：独立的整屏 ADD 红层。
     // 危险渐晕的贴图 alpha 只有 0.05–0.16，再乘 hurtFlashPeak 后有效不透明度 ≈0.03，
     // 几乎看不见（m17275）；这里另起一层，峰值直接可见。
-    this.hurtFlashOverlay = this.add.rectangle(W / 2, H / 2, W, H, 0xff2a3c, 0)
+    this.hurtFlashOverlay = this.add.rectangle(W / 2, H / 2, W, H, 0xff2a3c, 1)
+      .setAlpha(0)
       .setDepth(2.6)
       .setBlendMode(Phaser.BlendModes.ADD)
       .setScrollFactor(0);

@@ -467,7 +467,9 @@ export function canUseExtraction(def: ExtractionDef, ctx: ExtractionContext): bo
  * 优先级：隐藏 > 高温 > 稳定化 > 通风橱 > 淬火池（淬火池恒可用，作为保底）。
  */
 export function pickExtraction(ctx: ExtractionContext): ExtractionDef {
-  const priority: ExtractionKind[] = ['hidden', 'hot', 'stabilize', 'vent'];
+  // 用户 m17949：不存在「隐藏撤离」——隐藏内容只在第三层 Boss 后由隐藏房间提供，
+  // 因此这里不再把 hidden 纳入自动选取（否则第一层 Boss 后就会误判成隐藏撤离）。
+  const priority: ExtractionKind[] = ['hot', 'stabilize', 'vent'];
   for (const id of priority) {
     if (canUseExtraction(EXTRACTION_DEFS[id], ctx)) return EXTRACTION_DEFS[id];
   }

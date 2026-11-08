@@ -293,11 +293,12 @@ describe('rooms 房间链生成', () => {
     expect(def.rewardMult).toBe(2);
   });
 
-  it('击败过 Boss 时隐藏撤离优先级最高', () => {
+  it('击败过 Boss 也不会自动选到「隐藏撤离」（用户 m17949：没有隐藏撤离）', () => {
+    // 隐藏内容只在第三层 Boss 后由隐藏房间提供；撤离点池里不存在 hidden，
+    // 否则第一层 Boss 后就会把普通撤离点误判成隐藏撤离。
     const def = pickExtraction({ temperature: 85, freeElectrons: 3, bossKills: 1 });
-    expect(def.id).toBe('hidden');
-    expect(def.bossKills).toBe(1);
-    expect(def.rewardMult).toBeGreaterThan(EXTRACTION_DEFS.hot.rewardMult);
+    expect(def.id).toBe('hot');
+    expect(def.id).not.toBe('hidden');
   });
 
   it('撤离点条件判定严格（温度上限/下限/试剂/Boss 记录）', () => {
