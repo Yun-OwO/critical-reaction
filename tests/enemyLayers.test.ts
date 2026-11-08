@@ -28,9 +28,19 @@ describe('多层电子（用户 m18101）', () => {
   });
 
   it('spawnEnemy 按层均分电子段并初始化 layersLeft', () => {
-    expect(SRC).toMatch(/const layerSize = Math\.max\(1, Math\.ceil\(orbit\.count \/ layers\)\)/);
+    // m18386：总电子数先除以层数得到 perLayer，再让「这一层」的轨道只装 perLayer 颗
+    //（旧写法是先建满总量、破层才回到 layerSize，导致第一层特别厚、后续层很薄）。
+    expect(SRC).toMatch(/const perLayer = Math\.max\(1, Math\.ceil\(enemyElectronCount\([^)]*\) \/ layers\)\)/);
+    expect(SRC).toMatch(/const orbit = createOrbit\(perLayer, ORBIT_CAPACITY\)/);
+    expect(SRC).toMatch(/const layerSize = perLayer;/);
     expect(SRC).toMatch(/layersLeft: layers/);
     expect(SRC).toMatch(/layerSize,/);
+  });
+
+  it('第一层就有多层：装甲与精英各自加层', () => {
+    // 回归锁：楼层 0 原本 layers = 1（第一层全是单层怪），玩家看不到多层机制。
+    expect(SRC).toMatch(/const armored = kind === 'tank' \|\| kind === 'shielder';/);
+    expect(SRC).toMatch(/layer \+ 1 \+ \(armored \? 1 : 0\) \+ \(isElite \? 1 : 0\)/);
   });
 
   it('RuntimeEnemy 暴露 layersLeft / layerSize 字段', () => {

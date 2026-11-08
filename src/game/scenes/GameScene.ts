@@ -2381,9 +2381,17 @@ export class GameScene extends Phaser.Scene {
 
   private spawnEnemy(key: string, x: number, y: number, kind: EnemyKind, hp: number, speed: number, layer: number = this.roomDef.layer, isElite = false): void {
     const pos = this.clampToPlayArea(x, y);
-    const layers = Math.min(3, Math.max(1, layer + 1));
-    // `hp` 已不再是生命值，只作为难度档位输入（层数/波次/精英倍率都乘在它上面）
-    const orbit = createOrbit(enemyElectronCount(kind, hp, layers, isElite), ORBIT_CAPACITY);
+    // 层数（m18386）：楼层 +1 是基础，装甲类（tank/shielder）与精英各 +1，上限 3。
+    // 为什么要把「装甲类 +1」写进来：原先层数只由楼层决定，第一层全是单层怪，
+    // 玩家在第一层根本看不到多层机制，读作「层数未生效」。
+    const armored = kind === 'tank' || kind === 'shielder';
+    const layers = Math.min(3, Math.max(1, layer + 1 + (armored ? 1 : 0) + (isElite ? 1 : 0)));
+    // **每层电子数相等**：先按层数算出每层份额，轨道当前只显示「这一层」的电子，
+    // 打空即破层并回满同样多（总生命 = perLayer × layers）。
+    // 旧实现让第一层吃掉全部初始电子、后续层只有 ceil(total/layers) 份，
+    // 结果是「第一层特别厚、后面两层很薄」，玩家读作「破一层就快死了」。
+    const perLayer = Math.max(1, Math.ceil(enemyElectronCount(kind, hp, layers, isElite) / layers));
+    const orbit = createOrbit(perLayer, ORBIT_CAPACITY);
     const size = key === 'polymer' ? 132 : 116;
     const eliteScale = isElite ? 1.16 : 1;
     const glowColor = isElite
@@ -2453,8 +2461,8 @@ export class GameScene extends Phaser.Scene {
       this.tweens.add({ targets: eliteRing, angle: 405, duration: 3600, repeat: -1, ease: 'Linear' });
       this.feedbackPop(pos.x, pos.y - size, 0xFFB020, 1);
     }
-    // 多层电子（m18101）：把总电子数按层均分成若干段，打空一段只消耗一层并回满该段。
-    const layerSize = Math.max(1, Math.ceil(orbit.count / layers));
+    // 多层电子（m18101 / m18386）：每层电子数相同（perLayer），打空一层只消耗一层并回满。
+    const layerSize = perLayer;
     this.enemies.push({
       view,
       aura,
