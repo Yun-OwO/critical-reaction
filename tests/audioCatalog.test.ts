@@ -21,10 +21,10 @@ describe('AudioCatalog 语义解析', () => {
   });
 
   it('soundId 与注册规则一致（文件名去扩展名）', () => {
-    // 这是 P0 的核心 bug：注册用 h_knife，播放却用 hit-light
+    // 这是 P0 的核心 bug：注册用文件名（如 e_imp_shortsword），播放却用 hit-light
     const r = resolveSfx('hit-light')!;
-    expect(r.soundId).toBe('h_knife');
-    expect(soundIdsOf('hit-light')).toEqual(['h_knife']);
+    expect(r.soundId).toBe('e_imp_shortsword');
+    expect(soundIdsOf('hit-light')).toEqual(['e_imp_shortsword']);
   });
 
   it('变体族能解析出该族全部 soundId', () => {
@@ -64,7 +64,7 @@ describe('AudioCatalog 语义解析', () => {
   });
 
   it('filesOf 返回该语义需要的资产（含变体）', () => {
-    expect(filesOf('hit-light')).toEqual(['h_knife.wav']);
+    expect(filesOf('hit-light')).toEqual(['e_imp_shortsword.mp3']);
     expect(filesOf('swing').length).toBeGreaterThanOrEqual(3);
     expect(filesOf('__nope__')).toEqual([]);
   });

@@ -68,7 +68,7 @@ describe('变体族与优先级', () => {
   });
 
   it('resolveSfxFiles 对无变体者返回单元素', () => {
-    expect(resolveSfxFiles(getSfxDef('pickup')!)).toEqual(['ding.wav']);
+    expect(resolveSfxFiles(getSfxDef('pickup')!)).toEqual(['act1autochess_b_ui_getmoney.mp3']);
   });
 
   it('allSfxFiles 去重', () => {

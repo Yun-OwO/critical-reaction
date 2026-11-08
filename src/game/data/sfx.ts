@@ -1,10 +1,12 @@
 /**
  * 音效系统 —— 语义清单与资产映射
  *
- * 改造前的问题：
- * - 18 个音效 key 里 5 个来自 chemic（cang/cill/jiu/budong/di…），命名是拼音音节，
+ * 改造历史：
+ * - 初版有 7 个音效来自 chemic（budong/sa/ding/liang/ga/duong/ta），命名是拼音音节，
  *   **语义完全对不上**，只能靠代码注释硬凑（"仓库无 behit.wav，取 sa 音源"）。
  *   结果是玩家听到的音与它代表的事件没有稳定关联，音效系统等于随机噪声；
+ *   2026-11-08 全部替换为 Stronghold-Protocol 音效库（`e_imp_*` 命中 / `e_atk_*` 攻击 /
+ *   `b_char_*` 角色 / `*_ui_*` 界面），命名与语义一一对应；
  * - BGM 是 chemic 的 adven 系列，单个 2.5–5.6MB，共 22MB；
  * - 没有「事件 → 声音」的单一事实源，新增事件要在 AssetLoader 和调用点各改一次。
  *
@@ -59,7 +61,7 @@ const D = 'assets/audio';
 /**
  * 音效清单。
  *
- * 资产全部来自何忆卫（SteamTools 音效库），**每个都实测过时长与频段质心**，
+ * 资产来自 Stronghold-Protocol 音效库（经 何忆卫/SteamTools 一并整理），**每个都实测过时长**，
  * 分类依据是 act-combat-design skill 的「命中音频段分级」表：
  *   轻击 中高频 2-4kHz 清脆 / 100-200ms
  *   重击 中低频 200-800Hz 沉闷 / 300-500ms
@@ -71,61 +73,63 @@ const D = 'assets/audio';
  */
 export const SFX_TABLE: readonly SfxDef[] = [
   // ── 战斗反馈（最高频，必须短促且频段分明）────────────────────
-  // 轻击：2785Hz / 0.313s —— 落在「中高频清脆」档
-  { key: 'hit-light', category: 'impact', file: 'h_knife.wav', volume: 0.5, rateJitter: 0.16 },
-  // 重击：479Hz / 0.264s —— 落在「中低频沉闷」档
-  { key: 'hit-heavy', category: 'impact', file: 'h_sickle_metal.wav', volume: 0.58, rateJitter: 0.14 },
-  // 暴击：641Hz / 0.240s —— 全频，够闷但不糊
-  { key: 'crit', category: 'impact', file: 'h_richbottle.wav', volume: 0.8, rateJitter: 0.08 },
-  // 敌人死亡：266Hz / 1.202s —— 低频长音，承担"这一下打死了"的确认
-  { key: 'kill', category: 'impact', file: 'h_enemy_dead.wav', volume: 0.7, rateJitter: 0.1 },
-  { key: 'hurt', category: 'impact', file: 'sa.wav', volume: 0.85, rateJitter: 0.08 },
+  // 轻击：短剑命中，清脆、干脆（0.50s）
+  { key: 'hit-light', category: 'impact', file: 'e_imp_shortsword.mp3', volume: 0.55, rateJitter: 0.14 },
+  // 重击：重锤命中，中低频闷响、有分量（0.55s）
+  { key: 'hit-heavy', category: 'impact', file: 'e_imp_mace_h.mp3', volume: 0.68, rateJitter: 0.12 },
+  // 暴击：大剑重击，全频段、最响（0.73s）
+  { key: 'crit', category: 'impact', file: 'e_imp_general_w.mp3', volume: 0.85, rateJitter: 0.08 },
+  // 敌人死亡：车体碎裂，低频长音，承担「这一下打死了」的确认（1.46s）
+  { key: 'kill', category: 'impact', file: 'e_imp_carcrash.mp3', volume: 0.75, rateJitter: 0.1 },
+  // 玩家受击：负伤者（0.70s）—— 与敌人命中的「金属/钝器」明确区分
+  { key: 'hurt', category: 'impact', file: 'e_imp_injrdgrdn.mp3', volume: 0.9, rateJitter: 0.06 },
 
   // ── 玩家动作 ────────────────────────────────────────────────
   {
     key: 'swing',
     category: 'action',
-    file: 'h_knife.wav',
-    volume: 0.46,
+    file: 'e_atk_blade_n.mp3',
+    volume: 0.5,
     rateJitter: 0.12,
-    // 挥砍是全场最高频音源，rate 抖动不够——不同波形之间的差异更容易被听出。
-    // 三个变体实测：2785Hz(清脆) / 479Hz(肉) / 1731Hz(亮)
-    variants: ['h_knife.wav', 'h_sickle_metal.wav', 'h_gunlance.wav']
+    // 挥砍是全场最高频音源，rate 抖动不够——不同波形之间的差异更容易被听出区别。
+    variants: ['e_atk_blade_n.mp3', 'e_imp_punch_n.mp3', 'e_imp_saw_n.mp3']
   },
-  // 弹反/激光：1731Hz / 0.157s —— 极短高频，穿透力最强
-  { key: 'cast', category: 'action', file: 'h_gunlance.wav', volume: 0.6, rateJitter: 0.1 },
-  // 喷射：510Hz / 0.168s —— 短促「喷出」
-  { key: 'spray', category: 'action', file: 'h_firespray.wav', volume: 0.52, rateJitter: 0.14 },
+  // 释放（激光/炮）：能量发数（0.73s）
+  { key: 'cast', category: 'action', file: 'e_atk_energyshotcast.mp3', volume: 0.62, rateJitter: 0.08 },
+  // 喷射：短促「喷出」（0.17s）
+  { key: 'spray', category: 'action', file: 'e_atk_firespray.mp3', volume: 0.6, rateJitter: 0.14 },
   { key: 'dash', category: 'action', file: 'GUNMech_Mechanical_12.ogg', volume: 0.55, rateJitter: 0.1 },
-  { key: 'weapon-swap', category: 'action', file: 'budong.wav', volume: 0.45, rateJitter: 0.1 },
+  // 换武器：装备（0.62s）
+  { key: 'weapon-swap', category: 'action', file: 'act1autochess_b_ui_equip.mp3', volume: 0.5, rateJitter: 0.08 },
 
   // ── 状态变化（承担叙事，长音有记忆点）──────────────────────
-  { key: 'shield', category: 'state', file: 'h_addshield.wav', volume: 0.6 },
-  { key: 'pickup', category: 'state', file: 'ding.wav', volume: 0.6 },
-  { key: 'upgrade', category: 'state', file: 'liang.wav', volume: 0.72 },
-  { key: 'synthesize', category: 'state', file: 'ga.wav', volume: 0.7 },
-  { key: 'charge', category: 'state', file: 'budong.wav', volume: 0.45 },
+  { key: 'shield', category: 'state', file: 'b_char_addshield.mp3', volume: 0.62 },
+  { key: 'pickup', category: 'state', file: 'act1autochess_b_ui_getmoney.mp3', volume: 0.6 },
+  { key: 'upgrade', category: 'state', file: 'act1autochess_b_ui_characterupgrade.mp3', volume: 0.72 },
+  { key: 'synthesize', category: 'state', file: 'act1autochess_b_ui_equipupgrade.mp3', volume: 0.7 },
+  { key: 'charge', category: 'state', file: 'e_atk_chargeboost.mp3', volume: 0.5 },
   { key: 'coupon', category: 'state', file: 'h_pick.wav', volume: 0.55, rateJitter: 0.06 },
 
   // ── 拒绝 / 警告 ─────────────────────────────────────────────
-  { key: 'deny', category: 'deny', file: 'duong.wav', volume: 0.5 },
-  // 警告：256Hz / 0.408s —— 低频短促，比通用 deny 更有「注意」的意味
+  { key: 'deny', category: 'deny', file: 'act1autochess_b_ui_shop_lock.mp3', volume: 0.55 },
+  // 警告：低频短促，比通用 deny 更有「注意」的意味
   { key: 'alert', category: 'alert', file: 'h_scwarning.wav', volume: 0.7 },
 
   // ── 界面（低频轻量，绝不抢戏）───────────────────────────────
-  // 按下：256Hz / 0.496s
+  // 按下
   { key: 'click', category: 'ui', file: 'h_btn_h.wav', volume: 0.3 },
-  // 抬起：0.366s —— 比按下更轻
+  // 抬起：比按下更轻
   { key: 'release', category: 'ui', file: 'h_btn_u.wav', volume: 0.24 },
-  // 切换页：714Hz / 0.392s
+  // 切换页
   { key: 'panel-open', category: 'ui', file: 'h_tabswitch.wav', volume: 0.32 },
   { key: 'toggle', category: 'ui', file: 'h_pick.wav', volume: 0.3 },
   { key: 'collapse', category: 'ui', file: 'h_unpick.wav', volume: 0.3 },
-  { key: 'confirm', category: 'ui', file: 'ta.wav', volume: 0.42 },
+  // 确认：明确的「登」一声（0.94s）
+  { key: 'confirm', category: 'ui', file: 'g_ui_confirm_h.mp3', volume: 0.45 },
 
   // ── 危险预警（必须能在混战里穿透出来）──────────────────────
-  // 熔毁：低频长音 + 更高音量，保证盖得住混战
-  { key: 'meltdown', category: 'alert', file: 'h_enemy_dead.wav', volume: 0.95, rateJitter: 0.04 }
+  // 熔毁：爆炸，低频长音 + 最高音量，保证盖得住混战（2.01s）
+  { key: 'meltdown', category: 'alert', file: 'e_imp_explo.mp3', volume: 0.95, rateJitter: 0.04 }
 ];
 
 /** 语义 key → 定义。 */
