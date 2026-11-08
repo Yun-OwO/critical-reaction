@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+<title>临界反应 · UI Kit</title>
+<!--
+  UI Kit 画廊页（对标参考项目 Stronghold-Protocol 的 dev/uikit.html）。
+
+  为什么需要它：面板里的组件（按钮、页签、设置行、事件选项、徽章、状态条…）
+  散在 index.html 各处，改一个令牌或字号时只能靠「打开某个面板截图对比」来验收。
+  这一页把所有组件按同一套 --cr-* 令牌摆出来，改完样式后目视一遍就知道有没有走样，
+  也可以直接量触控尺寸与字号（配合 tools/ui-layout-check.mjs 的判据）。
+
+  打开方式：vite dev server 下访问 /ui-kit.html（构建产物不含此页）。
+-->
+<style>
+  /* ==== 设计令牌：与 index.html 的 :root 保持同一份 ==== */
+  :root {
+    --cr-bg-0: #0A0E1A;
+    --cr-bg-1: #0b1420;
+    --cr-bg-2: #06111d;
+    --cr-bg-glass: rgba(6, 17, 29, .92);
+    --cr-line-1: rgba(103, 232, 249, .18);
+    --cr-line-2: rgba(103, 232, 249, .35);
+    --cr-accent: #67e8f9;
+    --cr-accent-dim: rgba(103, 232, 249, .6);
+    --cr-mint: #5cffb1;
+    --cr-gold: #fde047;
+    --cr-danger: #f87171;
+    --cr-violet: #f5d0fe;
+    --cr-text-hi: #D4E8EE;
+    --cr-text-md: #cbd5e1;
+    --cr-text-lo: #94a3b8;
+    --cr-text-dim: #64748b;
+    --cr-radius: 0.75rem;
+    --cr-gap: 0.75rem;
+  }
+
+  html { color-scheme: dark; font-size: 16px; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 1.5rem;
+    background: var(--cr-bg-0);
+    color: var(--cr-text-hi);
+    font-family: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+    font-size: 0.875rem; line-height: 1.6;
+  }
+
+  h1 { font-size: 1.375rem; margin: 0 0 0.25rem; color: var(--cr-accent); letter-spacing: .06em; }
+  h2 { font-size: 1rem; margin: 2rem 0 0.75rem; color: var(--cr-accent-dim);
+       border-bottom: 1px solid var(--cr-line-1); padding-bottom: 0.375rem; letter-spacing: .1em; }
+  .note { color: var(--cr-text-lo); font-size: 0.8125rem; margin: 0 0 0.75rem; }
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--cr-gap); margin-bottom: var(--cr-gap); }
+  .col { display: flex; flex-direction: column; gap: 0.5rem; }
+
+  /* ==== 按钮 ==== */
+  .ui-button {
+    display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem;
+    min-height: 2.75rem; padding: 0 1.25rem;
+    font: inherit; font-size: 1rem;
+    color: var(--cr-text-hi); background: rgba(11, 20, 32, .9);
+    border: 1px solid var(--cr-line-2); border-radius: var(--cr-radius);
+    cursor: pointer; white-space: nowrap;
+    transition: background .15s, border-color .15s, transform .1s;
+  }
+  .ui-button:hover { border-color: var(--cr-accent); background: rgba(103, 232, 249, .08); }
+  .ui-button:active { transform: translateY(1px); }
+  .ui-button.primary { border-color: var(--cr-accent); color: var(--cr-bg-0); background: var(--cr-accent); }
+  .ui-button.primary:hover { background: #8df1ff; }
+  .ui-button.danger { border-color: var(--cr-danger); color: var(--cr-danger); }
+  .ui-button.gold { border-color: var(--cr-gold); color: var(--cr-gold); }
+  .ui-button.mint { border-color: var(--cr-mint); color: var(--cr-mint); }
+  .ui-button.ghost { border-color: transparent; background: transparent; color: var(--cr-text-lo); }
+  .ui-button.block { width: 100%; }
+  .ui-button[disabled] { opacity: .4; cursor: not-allowed; }
+
+  /* ==== 页签 ==== */
+  .ui-tabs { display: flex; gap: 0.5rem; overflow-x: auto; padding-bottom: 0.25rem; }
+  .ui-tabs .ui-button { min-height: 2.75rem; padding: 0 1rem; }
+  .ui-tabs .ui-button[aria-selected="true"] { border-color: var(--cr-accent); color: var(--cr-accent); background: rgba(103, 232, 249, .12); }
+
+  /* ==== 面板骨架 ==== */
+  .ui-panel {
+    width: min(34rem, 100%); background: var(--cr-bg-1);
+    border: 1px solid var(--cr-line-1); border-radius: var(--cr-radius);
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  .ui-panel > h1 { font-size: 1.0625rem; margin: 0; padding: 0.75rem 1.125rem;
+    background: var(--cr-bg-glass); border-bottom: 1px solid var(--cr-line-1); }
+  .ui-panel-scroll { padding: 0.75rem 1.125rem; max-height: 16rem; overflow-y: auto; }
+  .ui-actions { display: flex; gap: 0.5rem; padding: 0.625rem 1.125rem;
+    border-top: 1px solid var(--cr-line-1); background: var(--cr-bg-glass); }
+  .ui-actions .ui-button { flex: 1 1 0; }
+
+  /* ==== 设置行 ==== */
+  .setting-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 0.5rem;
+    min-height: 2.75rem; padding: 0 0.5625rem; border-radius: 0.5rem;
+  }
+  .setting-row:nth-child(odd) { background: rgba(103, 232, 249, .04); }
+  .setting-label { font-size: 0.875rem; color: var(--cr-text-md); }
+  .setting-value { min-width: 6rem; text-align: center; font-size: 0.875rem;
+    color: var(--cr-accent); border: 1px solid var(--cr-line-1); border-radius: 0.4375rem; padding: 0.4375rem 0.5625rem; }
+  .ui-hint { font-size: 0.8125rem; color: var(--cr-text-dim); }
+
+  /* ==== 事件选项 ==== */
+  .event-option { display: flex; flex-direction: column; gap: 0.25rem;
+    min-height: 3rem; padding: 0.75rem; text-align: left;
+    background: rgba(11, 20, 32, .9); border: 1px solid var(--cr-line-1);
+    border-radius: 0.5rem; color: var(--cr-text-md); font: inherit; cursor: pointer; }
+  .event-option:hover { border-color: var(--cr-accent); }
+  .event-option b { color: var(--cr-violet); font-weight: 600; }
+  .event-option small { color: var(--cr-text-dim); }
+
+  /* ==== 徽章 / 稀有度 ==== */
+  .chip { display: inline-flex; align-items: center; gap: 0.3125rem;
+    padding: 0.1875rem 0.5rem; border-radius: 62.4375rem;
+    font-size: 0.75rem; border: 1px solid var(--cr-line-1); color: var(--cr-text-lo); }
+  .chip.common { border-color: var(--cr-line-2); color: var(--cr-text-hi); }
+  .chip.rare { border-color: var(--cr-accent); color: var(--cr-accent); }
+  .chip.epic { border-color: #c084fc; color: #c084fc; }
+  .chip.warn { border-color: var(--cr-gold); color: var(--cr-gold); }
+  .chip.bad { border-color: var(--cr-danger); color: var(--cr-danger); }
+  .chip.good { border-color: var(--cr-mint); color: var(--cr-mint); }
+
+  /* ==== 键值行 ==== */
+  .kv { display: flex; align-items: baseline; justify-content: space-between;
+    gap: 0.5rem; padding: 0.3125rem 0; font-size: 0.875rem; }
+  .kv span { color: var(--cr-text-lo); }
+  .kv b { color: var(--cr-text-hi); font-weight: 600; }
+
+  /* ==== 状态条 ==== */
+  .bar { height: 0.5rem; border-radius: 62.4375rem; background: rgba(103, 232, 249, .1); overflow: hidden; }
+  .bar > i { display: block; height: 100%; border-radius: inherit; background: var(--cr-accent); }
+  .bar.mint > i { background: var(--cr-mint); }
+  .bar.gold > i { background: var(--cr-gold); }
+  .bar.bad > i { background: var(--cr-danger); }
+
+  /* ==== Toast / 状态点 ==== */
+  .toast { padding: 0.5rem 0.75rem; border-radius: 0.5rem;
+    background: var(--cr-bg-glass); border: 1px solid var(--cr-line-1); font-size: 0.8125rem; }
+  .dot { display: inline-block; width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--cr-mint); }
+  .dot.warn { background: var(--cr-gold); }
+  .dot.bad { background: var(--cr-danger); }
+
+  .swatch { display: flex; align-items: center; gap: 0.5rem; font-size: 0.75rem; color: var(--cr-text-lo); }
+  .swatch i { width: 1.25rem; height: 1.25rem; border-radius: 0.25rem; border: 1px solid var(--cr-line-1); }
+</style>
+</head>
+<body>
+  <h1>临界反应 · UI Kit</h1>
+  <p class="note">所有组件共用 <code>index.html</code> 的 <code>--cr-*</code> 设计令牌。改样式后打开本页目视一遍，再跑 <code>node tools/ui-layout-check.mjs</code> 量几何与触控。</p>
+
+  <h2>色板令牌</h2>
+  <div class="row">
+    <span class="swatch"><i style="background:var(--cr-bg-0)"></i>bg-0</span>
+    <span class="swatch"><i style="background:var(--cr-bg-1)"></i>bg-1</span>
+    <span class="swatch"><i style="background:var(--cr-bg-2)"></i>bg-2</span>
+    <span class="swatch"><i style="background:var(--cr-accent)"></i>accent</span>
+    <span class="swatch"><i style="background:var(--cr-mint)"></i>mint</span>
+    <span class="swatch"><i style="background:var(--cr-gold)"></i>gold</span>
+    <span class="swatch"><i style="background:var(--cr-danger)"></i>danger</span>
+    <span class="swatch"><i style="background:var(--cr-violet)"></i>violet</span>
+  </div>
+
+  <h2>按钮</h2>
+  <div class="row">
+    <button class="ui-button primary">主要</button>
+    <button class="ui-button">次要</button>
+    <button class="ui-button mint">正向</button>
+    <button class="ui-button gold">警告</button>
+    <button class="ui-button danger">危险</button>
+    <button class="ui-button ghost">幽灵</button>
+    <button class="ui-button" disabled>禁用</button>
+  </div>
+  <div class="row"><button class="ui-button primary block">整宽主按钮（48px 高 / 16px 字）</button></div>
+
+  <h2>页签</h2>
+  <div class="ui-tabs">
+    <button class="ui-button" aria-selected="true">画面</button>
+    <button class="ui-button">声音</button>
+    <button class="ui-button">操作</button>
+    <button class="ui-button">游戏性</button>
+    <button class="ui-button">开发者</button>
+  </div>
+
+  <h2>面板骨架（全屏抽屉：固定标题 / 滚动内容 / 固定操作条）</h2>
+  <div class="ui-panel">
+    <h1>设置</h1>
+    <div class="ui-panel-scroll">
+      <div class="setting-row"><span class="setting-label">渲染分辨率</span><span class="setting-value">原生 1:1</span></div>
+      <div class="setting-row"><span class="setting-label">战斗帧率上限</span><span class="setting-value">无上限</span></div>
+      <div class="setting-row"><span class="setting-label">光影质量</span><span class="setting-value">高</span></div>
+      <div class="setting-row"><span class="setting-label">Bloom 光晕</span><span class="setting-value">开</span></div>
+      <p class="ui-hint">提示：改完立即生效，不需要重启。</p>
+    </div>
+    <div class="ui-actions">
+      <button class="ui-button">关闭</button>
+      <button class="ui-button primary">应用</button>
+    </div>
+  </div>
+
+  <h2>事件选项</h2>
+  <div class="col">
+    <button class="event-option"><b>注入电子</b><small>温度 −8° · 催化层 +1</small></button>
+    <button class="event-option"><b>拆解样本</b><small>+18 样本 · 每局一次</small></button>
+    <button class="event-option"><b>离开</b><small>不改变任何状态</small></button>
+  </div>
+
+  <h2>徽章 / 稀有度</h2>
+  <div class="row">
+    <span class="chip">普通</span>
+    <span class="chip common">白</span>
+    <span class="chip rare">稀有</span>
+    <span class="chip epic">史诗</span>
+    <span class="chip good">就绪</span>
+    <span class="chip warn">高温</span>
+    <span class="chip bad">危险</span>
+  </div>
+
+  <h2>键值行与状态条</h2>
+  <div class="ui-panel">
+    <h1>状态</h1>
+    <div class="ui-panel-scroll">
+      <div class="kv"><span>价电子</span><b>3 / 3</b></div>
+      <div class="kv"><span>单电子电荷</span><b>36 / 36</b></div>
+      <div class="kv"><span>护盾电子</span><b>2</b></div>
+      <div class="kv"><span>温度</span><b>42°</b></div>
+      <div class="bar"><i style="width:72%"></i></div>
+      <div class="bar mint"><i style="width:48%"></i></div>
+      <div class="bar gold"><i style="width:86%"></i></div>
+      <div class="bar bad"><i style="width:22%"></i></div>
+    </div>
+  </div>
+
+  <h2>Toast 与状态点</h2>
+  <div class="row">
+    <span class="toast"><span class="dot"></span> 反应触发 · 温度上升</span>
+    <span class="toast"><span class="dot warn"></span> 接近熔毁</span>
+    <span class="toast"><span class="dot bad"></span> 电子不足</span>
+  </div>
+</body>
+</html>
