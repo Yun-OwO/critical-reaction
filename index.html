@@ -1279,6 +1279,122 @@
         .ui-tabs .ui-button { min-height: 44px; }
       }
 
+
+      /* =====================================================================
+         移动端全屏面板（用户 m18216）
+         ---------------------------------------------------------------------
+         要求：移动端 HTML UI 尽量无裁剪、易操作、不 overflow、不相互遮挡、
+         不加多余信息和操作；减少「窗口/面板」感，改为更接近商业游戏质量的
+         全屏化、风格化、逻辑性、易懂性、符号化界面。
+         做法：小屏/触屏上一律把浮窗改成**全屏抽屉**——顶部固定标题条、中部
+         滚动内容、底部固定操作条；去掉装饰性斜切（clip-path 会咬到文字）、
+         去掉冗余说明行与提示行，把原先为「点空白关闭」预留的左右 112px 还
+         给内容。桌面端不受影响（媒体查询只在触屏或短屏生效）。
+         ===================================================================== */
+      @media (pointer: coarse), (max-height: 560px), (max-width: 1000px) {
+        /* hidden 属性必须继续生效：下面把 display 改成了 flex */
+        .ui-panel[hidden] { display: none !important; }
+
+        .ui-panel,
+        .status-panel,
+        .event-panel,
+        .report-panel {
+          position: fixed;
+          inset: 0;
+          width: 100vw;
+          height: 100vh;
+          max-width: none;
+          max-height: none;
+          margin: 0;
+          padding: 0;
+          border: none;
+          border-radius: 0;
+          clip-path: none;
+          display: flex;
+          flex-direction: column;
+          overflow: hidden;
+          backdrop-filter: none;
+          -webkit-backdrop-filter: none;
+        }
+
+        /* 统一标题条 */
+        .ui-panel > h1,
+        .status-head,
+        .event-title {
+          flex: 0 0 auto;
+          margin: 0;
+          padding: 12px 18px;
+          font-size: 17px;
+          line-height: 1.25;
+          border-bottom: 1px solid rgba(103, 232, 249, .18);
+          background: rgba(6, 17, 29, .92);
+        }
+        .event-title { border-bottom: none; padding-bottom: 6px; }
+
+        /* 去掉冗余说明与提示（用户：不加多余信息和操作） */
+        .ui-panel > p,
+        .ui-hint { display: none; }
+
+        /* 滚动区吃满剩余空间 */
+        .ui-panel-scroll,
+        #status-panel-body,
+        .event-options {
+          flex: 1 1 auto;
+          min-height: 0;
+          overflow-y: auto;
+          overflow-x: hidden;
+          padding: 12px 18px;
+          -webkit-overflow-scrolling: touch;
+        }
+        .report-panel {
+          justify-content: flex-start;
+          padding: 18px;
+          overflow-y: auto;
+        }
+
+        /* 底部固定操作条 */
+        .ui-actions {
+          flex: 0 0 auto;
+          padding: 10px 18px calc(10px + env(safe-area-inset-bottom, 0px));
+          border-top: 1px solid rgba(103, 232, 249, .18);
+          background: rgba(6, 17, 29, .92);
+        }
+        .ui-actions .ui-button { width: 100%; min-height: 48px; font-size: 16px; }
+
+        /* 事件面板：标题/气氛/结果/页脚各自固定，选项区滚动 */
+        .event-panel > .event-flavor { flex: 0 0 auto; padding: 0 18px 8px; margin: 0; }
+        .event-panel > .event-option-result { flex: 0 0 auto; padding: 0 18px; }
+        .event-panel > .event-foot { flex: 0 0 auto; padding: 0 18px 8px; }
+        .event-close {
+          flex: 0 0 auto;
+          margin: 10px 18px calc(10px + env(safe-area-inset-bottom, 0px));
+          min-height: 48px;
+          font-size: 16px;
+        }
+
+        /* 触控目标下限（物理 48px ≈ 8.5mm @dpr2.75） */
+        .ui-button,
+        .event-option,
+        .ui-tabs .ui-button { min-height: 48px; font-size: 16px; }
+        .setting-row { min-height: 48px; }
+
+        /* 设置页签横向滚动，不再挤压换行 */
+        .ui-tabs {
+          display: flex;
+          flex-wrap: nowrap;
+          gap: 8px;
+          overflow-x: auto;
+          padding-bottom: 4px;
+        }
+        .ui-tabs .ui-button { flex: 0 0 auto; padding: 0 16px; white-space: nowrap; }
+
+        /* 祝福三选一：卡片可滚动 */
+        #upgrade-cards { max-height: calc(100vh - 190px); overflow-y: auto; }
+
+        /* 全屏按钮在移动端已是全屏状态，去掉多余操作 */
+        #btn-fullscreen { display: none; }
+      }
+
     </style>
   </head>
   <body>
