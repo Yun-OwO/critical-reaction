@@ -1291,7 +1291,9 @@
          去掉冗余说明行与提示行，把原先为「点空白关闭」预留的左右 112px 还
          给内容。桌面端不受影响（媒体查询只在触屏或短屏生效）。
          ===================================================================== */
-      @media (pointer: coarse), (max-height: 560px), (max-width: 1000px) {
+      /* 全屏抽屉布局：不再按视口条件区分（用户 2026-11-09「减少用窗口、面板，全屏化」，PC 同步）。
+         参考项目 Stronghold-Protocol 的做法是全屏分屏 + 顶部标题条 + 中段滚动 + 底部操作条。 */
+      @media all {
         /* hidden 属性必须继续生效：下面把 display 改成了 flex */
         .ui-panel[hidden] { display: none !important; }
 
@@ -1360,6 +1362,18 @@
           background: rgba(6, 17, 29, .92);
         }
         .ui-actions .ui-button { width: 100%; min-height: 48px; font-size: 16px; }
+
+        /* 宽屏（PC）：抽屉仍然全屏，但正文列收窄并居中，避免一行文字横跨 1920px */
+        @media (min-width: 1100px), (min-height: 700px) {
+          .ui-panel-scroll,
+          #status-panel-body,
+          .event-options { max-width: 1080px; width: 100%; margin: 0 auto; }
+          .ui-panel > h1,
+          .status-head,
+          .event-title { padding-left: max(18px, calc((100vw - 1080px) / 2)); padding-right: max(18px, calc((100vw - 1080px) / 2)); }
+          .ui-actions { padding-left: max(18px, calc((100vw - 1080px) / 2)); padding-right: max(18px, calc((100vw - 1080px) / 2)); }
+          .report-panel { padding: 24px max(18px, calc((100vw - 720px) / 2)); }
+        }
 
         /* 事件面板：标题/气氛/结果/页脚各自固定，选项区滚动 */
         .event-panel > .event-flavor { flex: 0 0 auto; padding: 0 18px 8px; margin: 0; }
