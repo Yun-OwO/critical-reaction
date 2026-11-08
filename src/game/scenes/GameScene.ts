@@ -136,8 +136,12 @@ interface RuntimeEnemy {
   readonly electronCapacity: number;
   speed: number;
   kind: EnemyKind;
-  /** 多层电子可视圆点（层数只影响生成时的电子数，不再承载独立血量）。 */
+  /** 多层电子可视圆点：剩余层数 = 未被打空的层，打空一层就销毁一颗。 */
   layerPips: MemberSprite[];
+  /** 剩余层数（含当前正在打的那层）；归零即死。 */
+  layersLeft: number;
+  /** 每层的电子段大小（总电子数按层均分，层尽才死 —— m18101）。 */
+  layerSize: number;
   /** 敌人光晕色（击杀残渣/碎屑取色用；原先读 glow.fillColor，成员位后改走这里）。 */
   glowTint: number;
   attackTimer: number;
@@ -402,6 +406,12 @@ interface OrbitRing {
   /** 用户 m18021 第 2 条：轨道面的第二相位（缓慢进动）与其角速度，驱动卫星的 z 分量。 */
   tiltPhase: number;
   tiltSpeed: number;
+  /**
+   * 卫星沿轨道累积的行程（弧度）。必须用累加 dt 而不是 `this.time.now`：
+   * 定格（update 早退）期间 dt 停走而墙钟继续前进，用 time.now 会让电子每次命中后
+   * 相对轨道环跳一下，久战错位（用户 m18101「圈的旋转还没和电子同步」）。
+   */
+  travel: number;
   graphics: Phaser.GameObjects.Graphics;
 }
 
@@ -2094,9 +2104,9 @@ export class GameScene extends Phaser.Scene {
     // 卫星的 z 分量由它缓慢进动，电子因此能绕到角色「身后/身前」（三轴观感）；
     // 三条环快慢/方向各不相同，避免同拍。仍守 R25：z 只做投影，不引入自由 3D。
     const configs = [
-      { radius: 96, tiltX: 0.42, spinSpeed: 0.55, speed: 1.6, phase: 0, tiltPhase: 0, tiltSpeed: 0.19 },
-      { radius: 72, tiltX: 1.08, spinSpeed: -0.85, speed: 2.4, phase: 2.1, tiltPhase: 1.9, tiltSpeed: -0.27 },
-      { radius: 112, tiltX: 0.78, spinSpeed: 0.32, speed: 1.05, phase: 4.3, tiltPhase: 3.7, tiltSpeed: 0.13 }
+      { radius: 96, tiltX: 0.42, spinSpeed: 0.55, speed: 1.6, phase: 0, tiltPhase: 0, tiltSpeed: 0.19, travel: 0 },
+      { radius: 72, tiltX: 1.08, spinSpeed: -0.85, speed: 2.4, phase: 2.1, tiltPhase: 1.9, tiltSpeed: -0.27, travel: 0 },
+      { radius: 112, tiltX: 0.78, spinSpeed: 0.32, speed: 1.05, phase: 4.3, tiltPhase: 3.7, tiltSpeed: 0.13, travel: 0 }
     ];
     // 三条环共用**一个** Graphics（M3a：Graphics ≈0.28ms/对象，且每帧
     // clear+strokePoints 重三角化；合并后一次 clear 画三条投影环，3 对象 → 1）
@@ -2235,6 +2245,8 @@ export class GameScene extends Phaser.Scene {
     if (this.orbitRings.length > 0) this.orbitRings[0].graphics.clear();
     this.orbitRings.forEach((ring) => {
       ring.spin += ring.spinSpeed * params.spinMultiplier * dt;
+      // 卫星行程与环用同一套 dt 累加（m18101）：定格期间一起停、结束后一起走，永不错位
+      ring.travel += ring.speed * dt;
       // 用户 m18021 第 2 条：轨道面进动相位（驱动卫星的 z 分量）
       ring.tiltPhase += ring.tiltSpeed * dt;
       ring.graphics.lineStyle(2.5, lineColor, params.lineAlpha);
@@ -2263,7 +2275,7 @@ export class GameScene extends Phaser.Scene {
       }
       const ring = this.orbitRings[satIndex % this.orbitRings.length];
       // 同环上的卫星按可见数均分相位，多颗电子不叠影
-      const angle = this.time.now * 0.001 * ring.speed + ring.phase + (satIndex * Math.PI * 2) / Math.max(visibleCount, 1);
+      const angle = ring.travel + ring.phase + (satIndex * Math.PI * 2) / Math.max(visibleCount, 1);
       const p = this.projectOrbit(ring, angle);
       // 用户 m18021 第 2 条：三轴环绕的 z 分量。第二相位（tiltPhase）缓慢进动 →
       // 电子能绕到角色身后/身前。z 只做「投影」：上下偏移 + 缩放 + 透明度 + 深度层级，
@@ -2441,11 +2453,15 @@ export class GameScene extends Phaser.Scene {
       this.tweens.add({ targets: eliteRing, angle: 405, duration: 3600, repeat: -1, ease: 'Linear' });
       this.feedbackPop(pos.x, pos.y - size, 0xFFB020, 1);
     }
+    // 多层电子（m18101）：把总电子数按层均分成若干段，打空一段只消耗一层并回满该段。
+    const layerSize = Math.max(1, Math.ceil(orbit.count / layers));
     this.enemies.push({
       view,
       aura,
       glow,
       glowTint: glowColor,
+      layersLeft: layers,
+      layerSize,
       // 纯电子生命：电子数由类型/层数/难度档位换算，轨道是唯一数据源
       get electrons() { return orbit.count; },
       get electronCapacity() { return orbit.capacity; },
@@ -6955,11 +6971,28 @@ export class GameScene extends Phaser.Scene {
   }
 
   /**
-   * 轨道电子归零 / 惰化后的统一死亡入口。
-   * 名字保留以兼容既有调用点（历史语义是「破一层或击杀」）；
-   * 纯电子体系下多层怪的生命已由电子数表达，这里只做死亡。
+   * 轨道电子归零 / 惰化后的统一入口：**先破层，层尽才死**。
+   *
+   * 用户 m18101「多层电子似乎未生效，打完一层怪就死了」：纯电子体系重构时这里被简化成
+   * 直接 kill，但 `spawnEnemy` 仍在头顶按层数生成 pip —— 视觉说有 2~3 层、实际只有一个
+   * 电子池。现在把总电子按层均分成若干段（`layerSize`）：打空一段就消耗一层、把电子
+   * 回满到该段大小，并销毁一颗 pip；`layersLeft` 归零才真正死亡。
    */
   private breakLayerOrKill(target: RuntimeEnemy): void {
+    if (target.layersLeft > 1) {
+      target.layersLeft -= 1;
+      target.orbit.count = Math.min(target.orbit.capacity, target.layerSize);
+      const pip = target.layerPips.pop();
+      if (pip) pip.destroy();
+      this.pulseEnemyOrbit(target);
+      this.shatterAt(target.view.x, target.view.y, target.glowTint, 16, { size: 84, life: 0.4, speed: 2.8, up: 0.6 });
+      this.playSfx('hit-heavy', 0.7);
+      this.cameraShake(90, 0.0026);
+      hapticStrike('heavy');
+      // 破层给 0.25s 僵直：让玩家看清「这一层破了、怪还在」
+      target.stunTimer = Math.max(target.stunTimer, 0.25);
+      return;
+    }
     this.killEnemy(target, target.view.x, target.view.y);
   }
 
