@@ -145,6 +145,16 @@ export const BALANCE = {
     specialMaxConsume: 3,
     /** 基础攻击间隔（秒）：所有武器冷却的单一真相源 */
     baseAttackInterval: 0.4,
+    /**
+     * 用户 m18021 第 3 条：武器攻击 CD 的手感修正（与 baseAttackInterval 一起构成 CD 的单一真相源）。
+     * 依据：近战要贴身缠斗、吃接触伤害的风险更高，给更快的出手（×0.85）；
+     * 远程能先拉开距离再输出，用略慢的节奏（×1.1）补偿射程与安全边际。
+     * weapons.ts 的 cooldown = baseAttackInterval × 本表对应项；attack() 再乘玩家冷却缩减。
+     */
+    weaponCooldownMult: {
+      melee: 0.85,
+      ranged: 1.1
+    },
     /** 基础自由电子上限（商店扩容 +1×2，硬上限 = MAX_FREE_DOTS 6） */
     baseFreeElectrons: 5,
     runawayFullRatio: 0.8,

@@ -374,6 +374,13 @@ const EXTRACT_H = 232;
  * 两处都集中在 `shatterAt` 里，所有调用点自动跟着变，不必逐个改数字。
  */
 const SHATTER_SPREAD_SCALE = 2;
+/**
+ * 用户 m18021 第 2 条：玩家卫星三轴环绕的 z 分量参数。
+ * 相对轨道半径的比例、每颗卫星的相位步进（rad）、投影到屏幕 y 的系数（2:1 菱形等距）。
+ */
+const ORBIT_Z_RATIO = 0.55;
+const ORBIT_Z_PHASE_STEP = 1.7;
+const ORBIT_Z_Y_RATIO = 0.5;
 /** 单粒子的线性缩放（面积 +100% ⇒ 线性 ×√2）。 */
 const SHATTER_PARTICLE_SCALE = 0.9 * Math.SQRT2;
 
@@ -392,6 +399,9 @@ interface OrbitRing {
   spinSpeed: number;
   speed: number;
   phase: number;
+  /** 用户 m18021 第 2 条：轨道面的第二相位（缓慢进动）与其角速度，驱动卫星的 z 分量。 */
+  tiltPhase: number;
+  tiltSpeed: number;
   graphics: Phaser.GameObjects.Graphics;
 }
 
@@ -2080,10 +2090,13 @@ export class GameScene extends Phaser.Scene {
 
   private createOrbitSystem(): void {
     const profile = getVisualProfile();
+    // 用户 m18021 第 2 条：每条轨道多一个 tiltPhase/tiltSpeed —— 轨道面的第二相位。
+    // 卫星的 z 分量由它缓慢进动，电子因此能绕到角色「身后/身前」（三轴观感）；
+    // 三条环快慢/方向各不相同，避免同拍。仍守 R25：z 只做投影，不引入自由 3D。
     const configs = [
-      { radius: 96, tiltX: 0.42, spinSpeed: 0.55, speed: 1.6, phase: 0 },
-      { radius: 72, tiltX: 1.08, spinSpeed: -0.85, speed: 2.4, phase: 2.1 },
-      { radius: 112, tiltX: 0.78, spinSpeed: 0.32, speed: 1.05, phase: 4.3 }
+      { radius: 96, tiltX: 0.42, spinSpeed: 0.55, speed: 1.6, phase: 0, tiltPhase: 0, tiltSpeed: 0.19 },
+      { radius: 72, tiltX: 1.08, spinSpeed: -0.85, speed: 2.4, phase: 2.1, tiltPhase: 1.9, tiltSpeed: -0.27 },
+      { radius: 112, tiltX: 0.78, spinSpeed: 0.32, speed: 1.05, phase: 4.3, tiltPhase: 3.7, tiltSpeed: 0.13 }
     ];
     // 三条环共用**一个** Graphics（M3a：Graphics ≈0.28ms/对象，且每帧
     // clear+strokePoints 重三角化；合并后一次 clear 画三条投影环，3 对象 → 1）
@@ -2222,6 +2235,8 @@ export class GameScene extends Phaser.Scene {
     if (this.orbitRings.length > 0) this.orbitRings[0].graphics.clear();
     this.orbitRings.forEach((ring) => {
       ring.spin += ring.spinSpeed * params.spinMultiplier * dt;
+      // 用户 m18021 第 2 条：轨道面进动相位（驱动卫星的 z 分量）
+      ring.tiltPhase += ring.tiltSpeed * dt;
       ring.graphics.lineStyle(2.5, lineColor, params.lineAlpha);
       // 复用预分配的点数组，避免每帧分配 3×(segments+1) 个 Vector2
       if (this.orbitPts.length !== this.orbitSegments + 1) {
@@ -2250,26 +2265,32 @@ export class GameScene extends Phaser.Scene {
       // 同环上的卫星按可见数均分相位，多颗电子不叠影
       const angle = this.time.now * 0.001 * ring.speed + ring.phase + (satIndex * Math.PI * 2) / Math.max(visibleCount, 1);
       const p = this.projectOrbit(ring, angle);
-      const depthScale = 0.8 + ((p.z / ring.radius) + 1) * 0.35;
+      // 用户 m18021 第 2 条：三轴环绕的 z 分量。第二相位（tiltPhase）缓慢进动 →
+      // 电子能绕到角色身后/身前。z 只做「投影」：上下偏移 + 缩放 + 透明度 + 深度层级，
+      // 不引入真实透视（保持 R25 的 2:1 菱形等距世界）。zN ∈ [-0.55, 0.55]。
+      const zOff = Math.sin(ring.tiltPhase + satIndex * ORBIT_Z_PHASE_STEP) * ring.radius * ORBIT_Z_RATIO;
+      const zN = zOff / ring.radius;
+      const depthScale = (0.8 + ((p.z / ring.radius) + 1) * 0.35) * (1 + zN * 0.25);
       const targetX = cx + p.x + jx;
-      const targetY = cy + p.y + jy;
+      const targetY = cy + p.y + jy + zOff * ORBIT_Z_Y_RATIO;
       const smooth = 0.35;
       this.glowSmoothX[satIndex] += (targetX - this.glowSmoothX[satIndex]) * smooth;
       this.glowSmoothY[satIndex] += (targetY - this.glowSmoothY[satIndex]) * smooth;
       const gx = this.glowSmoothX[satIndex];
       const gy = this.glowSmoothY[satIndex];
-      const a = sat.alpha;
+      // 用户 m18021 第 2 条：身后（zN<0）更淡、身前更实 —— 近实远虚的深度线索
+      const a = sat.alpha * (0.75 + 0.25 * (1 + zN));
       sat.electron
         .setVisible(true)
         .setPosition(targetX, targetY)
-        .setDepth(p.z > 0 ? 7 : -4)
+        .setDepth(p.z + zOff > 0 ? 7 : -4)
         .setScale(depthScale * params.electronScale)
         .setAlpha(a)
         .setFillStyle(flicker ? 0xffffff : 0xfde047);
       sat.glow
         .setVisible(true)
         .setPosition(gx, gy)
-        .setDepth(p.z > 0 ? 6 : -3)
+        .setDepth(p.z + zOff > 0 ? 6 : -3)
         .setScale(depthScale * params.electronScale * 1.08)
         .setFillStyle(this.orbitColor, quality.glowAlpha * 0.35)
         .setAlpha(quality.bloomEnabled ? a * quality.glowAlpha * 0.6 : 0);
@@ -2277,7 +2298,7 @@ export class GameScene extends Phaser.Scene {
         const enabled = quality.bloomEnabled && index < quality.glowLayers;
         glow.setVisible(true)
           .setPosition(gx, gy)
-          .setDepth(p.z > 0 ? 5 : -2)
+          .setDepth(p.z + zOff > 0 ? 5 : -2)
           .setScale(depthScale * params.electronScale * (1.08 + index * 0.25))
           .setFillStyle(this.orbitColor, quality.glowAlpha * (0.25 - index * 0.08))
           .setAlpha(enabled ? a * quality.glowAlpha * 0.4 / (index + 1.8) : 0);
@@ -2286,13 +2307,13 @@ export class GameScene extends Phaser.Scene {
       sat.innerHalo
         .setVisible(true)
         .setPosition(gx, gy)
-        .setDepth(p.z > 0 ? 5 : -2)
+        .setDepth(p.z + zOff > 0 ? 5 : -2)
         .setScale(depthScale * params.electronScale * 0.85 * haloPulse)
         .setAlpha(quality.bloomEnabled ? a * 0.08 : 0);
       sat.outerHalo
         .setVisible(true)
         .setPosition(gx, gy)
-        .setDepth(p.z > 0 ? 4 : -3)
+        .setDepth(p.z + zOff > 0 ? 4 : -3)
         .setScale(depthScale * params.electronScale * (2.2 + 0.3 * Math.sin(this.time.now * 0.002 + satIndex)))
         .setAlpha(quality.bloomEnabled ? a * 0.05 : 0);
     });
@@ -4861,6 +4882,8 @@ export class GameScene extends Phaser.Scene {
     const wmods = this.weaponMods;
     // 祝福「催化加速」+ 遗物「催化剂碎片(冷却) / 共价键手套(攻速)」+ 装备(靴子) + §2.1 还原态（自由电子冷却缩减）
     const speedPct = Math.min(80, this.boonCdReduction + this.relicCdReduction + this.relicAtkSpeedBonus + this.electronState.cdReduction + this.gearCdReduction * 100);
+    // 用户 m18021 第 3 条：攻击 CD 的唯一来源是 balance 表 —— weapon.cooldown 已由
+    // BALANCE.combat.baseAttackInterval × weaponCooldownMult[type] 推出（见 weapons.ts）。
     this.attackTimer = weapon.cooldown * (1 - speedPct / 100) * wmods.cooldownMult;
     // §2.1 氧化态（失去价电子提升出伤） × §7 武器等级/形态 × 攻/防模式倾向 × 装备(核心)
     const modeMult = gameState.mode === 'oxidized' ? wmods.oxidizeMult : wmods.reduceMult;
@@ -5174,11 +5197,12 @@ export class GameScene extends Phaser.Scene {
     const h = 190;
     const wx = px + Math.cos(aimAngle) * 175;
     const wy = py + Math.sin(aimAngle) * 175;
-    const view = this.add.rectangle(wx, wy, w, h, 0x67e8f9, 0.12)
+    // 用户 m18021 第 1 条：护盾墙由 updateShieldWalls 回收（位于 update() 早退之后）；补墙钟兜底。
+    const view = this.ephemeralFx(this.add.rectangle(wx, wy, w, h, 0x67e8f9, 0.12)
       .setStrokeStyle(3, 0x67e8f9, 0.8)
       .setBlendMode(Phaser.BlendModes.ADD)
       .setDepth(90)
-      .setRotation(angle);
+      .setRotation(angle), seconds * 1000 + 500);
     this.tweens.add({ targets: view, alpha: { from: 0, to: 1 }, duration: 140 });
     this.shieldWalls.push({ x: wx, y: wy, angle, halfW: w / 2, halfH: h / 2, view, ttl: seconds });
     this.tweens.add({
@@ -6760,8 +6784,11 @@ export class GameScene extends Phaser.Scene {
 
   /** 生成一对已脱离轨道的电子对，互绕漂浮，存在时间结束后自动破碎。 */
   private spawnReactionPair(x: number, y: number): void {
-    const mine = this.add.circle(x, y, 4.5, 0xfde047).setBlendMode(Phaser.BlendModes.ADD).setDepth(6);
-    const theirs = this.add.circle(x, y, 4.5, 0xff5c7a).setBlendMode(Phaser.BlendModes.ADD).setDepth(6);
+    // 用户 m18021 第 1 条：登记墙钟兜底。电子对的常规销毁挂在 updateReactionPairs 上，
+    // 而它排在 update() 的 playerDying / 升级选卡早退之后 —— 早退时这两个圆会永久留在显示列表。
+    const pairTtl = ELECTRON_PAIR_LIFETIME * 1000 + 600;
+    const mine = this.ephemeralFx(this.add.circle(x, y, 4.5, 0xfde047).setBlendMode(Phaser.BlendModes.ADD).setDepth(6), pairTtl);
+    const theirs = this.ephemeralFx(this.add.circle(x, y, 4.5, 0xff5c7a).setBlendMode(Phaser.BlendModes.ADD).setDepth(6), pairTtl);
     this.reactionPairs.push({
       x,
       y,
@@ -7016,6 +7043,10 @@ export class GameScene extends Phaser.Scene {
     target.layerPips.forEach((pip) => pip.destroy());
     target.eliteRing?.destroy();
     target.eliteRing = null;
+    // 用户 m18021 第 1 条：精英怪的 view 是**真实 Image**（普通怪是 WorldLayer 成员位，
+    // 由世界层统一管理），击杀路径里只 setVisible(false)、没有任何销毁路径 ——
+    // 每次精英击杀都会在显示列表留下一个隐形对象（含 Glow 滤镜）。补墙钟兜底回收。
+    if (target.isElite) this.ephemeralFx(target.view as unknown as Phaser.GameObjects.Image, 1200);
     // 击杀专属音（计划 §5.2）：与普通命中分开，否则"打死了"没有确认感
     this.playSfx(target.isElite ? 'kill' : 'kill', target.isElite ? 0.8 : 0.6);
     target.aura.setVisible(false);
@@ -7432,10 +7463,11 @@ export class GameScene extends Phaser.Scene {
 
   /** 投掷炸弹：向落点抛出一枚炸弹，飞行到点后 AoE 爆炸伤害玩家。 */
   private throwBomb(fromX: number, fromY: number, toX: number, toY: number): void {
-    const view = this.add.circle(fromX, fromY, 9, 0x2f2f3a, 1)
-      .setStrokeStyle(2, 0xff4d6d, 0.95)
-      .setDepth(120);
     const total = 1.1;
+    // 用户 m18021 第 1 条：炸弹体由 updateBombs 回收（位于 update() 早退之后）；补墙钟兜底。
+    const view = this.ephemeralFx(this.add.circle(fromX, fromY, 9, 0x2f2f3a, 1)
+      .setStrokeStyle(2, 0xff4d6d, 0.95)
+      .setDepth(120), total * 1000 + 400);
     this.bombs.push({ view, fromX, fromY, toX, toY, ttl: total, total, radius: 130 });
     this.playTone(140, 0.1, 'square', 0.05);
   }
@@ -7470,8 +7502,10 @@ export class GameScene extends Phaser.Scene {
 
   /** 生成烟雾云：深色遮罩模糊玩家视野，持续 fadeOut。 */
   private spawnSmoke(x: number, y: number, radius = 230, ttl = 5): void {
-    const view = this.add.circle(x, y, radius, 0x0b1220, 0.42)
-      .setDepth(115);
+    // 用户 m18021 第 1 条：烟雾云由 updateSmokeClouds 回收，而它排在 update() 的早退之后；
+    // 补墙钟兜底，任何路径下都会销毁。
+    const view = this.ephemeralFx(this.add.circle(x, y, radius, 0x0b1220, 0.42)
+      .setDepth(115), ttl * 1000 + 400);
     this.smokeClouds.push({ view, ttl, maxTtl: ttl });
   }
 
@@ -7547,11 +7581,14 @@ export class GameScene extends Phaser.Scene {
 
   /** 生成一片持续结算的场地池（氧化雾 / 腐蚀酸池）：范围内每秒夺取 count 颗电子。 */
   private spawnMist(x: number, y: number, count: number, color = 0x67e8f9, radius = 70, ttl = 4.5): void {
-    const halo = this.add.circle(x, y, radius + 20, color, 0.1)
-      .setBlendMode(Phaser.BlendModes.ADD);
-    const view = this.add.circle(x, y, radius, color, 0.22)
+    // 用户 m18021 第 1 条：毒雾池由 updateMistPools 回收（位于 update() 早退之后），
+    // 且 mistPools 不在清场列表里 —— 给 view/halo 补墙钟兜底，保证任何路径下都会销毁。
+    const mistTtl = ttl * 1000 + 800;
+    const halo = this.ephemeralFx(this.add.circle(x, y, radius + 20, color, 0.1)
+      .setBlendMode(Phaser.BlendModes.ADD), mistTtl);
+    const view = this.ephemeralFx(this.add.circle(x, y, radius, color, 0.22)
       .setStrokeStyle(2.5, color, 0.75)
-      .setBlendMode(Phaser.BlendModes.ADD);
+      .setBlendMode(Phaser.BlendModes.ADD), mistTtl);
     this.mistPools.push({ view, halo, x, y, radius, ttl, maxTtl: ttl, tick: 0, count, color });
     this.tweens.add({ targets: [view, halo], scale: { from: 0.4, to: 1 }, alpha: { from: 0, to: 1 }, duration: 300, ease: 'Cubic.out' });
   }
@@ -8110,6 +8147,12 @@ export class GameScene extends Phaser.Scene {
     boss.view.setVisible(false);
     boss.aura.setVisible(false);
     boss.glow.setVisible(false);
+    // 用户 m18021 第 1 条：Boss 的 view/aura/glow 都是真实 GameObject，击败后只隐藏、无人销毁
+    //（清场只销毁 aura/glow/orbitRings，不清真实 Image 的 view/aura/glow）→ 补墙钟兜底，
+    // 2s 足够放完崩解演出再回收，避免每次 Boss 战都在显示列表留下隐形对象。
+    this.ephemeralFx(boss.view as unknown as Phaser.GameObjects.Image, 2000);
+    this.ephemeralFx(boss.aura as unknown as Phaser.GameObjects.Image, 2000);
+    this.ephemeralFx(boss.glow as unknown as Phaser.GameObjects.Image, 2000);
     boss.slamTelegraph?.destroy();
     boss.slamTelegraph = null;
     boss.orbitRings.forEach((ring) => ring.destroy());

@@ -56,7 +56,8 @@ export const weapons: WeaponData[] = [
     name: '铂电极光剑',
     type: 'melee',
     baseDamage: 22,
-    cooldown: BALANCE.combat.baseAttackInterval,
+    // 用户 m18021 第 3 条：CD 来自 balance 表（近战 ×0.85 → 0.34s）
+    cooldown: BALANCE.combat.baseAttackInterval * BALANCE.combat.weaponCooldownMult.melee,
     range: 400,
     description: '近战激光光剑，横扫切割',
     forms: [
@@ -83,7 +84,8 @@ export const weapons: WeaponData[] = [
     name: '反应炮',
     type: 'ranged',
     baseDamage: 18,
-    cooldown: BALANCE.combat.baseAttackInterval,
+    // 用户 m18021 第 3 条：CD 来自 balance 表（远程 ×1.1 → 0.44s）
+    cooldown: BALANCE.combat.baseAttackInterval * BALANCE.combat.weaponCooldownMult.ranged,
     range: 600,
     description: '快速放热弹，放热',
     forms: [

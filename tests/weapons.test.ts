@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { BALANCE } from '../src/game/data/balance';
 import {
   MAX_WEAPON_LEVEL,
   getWeapon,
@@ -95,9 +96,10 @@ describe('武器系统（§7）', () => {
     const knife = getWeapon('platinum-knife');
     const cannon = getWeapon('reaction-cannon');
     expect(knife.baseDamage).toBeGreaterThan(cannon.baseDamage);
-    // v0.2.1：冷却统一走 BALANCE.combat.baseAttackInterval（0.4s），近远程手感差异交给伤害/射程
-    expect(knife.cooldown).toBe(cannon.cooldown);
-    expect(knife.cooldown).toBeCloseTo(0.4, 6);
+    // 用户 m18021 第 3 条：CD 分别 = baseAttackInterval × weaponCooldownMult[type]
+    //（近战 0.34s / 远程 0.44s），近距离更快、远程略慢。
+    expect(knife.cooldown).toBeCloseTo(BALANCE.combat.baseAttackInterval * BALANCE.combat.weaponCooldownMult.melee, 6);
+    expect(cannon.cooldown).toBeCloseTo(BALANCE.combat.baseAttackInterval * BALANCE.combat.weaponCooldownMult.ranged, 6);
     expect(cannon.range).toBeGreaterThan(knife.range);
   });
 });

@@ -1,12 +1,13 @@
 import Phaser from 'phaser';
 import { on } from '../events/EventBus';
-import { gameState, playerEnergyRatio } from '../state/GameState';
+import { gameState, playerEnergyRatio, playerTotalCharge } from '../state/GameState';
 import { mobileInput } from '../input/mobileInput';
 import { degradedTextureKeys } from '../utils/TextureGuard';
 import { getWeapon } from '../data/weapons';
 import { ROOM_THEMES, getLayerName } from '../data/rooms';
 import type { RoomDef } from '../data/rooms';
 import { BASE_COLORS, STATE_COLORS, hexString } from '../visual/palette';
+import { computeHealthBarGeometry } from '../ui/hudHealthBar';
 import { describeElectronState } from '../combat/electronState';
 import { SCHOOL_COLORS, getBoonDef } from '../data/upgrades';
 import { iconTextureKey } from '../visual/IconBaker';
@@ -97,15 +98,8 @@ const TEMP_STATES = [
 /** HUD 脉冲通道（与 GameScene 的 hud-pulse 事件载荷一致）。 */
 type HudPulseChannel = 'ehp' | 'shield' | 'electron' | 'sample' | 'temperature' | 'danger';
 
-/**
- * 电子点阵槽位数：maxValence 之上再留出护盾电子的空间。
- * 命名沿用旧的 'ehp'/'shield' 脉冲通道，但通道现在指向这套点阵。
- */
-const HUD_ELECTRON_DOT_SLOTS = 12;
-/** 点阵配色：价电子青、护盾电子金、电荷环黄（与 STATE_COLORS 的档位色语义一致）。 */
-const ELECTRON_DOT_COLOR = 0x67e8f9;
+/** 护盾段配色（用户 m18021 第 4 条：从填充末端往回延伸的较浅色条）。 */
 const SHIELD_DOT_COLOR = 0xfbbf24;
-const CHARGE_RING_COLOR = 0xfde047;
 
 export class UIScene extends Phaser.Scene {
   private freeElectronText!: Phaser.GameObjects.Text;
@@ -148,11 +142,15 @@ export class UIScene extends Phaser.Scene {
   private thermoH = 1;
   private tempLabel!: Phaser.GameObjects.BitmapText;
   private tempStateLabel!: Phaser.GameObjects.Text;
-  // ---- 电子点阵（HUD 生命读数：valence 个实心点 + 当前电子的电荷环 + 护盾电子点）----
-  /** 点阵槽位（最多 HUD_ELECTRON_DOT_SLOTS 个）：前 valence 个为价电子，其后为护盾电子。 */
-  private electronDots: Phaser.GameObjects.Arc[] = [];
-  /** 当前这颗价电子的电荷环（弧长 = charge / chargeCapacity，满圈即满电荷）。 */
-  private chargeRing!: Phaser.GameObjects.Arc;
+  // ---- 连续血条（用户 m18021 第 4 条：外框=上限、填充=当前血量、浅色段=护盾）----
+  /** 血条绘制器：动态件，不进 hudCache（DynamicTexture 只在脏时重画），每帧 clear 后重画。 */
+  private hpBarGfx!: Phaser.GameObjects.Graphics;
+  /** 血条锚点与高度（create 里定，refresh 用）。 */
+  private barX = 0;
+  private barY = 0;
+  private barH = 0;
+  /** 屏宽封顶后的外框最大长度（px）：refresh 里交给 computeHealthBarGeometry 夹紧。 */
+  private barMaxW = 0;
 
   /** 电子态（§2.1）：与攻击模式无关，由价电子亏损/自由电子持有量推导。 */
   /** 染料槽图形化（§14.5）：主/副/底 三个色块 + 纯度。 */
@@ -197,8 +195,6 @@ export class UIScene extends Phaser.Scene {
   private dashBtnCircle: Phaser.GameObjects.Arc | null = null;
   private dashBtnText: Phaser.GameObjects.Text | null = null;
   private attackBtnText!: Phaser.GameObjects.Text;
-  /** HUD 布局缓存（电子点阵所占宽度）。 */
-  private energyBarW = 340;
   /** UI 几何缩放因子：1920 宽设计稿基准。内部分辨率随设备缩小时等比缩放，
    *  保证控件在屏幕上的实际大小与贴边位置恒定（移动端画布更小，不缩放会显示过大且错位）。 */
   private s = 1;
@@ -267,47 +263,30 @@ export class UIScene extends Phaser.Scene {
     this.hudCache = new HudCache(this, 'ui-hud-cache', W, H, 11.9);
     const hc = this.hudCache;
 
-    // ---- 左下：电子点阵（生命读数）+ 价电子 + 自由电子 ----
-    // 宽度按屏宽封顶：移动端 s 最高 1.6 倍，若把 260 直接乘上去，
-    // 窄屏上点阵会连同右侧的读数一起顶出屏幕。字变大是为可读性，
+    // ---- 左下：连续血条（生命读数）+ 价电子 + 自由电子 ----
+    // 宽度按屏宽封顶：移动端 s 最高 1.6 倍，若把 340 直接乘上去，
+    // 长条会连同右侧的读数一起顶出屏幕。字变大是为可读性，
     // 但元素占位必须按屏宽封顶（见 hudMaxWidth 注释）。
     const maxBarW = hudMaxWidth((this.isMobile ? 330 : 430) * s, W, this.isMobile ? 0.42 : 0.3);
-    const dotGap = 3 * s;
-    // 点径 = 在封顶宽度内均分；上限 22s 防止大屏上点阵被拉得过稀
-    const dotD = Math.max(10 * s, Math.min((maxBarW - dotGap * (HUD_ELECTRON_DOT_SLOTS - 1)) / HUD_ELECTRON_DOT_SLOTS, 22 * s));
-    this.energyBarW = dotD * HUD_ELECTRON_DOT_SLOTS + dotGap * (HUD_ELECTRON_DOT_SLOTS - 1);
-    const barX = 40 * s;
+    this.barMaxW = maxBarW;
+    this.barX = 40 * s;
     // 底部状态栏**固定贴屏幕下沿**（用户指令 2026-10-17）。
     // 原实现让 barY 跟随摇杆位置上下浮动：同一局里只要摇杆半径或触控布局有变化，
     // 这一整组元素就会整体位移；现在只按屏幕高度定位置，行数变化不影响其它锚点。
-    const barY = H - 66 * s;
-    const barH = 34 * s;
-    const dotY = barY + barH / 2;
-    // 勾线风格（用户 2026-10-25 指令，与场景美术同一语言：深底弱填充 + 亮描边）：
-    // 面板=深色弱底+亮描边框；电子点=低透明填充+同色亮描边；电荷环=亮黄描边。
-    hc.add(this.add.rectangle(barX - 3 * s, barY - 3 * s, this.energyBarW + 6 * s, barH, BASE_COLORS.panel, 0.5)
-      .setStrokeStyle(1.5, 0x3d7ea6, 0.95).setDepth(9).setOrigin(0, 0));
-    // 点阵先建满槽位，刷新时只切换可见/配色——避免每次受伤增删 GameObject
-    this.electronDots = [];
-    const dotR = dotD / 2;
-    for (let i = 0; i < HUD_ELECTRON_DOT_SLOTS; i += 1) {
-      const cx = barX + dotR + i * (dotD + dotGap);
-      const dot = hc.add(this.add.circle(cx, dotY, dotR, ELECTRON_DOT_COLOR, 0.18)
-        .setStrokeStyle(2, ELECTRON_DOT_COLOR, 0.9).setDepth(11));
-      dot.setVisible(false);
-      this.electronDots.push(dot);
-    }
-    // 电荷环半径略大于点，既包住当前电子又不与相邻点重叠
-    this.chargeRing = hc.add(this.add.circle(barX + dotR, dotY, dotR * 1.55)
-      .setFillStyle(0x000000, 0).setStrokeStyle(3, CHARGE_RING_COLOR, 1).setDepth(12));
-    this.chargeRing.setVisible(false);
+    this.barY = H - 66 * s;
+    this.barH = 34 * s;
+    // 用户 m18021 第 4 条：连续血条取代 12 槽电子点阵 —— 外框长度 = 血量上限、
+    // 填充 = 当前血量、护盾 = 从填充末端往回延伸的浅色段。它是逐帧重画的动态件，
+    // **不能进 hudCache**（DynamicTexture 只在脏时重画），故用独立 Graphics：
+    // 每帧 clear 后重画，成本近似原来的点阵。几何见 ui/hudHealthBar.ts。
+    this.hpBarGfx = this.add.graphics().setPosition(this.barX, this.barY).setDepth(11);
 
     // ---- 电子读数行（价电子 / 模式芯片 / 样本）----
     // 左下角的电子轨道核心已整体移除（用户 2026-10-31），这一行原本挂在核心
     // 右侧、悬在血条上方；现在直接贴血条上缘左对齐，原 `coreR + N*s` 的偏移
     // 改写成固定 `N*s`，既不留空洞也不会顶到血条右侧的血量读数。
-    const hudX = barX + 8 * s;
-    const hudY = barY - 34 * s;
+    const hudX = this.barX + 8 * s;
+    const hudY = this.barY - 34 * s;
     // 哈迪斯式紧凑数值：图标+数值（细节全部收进状态面板 ☰）
     this.electronValText = hc.add(this.add.bitmapText(hudX, hudY, HUD_FONT, '', Math.round(20 * fs))
       .setOrigin(0, 0.5).setDepth(12).setTint(0xffffff));
@@ -542,35 +521,37 @@ export class UIScene extends Phaser.Scene {
     const now = this.time.now;
     const textDue = now - this.hudTextAt >= 100;
     if (textDue) this.hudTextAt = now;
-    // ---- 电子点阵：价电子实心点 + 当前电子电荷环 + 护盾电子（另色）----
-    const valence = Math.max(0, Math.floor(gameState.valence));
-    const shield = Math.max(0, Math.floor(gameState.shieldElectrons));
+    // ---- 连续血条（用户 m18021 第 4 条）：外框=血量上限、填充=当前血量、
+    // 护盾=从填充末端往回延伸的浅色段（几何见 ui/hudHealthBar.ts）----
+    const maxValence = Math.max(1, Math.floor(gameState.maxValence));
     const chargeCapacity = Math.max(1, gameState.chargeCapacity);
     const chargeRatio = Phaser.Math.Clamp(gameState.charge / chargeCapacity, 0, 1);
-    const currentColor = chargeRatio > 0.55 ? STATE_COLORS.tempCold : chargeRatio > 0.28 ? STATE_COLORS.tempOverheat : STATE_COLORS.tempMeltdown;
-    const shown = Math.min(valence + shield, this.electronDots.length);
-    for (let i = 0; i < this.electronDots.length; i += 1) {
-      const dot = this.electronDots[i];
-      if (i >= shown) {
-        if (dot.visible) dot.setVisible(false);
-        continue;
-      }
-      const isShield = i >= valence;
-      const isCurrent = !isShield && i === valence - 1;
-      const color = isShield ? SHIELD_DOT_COLOR : isCurrent ? currentColor : STATE_COLORS.tempCold;
-      if (!dot.visible) dot.setVisible(true);
-      if (dot.fillColor !== color) dot.setFillStyle(color, isShield ? 0.9 : isCurrent ? 0.35 + 0.5 * chargeRatio : 0.72);
-      if (dot.strokeColor !== color) dot.setStrokeStyle(2, color, 0.95);
+    const hpFillColor = chargeRatio > 0.55 ? STATE_COLORS.tempCold : chargeRatio > 0.28 ? STATE_COLORS.tempOverheat : STATE_COLORS.tempMeltdown;
+    const geo = computeHealthBarGeometry({
+      total: playerTotalCharge(),
+      max: maxValence * chargeCapacity,
+      maxValence,
+      shieldElectrons: Math.max(0, Math.floor(gameState.shieldElectrons)),
+      scale: this.s,
+      maxFrameW: this.barMaxW
+    });
+    const barH = this.barH;
+    const g = this.hpBarGfx;
+    g.clear();
+    // 外框：长度 = 血量上限（上限增加则外框变长；初始 maxValence=1 时最短）
+    g.fillStyle(BASE_COLORS.panel, 0.5);
+    g.fillRoundedRect(0, 0, geo.frameW, barH, 6 * this.s);
+    g.lineStyle(1.5, 0x3d7ea6, 0.95);
+    g.strokeRoundedRect(0, 0, geo.frameW, barH, 6 * this.s);
+    // 填充：当前血量比例 × 外框长度，颜色按电荷比例分档
+    if (geo.fillW > 0.5) {
+      g.fillStyle(hpFillColor, 0.8);
+      g.fillRoundedRect(0, 0, geo.fillW, barH, 6 * this.s);
     }
-    // 电荷环套在「当前这颗」（最后一颗价电子）上，弧长 = 剩余电荷比例
-    const currentDot = valence > 0 ? this.electronDots[Math.min(valence - 1, this.electronDots.length - 1)] : null;
-    if (currentDot) {
-      this.chargeRing.setPosition(currentDot.x, currentDot.y);
-      this.chargeRing.setRadius(currentDot.radius * 1.55);
-      this.chargeRing.setEndAngle(chargeRatio * 360);
-      this.chargeRing.setVisible(true);
-    } else if (this.chargeRing.visible) {
-      this.chargeRing.setVisible(false);
+    // 护盾：从填充末端**往回**（向左）延伸的较浅色条，护盾越多延伸越长
+    if (geo.shieldW > 0.5) {
+      g.fillStyle(SHIELD_DOT_COLOR, 0.55);
+      g.fillRect(geo.fillW - geo.shieldW, 0, geo.shieldW, barH);
     }
     setTextSafe(this.electronValText, `${gameState.freeElectrons}/${gameState.maxFreeElectrons}`);
     // §2.1 电子态：把真实生效的修正直接写出来，避免玩家只能靠猜
@@ -995,12 +976,10 @@ export class UIScene extends Phaser.Scene {
     }
     const targets: Array<Phaser.GameObjects.GameObject & { scale: number }> = [];
     switch (channel) {
-      case 'ehp': targets.push(this.chargeRing, ...this.electronDots.filter((dot) => dot.visible)); break;
-      case 'shield': {
-        const shieldDots = this.electronDots.filter((dot) => dot.visible && dot.fillColor === SHIELD_DOT_COLOR);
-        targets.push(...(shieldDots.length > 0 ? shieldDots : [this.chargeRing]));
-        break;
-      }
+      // 用户 m18021 第 4 条：点阵已换成逐帧重绘的连续血条 —— 血条/护盾脉冲改为
+      // 对血条 Graphics 做一次缩放弹动（锚点在 barX/barY，不会跑位）。
+      case 'ehp':
+      case 'shield': targets.push(this.hpBarGfx); break;
       case 'electron': targets.push(this.electronValText); break;
       case 'sample': targets.push(this.couponText, this.sampleValText); break;
       case 'temperature': targets.push(this.tempLabel, this.tempStateLabel); break;
