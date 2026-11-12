@@ -332,6 +332,23 @@
       .status-head { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; margin-bottom: 0.625rem; }
       .status-head h1 { margin: 0; font-size: 1.0625rem; letter-spacing: .14em; color: var(--cr-accent); text-shadow: 0 0 24px rgba(103,232,249,.4); }
       .status-head .status-hint { font-size: 0.8125rem; color: rgba(145,168,184,.55); letter-spacing: .08em; }
+      /* 关闭出口：PC 有 TAB/Esc，移动端没有键盘，必须有一个可点的关闭按钮。
+         面板在 @media all 里已全屏化，遮罩空白处被面板铺满，「点空白关闭」不可靠。 */
+      .status-head .status-close {
+        flex: 0 0 auto;
+        /* 触控下限与 .event-close 对齐：1272×560 这类高 dpr 屏上 34px 只有 5.9mm，
+           低于项目 7mm 的指腹阈值；统一给到 44px 后才在所有设备达标。 */
+        min-height: 2.75rem; box-sizing: border-box;
+        padding: 0.375rem 14px; cursor: pointer;
+        background: rgba(103,232,249,.07);
+        border: 1px solid rgba(103,232,249,.4); border-radius: 0.5rem;
+        color: var(--cr-accent); font-family: var(--cr-font-body); font-size: 0.875rem;
+        letter-spacing: .08em; transition: background .16s ease, transform .16s ease;
+      }
+      .status-head .status-close:hover, .status-head .status-close:focus-visible {
+        background: rgba(103,232,249,.15); outline: none;
+      }
+      .status-head .status-close:active { transform: scale(.96); }
       /* 底部渐隐：内容比可视区高时给出「还能往下滚」的提示，
          否则最后一行会被硬切一半，看起来像排版坏了。 */
       #status-panel-body {
@@ -1297,7 +1314,7 @@
         .ui-hint,
         .status-boon em { font-size: 0.875rem; }
         /* 关闭出口：既要能看清也要能点准（移动端没有键盘，这是唯一出口） */
-        .event-close { font-size: 1rem; min-height: 2.75rem; }
+        .event-close, .status-head .status-close { font-size: 1rem; min-height: 2.75rem; }
         /* tab 是最高频的点击目标，横屏 360 高时最容易被压到 36px */
         .ui-tabs .ui-button { min-height: 2.75rem; }
       }
@@ -1466,7 +1483,10 @@
       <div id="report-overlay"><div class="report-panel" id="report-panel"></div></div>
       <div id="status-overlay">
         <div class="status-panel">
-          <div class="status-head"><h1>状态面板</h1></div>
+          <div class="status-head">
+            <h1>状态面板</h1>
+            <button type="button" class="status-close" id="status-close" aria-label="关闭状态面板">关闭 ✕</button>
+          </div>
           <div id="status-panel-body"></div>
         </div>
       </div>

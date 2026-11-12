@@ -801,15 +801,28 @@ export class GameScene extends Phaser.Scene {
     window.setTimeout(() => overlay.classList.remove('show', 'fade-out'), 600);
   }
 
+  /** 面板内的「关闭」按钮：移动端没有 TAB/Esc，这是唯一可点的出口。
+   *  面板已全屏化，遮罩空白处被铺满，backdrop 点击不能作为移动端依赖。 */
+  private readonly onStatusCloseClick = (event: MouseEvent): void => {
+    event.stopPropagation();
+    this.closeStatusPanel();
+  };
   /** 状态面板开关（TAB / ☰ 按钮）：打开即暂停游戏，快照当前祝福/装备/属性。 */
   private statusPanelOpen = false;
   private readonly onStatusBackdropClick = (event: MouseEvent): void => {
     if (event.target === event.currentTarget) this.closeStatusPanel();
   };
   private onStatusPanelKey = (e: KeyboardEvent): void => {
-    if (e.key !== 'Tab') return;
-    e.preventDefault();
-    this.toggleStatusPanel();
+    if (e.key === 'Tab') {
+      e.preventDefault();
+      this.toggleStatusPanel();
+      return;
+    }
+    // PC 快捷出口：面板打开时 Esc 直接关闭（与事件/祝福面板的肌肉记忆一致）
+    if (e.key === 'Escape' && this.statusPanelOpen) {
+      e.preventDefault();
+      this.closeStatusPanel();
+    }
   };
 
   public toggleStatusPanel(): void {
@@ -1030,6 +1043,7 @@ export class GameScene extends Phaser.Scene {
       this.cullables.length = 0;
       // 残渣/脉冲是场景级常驻对象：场景关闭时必须显式销毁，否则 restart 后悬挂
       this.deathResidue?.clear();
+    document.getElementById('status-close')?.addEventListener('click', this.onStatusCloseClick);
       // 一次性特效的看守表同理：对象随场景一起回收，这里只清登记，避免 restart 后悬挂
       this.ephemeral.clear();
       // 音频声部与监听必须随场景释放，否则 restart 后旧声部继续占用预算
@@ -1050,6 +1064,7 @@ export class GameScene extends Phaser.Scene {
     // 从 ProfileState 恢复染色工作台的染料搭配（主/副 → 混色底槽）
     const equipped = dyes.find((d) => d.id === profileState.equippedDyeId);
     if (equipped) {
+      document.getElementById('status-close')?.removeEventListener('click', this.onStatusCloseClick);
       gameState.dyeSlots[0].dyeId = equipped.id;
       gameState.dyeSlots[0].purity = 1;
       const sub = dyes.find((d) => d.id === profileState.equippedDyeSubId);
