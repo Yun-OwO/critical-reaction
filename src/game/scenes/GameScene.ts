@@ -52,7 +52,7 @@ interface MerchantStand {
 }
 import { getBossConfigForLayer } from '../data/bosses';
 import { BALANCE } from '../data/balance';
-import { ATTACK_BUFFER_SEC, DASH_BUFFER_SEC, FEEDBACK, HEAVY_HIT_STOP, LIGHT_HIT_STOP, ShakeGovernor, hitTierFor, pitchJitter, squashCurve, stretchCurve } from '../visual/feedback';
+import { ATTACK_BUFFER_SEC, DASH_BUFFER_SEC, HEAVY_HIT_STOP, LIGHT_HIT_STOP, hitTierFor, pitchJitter, squashCurve, stretchCurve } from '../visual/feedback';
 import type { FeedbackTier } from '../visual/feedback';
 import { describeElectronState, overloadTick } from '../combat/electronState';
 import type { ElectronState } from '../combat/electronState';
@@ -103,10 +103,13 @@ import { getSettings } from '../state/SettingsState';
 import { computeFontScale, computeUiScale, currentViewportMetrics, isTouchDevice } from '../ui/uiScale';
 import { RunRng } from '../utils/RunRng';
 import { FxRng, DualClock } from '../visual/visualEvent';
+import type { VisualKind } from '../visual/visualEvent';
 import { AudioDirector, buildSfxRequest } from '../audio/AudioDirector';
 import { BgmManager } from '../utils/BgmManager';
 import { SfxLimiter } from '../utils/SfxLimiter';
 import { FxPool, FX_TEX } from '../utils/Fx';
+import { FxKit } from '../fx/kit';
+import { toFxPoint } from '../fx/kit/point';
 import { ArcBatch } from '../fx/ArcBatch';
 import { DeathResidue } from '../fx/DeathResidue';
 import { EphemeralSweep } from '../fx/EphemeralSweep';
@@ -370,23 +373,12 @@ const EXTRACT_W = 168;
 const EXTRACT_H = 232;
 
 /**
- * 破碎粒子的整体范围倍率。
- *
- * 用户追加要求：「破碎粒子效果太小，需改成单粒面积和整体范围 +100%」。
- * - 整体范围 = `shatterAt` 的 `size`（散布半径）→ **×2**；
- * - 单粒面积 → **×2**，故线性尺寸 ×√2 ≈ 1.414（0.9 → 1.27，见 `SHATTER_PARTICLE_SCALE`）。
- * 两处都集中在 `shatterAt` 里，所有调用点自动跟着变，不必逐个改数字。
- */
-const SHATTER_SPREAD_SCALE = 2;
-/**
  * 用户 m18021 第 2 条：玩家卫星三轴环绕的 z 分量参数。
  * 相对轨道半径的比例、每颗卫星的相位步进（rad）、投影到屏幕 y 的系数（2:1 菱形等距）。
  */
 const ORBIT_Z_RATIO = 0.55;
 const ORBIT_Z_PHASE_STEP = 1.7;
 const ORBIT_Z_Y_RATIO = 0.5;
-/** 单粒子的线性缩放（面积 +100% ⇒ 线性 ×√2）。 */
-const SHATTER_PARTICLE_SCALE = 0.9 * Math.SQRT2;
 
 /** 装备槽在 2×2 舞台里的栅格位置（角色占中间第 2 列、跨两行）。 */
 const SLOT_AREA: Record<'armor' | 'core' | 'bag' | 'boots', string> = {
@@ -515,16 +507,20 @@ export class GameScene extends Phaser.Scene {
   private weaponKey!: Phaser.Input.Keyboard.Key;
   private bgm: BgmManager | null = null;
   private attackTimer = 0;
-  private hitStopTimer = 0;
-  /** 定格期间是否已暂停 Arcade 物理世界（配合 hitStopTimer 成对恢复）。 */
+  /** 表现事件序号：拼 `eventId` 用于 director 去重（同一判定只消费一次）。 */
+  private visualSeq = 0;
+  /** 表现时钟累计（随慢放缩放），供 `EphemeralSweep` 与特效 TTL 使用。 */
+  private fxClockMs = 0;
+  /** 上一帧相机滚动量，用于判断「画面是否在动」（全屏模糊的空闲停采）。 */
+  private prevCamScrollX = 0;
+  private prevCamScrollY = 0;
+  /** 定格期间是否已暂停 Arcade 物理世界（与 fxKit.cinematic 的定格计时成对恢复）。 */
   private hitStopPaused = false;
   /** 命中前冲：短促的位移冲刺（不用一次性冲量——会被 maxVelocity 与 drag 吃掉）。 */
   private lungeTimer = 0;
   private lungeDur = 0.14;
   private lungeVX = 0;
   private lungeVY = 0;
-  /** 屏震治理器：保证「更强覆盖更弱」，避免连击把重击震感洗掉。 */
-  private readonly shakeGovernor = new ShakeGovernor();
   /** 攻击输入缓冲计时：按下时攻击尚在冷却，则在窗口内自动补发。 */
   private attackBufferTimer = 0;
   /** 冲刺输入缓冲计时。 */
@@ -729,7 +725,6 @@ export class GameScene extends Phaser.Scene {
   private waveTimer = 0;
   private waveSpawnCooldown = 0;
   private bossOrbitDmgScale = 1;
-  private motionTrailTimer = 0;
 
 
   /** 地面装备掉落：稀有度光柱 + 磁吸拾取（搜打撤的「搜」可视化核心）。 */
@@ -801,16 +796,16 @@ export class GameScene extends Phaser.Scene {
     window.setTimeout(() => overlay.classList.remove('show', 'fade-out'), 600);
   }
 
+  /** 状态面板开关（TAB / ☰ 按钮）：打开即暂停游戏，快照当前祝福/装备/属性。 */
+  private statusPanelOpen = false;
+  private readonly onStatusBackdropClick = (event: MouseEvent): void => {
+    if (event.target === event.currentTarget) this.closeStatusPanel();
+  };
   /** 面板内的「关闭」按钮：移动端没有 TAB/Esc，这是唯一可点的出口。
    *  面板已全屏化，遮罩空白处被铺满，backdrop 点击不能作为移动端依赖。 */
   private readonly onStatusCloseClick = (event: MouseEvent): void => {
     event.stopPropagation();
     this.closeStatusPanel();
-  };
-  /** 状态面板开关（TAB / ☰ 按钮）：打开即暂停游戏，快照当前祝福/装备/属性。 */
-  private statusPanelOpen = false;
-  private readonly onStatusBackdropClick = (event: MouseEvent): void => {
-    if (event.target === event.currentTarget) this.closeStatusPanel();
   };
   private onStatusPanelKey = (e: KeyboardEvent): void => {
     if (e.key === 'Tab') {
@@ -1027,6 +1022,18 @@ export class GameScene extends Phaser.Scene {
     }, this.fxRng, 12);
     const fxProfile = getVisualProfile();
     this.fx.setBudget(fxProfile.maxParticles, fxProfile.particleScale);
+    // 特效组件库装配：sink 依赖在此一次性接好，之后本场景只调用 kit.*
+    this.fxKit = new FxKit({
+      scene: this,
+      sweep: this.ephemeral,
+      now: () => this.wallClock(),
+      rng: this.fxRng,
+      fxPool: this.fx,
+      camera: () => this.cameras.main ?? null,
+      baseZoom: () => this.baseZoom,
+      shakeEnabled: () => getSettings().shakeEnabled,
+      screenBlur: { feedback: 0.44, idleTimeoutMs: 700, depth: 9000 }
+    });
     // 共享 AO 合成层（T07）。地面材质默认走 §C3 的「地面金属」参数。
     resetRun();
     // 本局禁用祝福（卫戍协议「每局禁用盟约」简化版）：强制换 build 防背版
@@ -1036,6 +1043,7 @@ export class GameScene extends Phaser.Scene {
     this.input.keyboard?.addCapture('TAB');
     window.addEventListener('keydown', this.onStatusPanelKey);
     document.getElementById('status-overlay')?.addEventListener('click', this.onStatusBackdropClick);
+    document.getElementById('status-close')?.addEventListener('click', this.onStatusCloseClick);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       // 离屏裁剪表必须清空：GameScene 每次启动都重新注册，
       // 不清的话重启 N 次后这张表就是 N 倍悬挂引用，
@@ -1043,14 +1051,20 @@ export class GameScene extends Phaser.Scene {
       this.cullables.length = 0;
       // 残渣/脉冲是场景级常驻对象：场景关闭时必须显式销毁，否则 restart 后悬挂
       this.deathResidue?.clear();
-    document.getElementById('status-close')?.addEventListener('click', this.onStatusCloseClick);
       // 一次性特效的看守表同理：对象随场景一起回收，这里只清登记，避免 restart 后悬挂
       this.ephemeral.clear();
+      // 表现组件（残影/循环母题/事件门）必须随场景释放：门内去重表与
+      // 循环母题的 tween 都会持有对象引用，restart 后不清就是悬挂源。
+      this.fxKit?.clearRoom();
+      // 全屏模糊持有 CaptureFrame + 自带纹理/framebuffer，必须销毁（场景重启后
+      // 同名纹理会让 captureFrame 拿不到 GL 纹理）。
+      this.fxKit?.destroy();
       // 音频声部与监听必须随场景释放，否则 restart 后旧声部继续占用预算
       this.audio?.destroy();
       this.audio = null;
       window.removeEventListener('keydown', this.onStatusPanelKey);
       document.getElementById('status-overlay')?.removeEventListener('click', this.onStatusBackdropClick);
+      document.getElementById('status-close')?.removeEventListener('click', this.onStatusCloseClick);
       this.removeBoonKeyHandler();
       this.boonOverlayEpoch += 1;
       document.getElementById('upgrade-overlay')?.classList.remove('show', 'fade-out');
@@ -1064,7 +1078,6 @@ export class GameScene extends Phaser.Scene {
     // 从 ProfileState 恢复染色工作台的染料搭配（主/副 → 混色底槽）
     const equipped = dyes.find((d) => d.id === profileState.equippedDyeId);
     if (equipped) {
-      document.getElementById('status-close')?.removeEventListener('click', this.onStatusCloseClick);
       gameState.dyeSlots[0].dyeId = equipped.id;
       gameState.dyeSlots[0].purity = 1;
       const sub = dyes.find((d) => d.id === profileState.equippedDyeSubId);
@@ -1293,9 +1306,22 @@ export class GameScene extends Phaser.Scene {
     //  - 基数与尺寸取自「光影质量」档（玩家可手动固定，auto 按设备判定）；
     //  - 负载档按实测帧率再乘一层衰减，持续掉帧时自动收紧（同一台设备也能自适应）。
     this.loadMonitor.sample(delta);
+    // —— 子弹时间（慢放）的总闸 ——
+    // 斜坡用**真实**毫秒推进（否则慢放会把自己也拖慢，永远回不到 1 倍速）；
+    // 随后把倍率落到三个 Phaser 子系统 + 本帧 delta 上。
+    // 注意：本场景的敌人/弹幕/掉落都是「手工按 delta 积分」的，所以把 delta 缩放后
+    // 整个世界自动变慢，而玩家的 Arcade 物理体不会（玩家豁免时正是想要的）。
+    const warp = this.fxKit?.timeWarp;
+    const timeScale = warp ? warp.update(delta) : 1;
+    const playerScale = warp ? warp.playerScale : 1;
+    const realDelta = delta;
+    this.tweens.timeScale = timeScale;
+    this.anims.globalTimeScale = timeScale;
+    this.time.timeScale = timeScale;
+    delta *= timeScale;
     // 双时钟（规格 §I.1）：命中定格期间冻结 sim，presentation 继续。
     // 放在早退之前，保证玩家死亡 / 读卡时 UI 动效也不会僵住。
-    this.clock.freezeIf(this.hitStopTimer > 0);
+    this.clock.freezeIf(this.fxKit?.cinematic.hitStopActive ?? false);
     this.clock.advance(delta / 1000);
     const profile = getVisualProfile();
     this.fx.setBudget(profile.maxParticles, profile.particleScale);
@@ -1303,9 +1329,13 @@ export class GameScene extends Phaser.Scene {
     // 后处理跟着同一个负载档退让 Bloom 步数（每帧调用，内部只在档位变化时重配）
     this.worldPostFx?.setLoadLevel(this.loadMonitor.loadLevel);
     this.fx.update(delta);
+    // 全屏帧累积模糊：运动强度来自玩家速度/相机滚动/慢放本身。
+    this.syncMotionBlur(realDelta, timeScale);
+    // 一次性特效的表现时钟也跟着慢放走（否则慢放里出生的特效会被墙钟提前清掉）
+    this.fxClockMs += delta;
     // 一次性特效的墙钟兜底清扫：tween 被打断时 onComplete 不触发，靠这里回收。
     // 放在早退之前，保证死亡/读卡期间也会清（那些物件本就该走完寿命）。
-    this.ephemeral.sweep(this.wallClock());
+    this.ephemeral.sweep(this.fxClock());
     // 击杀残渣推进：放在早退之前，玩家死亡时地上的痕迹也会按时淡出
     this.deathResidue.update(delta);
     // T07 共享 AO 合成：一帧一次纹理上传 + 一个 draw call，与场上物体数无关。
@@ -1325,7 +1355,10 @@ export class GameScene extends Phaser.Scene {
       this.playerBody.setAcceleration(0, 0);
       return;
     }
-    const dt = delta / 1000;    // 命中定格：命中瞬间短暂冻结世界，强化打击感
+    // dt = 世界时间步（已乘慢放倍率）；pdt = 玩家自己的时间步
+    // （豁免慢放时 = 真实时间，玩家一起慢时 = dt）。玩家冷却/僵直/蓄力都走 pdt。
+    const dt = delta / 1000;
+    const pdt = (realDelta / 1000) * playerScale;
     // 新手引导：条件轮询 + 高亮动画（放在定格早退之前，冻结期间引导仍可见）
     this.tutorial?.update(dt);
     // 氧化态/还原态修正每帧重算：电子数变化立即反映到伤害、移速、冷却与护盾。
@@ -1384,13 +1417,13 @@ export class GameScene extends Phaser.Scene {
       this.formSelfDamageTimer = 0;
     }
     // 屏震治理与输入缓冲必须早于定格早退推进，否则定格期间的按键会被吞掉
-    this.shakeGovernor.tick(dt);
-    if (this.attackBufferTimer > 0) this.attackBufferTimer = Math.max(0, this.attackBufferTimer - dt);
-    if (this.dashBufferTimer > 0) this.dashBufferTimer = Math.max(0, this.dashBufferTimer - dt);
-    if (this.hitStopTimer > 0) {
-      this.hitStopTimer -= dt;
+    this.fxKit?.cinematic.tickShake(dt);
+    if (this.attackBufferTimer > 0) this.attackBufferTimer = Math.max(0, this.attackBufferTimer - pdt);
+    if (this.dashBufferTimer > 0) this.dashBufferTimer = Math.max(0, this.dashBufferTimer - pdt);
+    if (this.fxKit && this.fxKit.cinematic.hitStopActive) {
+      this.fxKit.cinematic.tickHitStop(dt);
       // 定格期间按压冷却/蓄力仍正常推进，避免攻速祝福缩短的间隔被命中定格吞掉
-      this.attackTimer -= dt;
+      this.attackTimer -= pdt;
       // 输入缓冲（商业手感标准）：定格期间按下的攻击/冲刺在定格结束后立即执行
       if (Phaser.Input.Keyboard.JustDown(this.attackKey)) this.pendingAttackBuffered = true;
       if (mobileInput.dashQueued) {
@@ -1404,7 +1437,7 @@ export class GameScene extends Phaser.Scene {
         this.physics.world.pause();
         this.hitStopPaused = true;
       }
-      if (this.hitStopTimer > 0) {
+      if (this.fxKit.cinematic.hitStopActive) {
         resetQueuedActions();
         return;
       }
@@ -1419,7 +1452,12 @@ export class GameScene extends Phaser.Scene {
     // §2.1 氧化态（失去价电子提速） + §4.3 负载（携带样本越多越慢）
     const speedBoon = this.boonMoveSpeedBonus + this.relicMoveSpeedBonus + this.gearMoveSpeedPct + this.electronState.moveSpeedBonus; // 移动速度加成
     const loadMult = loadSpeedMult(gameState.samples, gameState.bagCapacity);
-    const accel = accelBase * (1 + speedBoon / 100) * loadMult;
+    // 慢放时玩家也慢：位移 ∝ ∫v、v ∝ ∫a，所以「速度减半」= 加速度 ×s²、上限 ×s。
+    // playerScale === 1 时（玩家豁免 / 未慢放）下面全部退化为原值。
+    const pScale2 = playerScale * playerScale;
+    const accel = accelBase * (1 + speedBoon / 100) * loadMult * pScale2;
+    // 拖拽也按 s² 缩放，否则松手后玩家会以「真实时间」停下来，慢放里读作瞬停。
+    this.playerBody.setDrag(BALANCE.player.stopDrag * pScale2, BALANCE.player.stopDrag * pScale2);
     const direction = new Phaser.Math.Vector2(
       Number(this.keys.right.isDown) - Number(this.keys.left.isDown),
       Number(this.keys.down.isDown) - Number(this.keys.up.isDown)
@@ -1427,7 +1465,7 @@ export class GameScene extends Phaser.Scene {
     if (mobileInput.active) {
       direction.set(mobileInput.moveX, mobileInput.moveY);
     }
-    this.playerStaggerTimer = Math.max(0, this.playerStaggerTimer - dt);
+    this.playerStaggerTimer = Math.max(0, this.playerStaggerTimer - pdt);
     if (this.playerStaggerTimer <= 0 && direction.lengthSq() > 0.001) {
       if (mobileInput.active) {
         // 移动端：拖动幅度决定加速度大小，朝向始终归一化
@@ -1451,24 +1489,24 @@ export class GameScene extends Phaser.Scene {
     } else {
       this.playerBody.setAcceleration(0, 0);
     }
-    this.attackTimer -= dt;
-    gameState.weaponSwitchCd = Math.max(0, gameState.weaponSwitchCd - dt);
-    gameState.dashCd = Math.max(0, gameState.dashCd - dt);
-    this.dashNextReadyTimer = Math.max(0, this.dashNextReadyTimer - dt);
-    this.dashWindowTimer = Math.max(0, this.dashWindowTimer - dt);
-    this.dashMotionTimer = Math.max(0, this.dashMotionTimer - dt);
-    this.playerHurtIFrameTimer = Math.max(0, this.playerHurtIFrameTimer - dt);
-    this.playerSwingIFrameTimer = Math.max(0, this.playerSwingIFrameTimer - dt);
+    this.attackTimer -= pdt;
+    gameState.weaponSwitchCd = Math.max(0, gameState.weaponSwitchCd - pdt);
+    gameState.dashCd = Math.max(0, gameState.dashCd - pdt);
+    this.dashNextReadyTimer = Math.max(0, this.dashNextReadyTimer - pdt);
+    this.dashWindowTimer = Math.max(0, this.dashWindowTimer - pdt);
+    this.dashMotionTimer = Math.max(0, this.dashMotionTimer - pdt);
+    this.playerHurtIFrameTimer = Math.max(0, this.playerHurtIFrameTimer - pdt);
+    this.playerSwingIFrameTimer = Math.max(0, this.playerSwingIFrameTimer - pdt);
     const BASE_MAX_VEL = BALANCE.player.maxVelocity;
     // 移速加成（黄染/降低活化能/电子加速器/氧化态）与 §4.3 负载同时作用于最大速度与加速度
-    const maxVel = Math.round(BASE_MAX_VEL * (1 + speedBoon / 100) * loadMult);
+    const maxVel = Math.round(BASE_MAX_VEL * (1 + speedBoon / 100) * loadMult * playerScale);
     // 命中前冲：在 lungeDur 内按线性衰减覆盖速度，期间不被常规 maxVelocity 归一化打断
     if (this.lungeTimer > 0) {
-      this.lungeTimer = Math.max(0, this.lungeTimer - dt);
+      this.lungeTimer = Math.max(0, this.lungeTimer - pdt);
       const k = this.lungeDur > 0 ? this.lungeTimer / this.lungeDur : 0;
-      const peak = Math.hypot(this.lungeVX, this.lungeVY);
+      const peak = Math.hypot(this.lungeVX, this.lungeVY) * playerScale;
       this.playerBody.setMaxVelocity(Math.max(peak, maxVel), Math.max(peak, maxVel));
-      this.playerBody.setVelocity(this.lungeVX * k, this.lungeVY * k);
+      this.playerBody.setVelocity(this.lungeVX * k * playerScale, this.lungeVY * k * playerScale);
     }
     if (this.dashMotionTimer <= 0 && this.lungeTimer <= 0 && this.playerBody.maxVelocity.x !== maxVel) {
       this.playerBody.setMaxVelocity(maxVel, maxVel);
@@ -1554,23 +1592,14 @@ export class GameScene extends Phaser.Scene {
     if (Phaser.Input.Keyboard.JustDown(this.weaponKey) || mobileInput.weaponSwitchQueued) this.switchWeapon();
     if (mobileInput.dashQueued) this.requestDash();
     const speed = Math.hypot(this.playerBody.velocity.x, this.playerBody.velocity.y);
-    // 移动残影：低质量档完全关闭（冲刺的定向残影保留）；中高质量用更淡更短的单层拖尾
-    const trailEnabled = getVisualProfile().bloomEnabled;
-    if (trailEnabled && speed > 80) {
-      this.motionTrailTimer += dt;
-      if (this.motionTrailTimer > 0.045) {
-        this.motionTrailTimer = 0;
-        const trail = this.ephemeralFx(this.add.image(this.player.x, this.player.y, 'hydrogen-core')
-          .setDisplaySize(78, 78)
-          .setAlpha(0.1)
-          .setTint(this.orbitColor)
-          .setBlendMode(Phaser.BlendModes.ADD)
-          .setDepth(this.player.depth - 1), 140 + 200);
-        this.tweens.add({ targets: trail, alpha: 0, scale: trail.scale * 0.7, duration: 140, onComplete: () => trail.destroy() });
-      }
-    } else {
-      this.motionTrailTimer = 0;
-    }
+    // 移动残影：低质量档完全关闭（冲刺的定向残影保留）；中高质量用更淡更短的单层拖尾。
+    // 全屏帧累积模糊接管时关掉这一层（否则同一条轨迹会叠两次）。
+    const trailEnabled = getVisualProfile().bloomEnabled && !(this.fxKit?.screenBlur.enabled ?? false);
+    this.fxKit?.trail.update(
+      dt,
+      speed,
+      trailEnabled ? { x: this.player.x, y: this.player.y, depth: this.player.depth, tint: this.orbitColor } : null
+    );
     this.updateEnemies(dt);
     this.updateMotionTrail(dt);
     this.updateProjectiles(dt);
@@ -1797,30 +1826,21 @@ export class GameScene extends Phaser.Scene {
    * 更强的冲击覆盖，更弱的冲击不打断正在进行的强震（否则连击会把爆炸震感洗掉）。
    */
   private cameraShake(duration: number, intensity: number): void {
-    if (!getSettings().shakeEnabled) return;
-    // 硬上限：屏幕晃动时长不得超过 150ms，幅度不得超过 15px（相对视口宽度换算）。
-    const capMs = 150;
-    const maxIntensity = 15 / Math.max(1, this.cameras.main.width);
-    const applied = this.shakeGovernor.request(Math.max(1, Math.min(duration, capMs)), Math.min(intensity * 3.2, maxIntensity));
-    if (!applied) return;
-    this.cameras.main.shake(applied.duration, applied.magnitude, true);
+    this.fxKit?.cinematic.shake(duration, intensity);
   }
 
   /** 施加命中定格：时长与「至少 2 个实际帧」取较大者（防低帧率下单帧吞掉定格）。 */
   private applyHitStop(seconds: number): void {
-    const fps = this.game.loop.actualFps;
-    this.hitStopTimer = Math.max(this.hitStopTimer, seconds, fps > 10 ? 2 / fps : seconds);
+    this.fxKit?.cinematic.hitStop(seconds);
   }
 
-  /** 按反馈等级施加定格 + 屏震 + 缩放冲击，集中入口避免各调用点自行拼数值。 */
+  /** 按反馈等级施加屏震 + 缩放冲击，集中入口避免各调用点自行拼数值。 */
   private applyFeedback(tier: FeedbackTier): void {
     // 教程条件：对敌伤害（排除玩家受击/熔毁的自伤反馈）
     if (tier !== 'playerHurt' && tier !== 'meltdown') this.tutorial?.notifyAttackHit();
-    const spec = FEEDBACK[tier];
     // 定格只在「攻击命中」那两处产生，且每次攻击只产生一次：普攻 LIGHT_HIT_STOP、特殊攻击 HEAVY_HIT_STOP。
     // 击杀 / 受击 / 熔毁 / DoT / 腐蚀池 / 荆棘 / 引爆一律不产生定格（m16968）。屏震与缩放冲击仍按档位。
-    if (spec.shakeIntensity > 0) this.cameraShake(spec.shakeDuration, spec.shakeIntensity);
-    if (spec.zoomFactor > 1) this.punchZoom(spec.zoomFactor, spec.zoomDuration);
+    this.fxKit?.cinematic.apply(tier);
   }
 
   /** 当前基准缩放（随窗口尺寸/画面比例调整，zoom punch 的回弹目标）。 */
@@ -1842,6 +1862,12 @@ export class GameScene extends Phaser.Scene {
   private audio: AudioDirector | null = null;
   /** 共享粒子池（见 utils/Fx.ts）：命中/爆发/模式切换等一次性特效统一走这里，不再逐次建对象 */
   private fx!: FxPool;
+  /**
+   * 特效组件库（见 fx/kit/）：把辉光/飞行粒子/环境动效/残影/粒子配方/镜头反馈
+   * 从本场景的 100+ 处内联 tween 里收进按职责分层的组件。
+   * 本场景只负责「何时发射 / 何时清场」。
+   */
+  private fxKit!: FxKit;
   /** 实测帧率驱动的负载档：持续掉帧时逐级收紧粒子等开销 */
   private readonly loadMonitor = new LoadMonitor();
   /** 自适应难度：本局已推进房间数 / 本房间已用秒数 / 累计房间耗时 */
@@ -2036,7 +2062,7 @@ export class GameScene extends Phaser.Scene {
    * 恰好与泄漏诱因（卡顿）负相关。改用墙钟清扫器，见 `EphemeralSweep`。
    */
   private ephemeralFx<T extends { active: boolean; destroy(...args: never[]): unknown }>(obj: T, ttlMs: number): T {
-    return this.ephemeral.add(obj, ttlMs, this.wallClock());
+    return this.ephemeral.add(obj, ttlMs, this.fxClock());
   }
 
   /** 墙钟毫秒（不依赖游戏时钟，节流/暂停后仍然准确）。 */
@@ -2044,19 +2070,86 @@ export class GameScene extends Phaser.Scene {
     return typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now();
   }
 
+  /**
+   * 表现时钟（毫秒）：随子弹时间缩放。
+   *
+   * `ephemeralFx` 的 TTL 与 tween 是配套的 —— tween 现在会被 `tweens.timeScale`
+   * 拖慢，如果清扫仍用墙钟，慢放期间出生的特效会在自己的 tween 走完之前被删掉。
+   * 所以「登记」与「清扫」统一走这个累计时钟。
+   */
+  private fxClock(): number {
+    return this.fxClockMs;
+  }
+
+  /**
+   * 全屏帧累积运动模糊：开关 + 运动强度。
+   *
+   * 开关条件（缺一不可）：设置里开启「运动模糊」、负载档未到降级线、渲染器是 WebGL
+   * （CaptureFrame 只在 WebGL 存在）。旧残影方案在能力可用时让位，避免「拖影 + 累积」
+   * 两层叠加成糊。
+   */
+  private syncMotionBlur(realDeltaMs: number, timeScale: number): void {
+    const blur = this.fxKit?.screenBlur;
+    if (!blur) return;
+    const enabled = getSettings().motionBlur && this.loadMonitor.loadLevel < 2 && blur.available;
+    blur.setEnabled(enabled);
+    if (!enabled) {
+      // 关掉时把「运动强度」的基准也归零，下次开启不会带着旧的滚动量冲一下。
+      const cam = this.cameras.main;
+      this.prevCamScrollX = cam.scrollX;
+      this.prevCamScrollY = cam.scrollY;
+      return;
+    }
+    const cam = this.cameras.main;
+    const camMove = Math.hypot(cam.scrollX - this.prevCamScrollX, cam.scrollY - this.prevCamScrollY);
+    this.prevCamScrollX = cam.scrollX;
+    this.prevCamScrollY = cam.scrollY;
+    const vel = this.playerBody?.velocity;
+    const playerSpeed = vel ? Math.hypot(vel.x, vel.y) : 0;
+    // 归一化到 0..1：玩家跑动 / 相机跟随 / 慢放本身都算「画面在动」。
+    const camFactor = Math.min(1, camMove / Math.max(1, realDeltaMs * 0.4));
+    const motion = Math.max(
+      timeScale < 0.995 ? 0.85 : 0,
+      Math.min(1, playerSpeed / 460),
+      camFactor
+    );
+    blur.frame(cam, realDeltaMs, motion);
+  }
+
+  /**
+   * 表现事件投递口（战斗代码 → `VisualDirector` → 组件）。
+   *
+   * 战斗侧只说「发生了什么」（种类 + 世界坐标 + 少量数据），
+   * 「画多大、几颗、多久」由 director 按档位/预算决定 —— 这正是把表现
+   * 从战斗里解耦出来的意义：改特效不动战斗，改战斗不担心遗漏特效。
+   */
+  private emitVisual(
+    kind: VisualKind,
+    x: number,
+    y: number,
+    data?: Record<string, number | string | boolean>,
+    entityId = 'world'
+  ): void {
+    this.fxKit?.director.emit({
+      eventId: `${kind}:${this.visualSeq++}`,
+      entityId,
+      runId: `run-${this.runSeed}`,
+      roomId: `room-${gameState.roomIndex}`,
+      kind,
+      phase: 'hit',
+      world: toFxPoint(x, y),
+      direction: 0,
+      mode: gameState.mode,
+      intensity: 1,
+      startTime: this.clock.sim,
+      duration: 0.4,
+      data
+    });
+  }
+
   /** 镜头缩放冲击：击杀/Boss 事件时短暂放大后回弹（商业动作游戏打击感标准件）。 */
   private punchZoom(factor = 1.02, duration = 130): void {
-    if (!getSettings().shakeEnabled) return;
-    const cam = this.cameras.main;
-    this.tweens.killTweensOf(cam);
-    this.tweens.add({
-      targets: cam,
-      zoom: this.baseZoom * factor,
-      duration: Math.round(duration * 0.4),
-      yoyo: true,
-      ease: 'Sine.out',
-      onComplete: () => cam.setZoom(this.baseZoom)
-    });
+    this.fxKit?.cinematic.punchZoom(factor, duration);
   }
 
   private drawGrid(): void {
@@ -2444,20 +2537,11 @@ export class GameScene extends Phaser.Scene {
     // 出生反馈：一小撮向上飘的碎片 + 几片亮晶，读作「这只怪是**聚拢**出来的」。
     this.shatterAt(pos.x, pos.y, glowColor, 12, { size: 70, life: 0.6, up: 0.9, speed: 2.2 });
     this.shatterAt(pos.x, pos.y, 0xd8f4ff, 3, { size: 48, life: 0.4, up: 1.1, speed: 2.8 });
-    this.tweens.add({ targets: [view, aura], alpha: 1, scale: { from: 0.4, to: 1 }, duration: 400, ease: 'Back.out' });
+    this.fxKit?.motif.popIn([view, aura], { durationMs: 400, fromScale: 0.4, ease: 'Back.out' });
     this.tweens.add({ targets: glow, alpha: 0.08, duration: 400 });
     const sway = planIdleSway(this.fxRng, eliteScale);
-    this.tweens.add({
-      targets: [view, aura],
-      scale: { from: sway.scaleFrom, to: sway.scaleTo },
-      angle: { from: sway.angleFrom, to: sway.angleTo },
-      // 相位（delay）/周期（duration）/幅度逐个体打散：同屏多敌不再像节拍器同步摆动
-      duration: sway.durationMs,
-      yoyo: true,
-      repeat: -1,
-      ease: 'Sine.inOut',
-      delay: sway.delayMs
-    });
+    // 相位（delay）/周期（duration）/幅度逐个体打散：同屏多敌不再像节拍器同步摆动
+    this.fxKit?.motif.idleSway([view, aura], sway);
     // 多层电子：层数 ≥2 时在怪上方生成可视圆点（成员位，wl-pip 帧已按原参数烘成色）
     const layerPips: MemberSprite[] = [];
     if (layers > 1) {
@@ -2473,7 +2557,7 @@ export class GameScene extends Phaser.Scene {
         .setAngle(45)
         .setBlendMode(Phaser.BlendModes.ADD)
         .setDepth(99.5);
-      this.tweens.add({ targets: eliteRing, angle: 405, duration: 3600, repeat: -1, ease: 'Linear' });
+      this.fxKit?.motif.spin(eliteRing, { durationMs: 3600, from: 45, to: 405 });
       this.feedbackPop(pos.x, pos.y - size, 0xFFB020, 1);
     }
     // 多层电子（m18101 / m18386）：每层电子数相同（perLayer），打空一层只消耗一层并回满。
@@ -2574,6 +2658,9 @@ export class GameScene extends Phaser.Scene {
   }
 
   private enterRoom(room: RoomDef): void {
+    // 换房：上一房间的循环表现（母题 tween / 残影节奏 / 事件门）必须在这里收手，
+    // 否则「过期特效跟着进新房间」的老问题会以另一种形式复发。
+    this.fxKit?.clearRoom();
     this.roomDef = room;
     gameState.roomIndex = room.depth;
     gameState.layer = room.layer;
@@ -4194,20 +4281,23 @@ export class GameScene extends Phaser.Scene {
     const glow = this.add.ellipse(pos.x, pos.y + 30, 120, 50, 0xfde047, 0.15)
       .setBlendMode(Phaser.BlendModes.ADD).setDepth(5);
     this.roomProps.push(platform, glow, innerStroke);
-    this.tweens.add({ targets: glow, alpha: { from: 0.1, to: 0.25 }, scaleX: { from: 0.9, to: 1.2 }, duration: 1500, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
-    this.tweens.add({ targets: view, scaleY: { from: 1, to: 1.04 }, duration: 1100, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
+    this.fxKit?.motif.breathe(glow, { alphaFrom: 0.1, alphaTo: 0.25, scaleXFrom: 0.9, scaleXTo: 1.2, durationMs: 1500 });
+    this.fxKit?.motif.breathe(view, { scaleYFrom: 1, scaleYTo: 1.04, durationMs: 1100 });
     // 扫描光带：自下而上掠过箱体
     const scan = this.add.rectangle(pos.x, pos.y + 20, 88, 3, 0xfff7c2, 0.5)
       .setBlendMode(Phaser.BlendModes.ADD).setDepth(7);
     this.roomProps.push(scan);
-    this.tweens.add({ targets: scan, y: pos.y - 26, alpha: { from: 0.5, to: 0 }, duration: 1300, repeat: -1, delay: 300, ease: 'Sine.inOut' });
+    this.fxKit?.motif.sweepY(scan, { distance: 46, durationMs: 1300, delayMs: 300, alphaFrom: 0.5 });
     // 环绕金色微尘
-    for (let i = 0; i < 4; i += 1) {
-      const spark = this.add.circle(pos.x + this.rng.between(-40, 40), pos.y + this.rng.between(-16, 20), 2, 0xffe9a3, 0.8)
-        .setBlendMode(Phaser.BlendModes.ADD).setDepth(7);
-      this.roomProps.push(spark);
-      this.tweens.add({ targets: spark, y: spark.y - 34, alpha: 0, duration: 1400 + i * 260, repeat: -1, delay: i * 380, ease: 'Sine.out' });
-    }
+    this.fxKit?.motif.riseDust(
+      (_i, offsetX) => {
+        const spark = this.add.circle(pos.x + offsetX, pos.y + this.rng.between(-16, 20), 2, 0xffe9a3, 0.8)
+          .setBlendMode(Phaser.BlendModes.ADD).setDepth(7);
+        this.roomProps.push(spark);
+        return spark;
+      },
+      { count: 4, spreadX: 80, distance: 34, durationMs: 1400, staggerMs: 380 }
+    );
     const label = this.add.text(pos.x, pos.y - 56, '🧰 宝箱 [E]', {
       color: '#FDE047', fontFamily: FONT_STACK, fontSize: '18px'
     }).setOrigin(0.5).setDepth(7);
@@ -4228,21 +4318,13 @@ export class GameScene extends Phaser.Scene {
       .setDisplaySize(96, 96)
       .setTint(school.primary)
       .setDepth(10);
-    this.tweens.add({
-      targets: glow,
-      scale: { from: 0.92, to: 1.18 },
-      alpha: { from: 0.72, to: 1 },
-      duration: 1200, yoyo: true, repeat: -1, ease: 'Sine.inOut'
-    });
+    this.fxKit?.motif.breathe(glow, { scaleFrom: 0.92, scaleTo: 1.18, alphaFrom: 0.72, alphaTo: 1, durationMs: 1200 });
     this.roomProps.push(glow);
 
     // 底座光环：保留一圈地光，把图标「落」在地上而不是浮在空中
     const ring = this.add.ellipse(pos.x, pos.y + 30, 96, 40, school.primary, 0.16)
       .setBlendMode(Phaser.BlendModes.ADD).setDepth(9);
-    this.tweens.add({
-      targets: ring, alpha: { from: 0.08, to: 0.22 }, scaleX: { from: 0.9, to: 1.15 },
-      duration: 1400, yoyo: true, repeat: -1, ease: 'Sine.inOut'
-    });
+    this.fxKit?.motif.breathe(ring, { alphaFrom: 0.08, alphaTo: 0.22, scaleXFrom: 0.9, scaleXTo: 1.15 });
     this.roomProps.push(ring);
 
     // 竖直向上的锥形光束：远处就能看见「这屋里有东西」，不必走近才读到图标。
@@ -4256,12 +4338,7 @@ export class GameScene extends Phaser.Scene {
       .setAlpha(0.72)
       .setScale(0.62)          // 纹理是 260×340，按画面比例收到实际观感
       .setDepth(8);
-    this.tweens.add({
-      targets: beam,
-      alpha: { from: 0.34, to: 0.78 },
-      scaleY: { from: 0.92, to: 1.06 },
-      duration: 1500, yoyo: true, repeat: -1, ease: 'Sine.inOut'
-    });
+    this.fxKit?.motif.breathe(beam, { alphaFrom: 0.34, alphaTo: 0.78, scaleYFrom: 0.92, scaleYTo: 1.06, durationMs: 1500 });
     this.roomProps.push(beam);
 
     // 提示文字
@@ -4498,12 +4575,12 @@ export class GameScene extends Phaser.Scene {
     const glow = this.add.ellipse(pos.x, pos.y + 34, 130, 55, 0xa78bfa, 0.15)
       .setBlendMode(Phaser.BlendModes.ADD).setDepth(5);
     this.roomProps.push(platform, glow, innerStroke);
-    this.tweens.add({ targets: glow, alpha: { from: 0.1, to: 0.25 }, scaleX: { from: 0.9, to: 1.2 }, duration: 1500, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
+    this.fxKit?.motif.breathe(glow, { alphaFrom: 0.1, alphaTo: 0.25, scaleXFrom: 0.9, scaleXTo: 1.2, durationMs: 1500 });
     const icon = this.add.text(pos.x, pos.y - 4, '⚗', {
       color: '#D8B4FE', fontFamily: FONT_STACK, fontSize: '30px'
     }).setOrigin(0.5).setDepth(7);
     this.roomProps.push(icon);
-    this.tweens.add({ targets: icon, y: icon.y - 8, duration: 1200, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
+    this.fxKit?.motif.float(icon, { distance: 8, durationMs: 1200 });
     const title = this.add.text(pos.x, pos.y - 68, `⚗ 诡商 · 持有 ${gameState.coupons} 样本`, {
       color: '#D8B4FE', fontFamily: FONT_STACK, fontSize: '16px', align: 'center'
     }).setOrigin(0.5).setDepth(7);
@@ -4671,20 +4748,7 @@ export class GameScene extends Phaser.Scene {
    * strength=1 常规（约 4 粒，寿命 ≤0.4s）；strength=2 强事件（约 9 粒 + 白色棱屑）。
    */
   private feedbackPop(x: number, y: number, color: number, strength = 1): void {
-    if (!this.fx) return;
-    const strong = strength >= 2;
-    this.fx.burst(x, y, strong ? 34 : 22, strong ? 9 : 4, color, {
-      tex: FX_TEX.spark,
-      size: strong ? 0.8 : 0.5,
-      speed: strong ? 3.0 : 2.2,
-      up: strong ? 24 : 12,
-      life: strong ? 0.34 : 0.26,
-      g: 400
-    });
-    if (strong) {
-      // 强事件再叠一圈白色棱屑，读作「事件爆开」而不是普通数值跳动
-      this.fx.burst(x, y, 20, 3, 0xFFFFFF, { tex: FX_TEX.shard, size: 0.4, speed: 1.8, life: 0.2, g: 300 });
-    }
+    this.fxKit?.particles.pop(x, y, color, strength);
   }
 
   /**
@@ -4693,18 +4757,7 @@ export class GameScene extends Phaser.Scene {
    */
   private feedbackElectron(x: number, y: number, delta: number, color: number, hud = false): void {
     if (delta === 0) return;
-    if (this.fx) {
-      const strong = Math.abs(delta) >= 4;
-      // 相邻反馈横向错开，避免同点堆叠成一根竖柱
-      this.fx.burst(x + this.rng.between(-10, 10), y, strong ? 26 : 18, strong ? 7 : 4, color, {
-        tex: strong ? FX_TEX.shard : FX_TEX.spark,
-        size: strong ? 0.65 : 0.45,
-        speed: strong ? 2.8 : 2.0,
-        up: delta > 0 ? 18 : -14,
-        life: strong ? 0.32 : 0.24,
-        g: delta > 0 ? 300 : 700
-      });
-    }
+    this.fxKit?.particles.electron(x, y, delta, color);
     if (hud) this.pulseHud('electron', delta > 0 ? 1 : -1);
   }
 
@@ -5972,10 +6025,15 @@ export class GameScene extends Phaser.Scene {
       ease: 'Quad.easeInOut',
       yoyo: true
     });
-    const flashOverlay = this.ephemeralFx(this.add.circle(hitX, hitY, target.view.displayWidth / 2 + 10, 0xffffff, 0.55)
-      .setBlendMode(Phaser.BlendModes.ADD)
-      .setDepth(5), 110 + 200);
-    this.tweens.add({ targets: flashOverlay, alpha: 0, scale: 1.4, duration: 110, onComplete: () => flashOverlay.destroy() });
+    // 命中白闪：半径跟随目标体宽，参数沿用改造前的手调值（alpha .55 / 110ms / ×1.4 / 线性）
+    this.fxKit?.glint.pop(hitX, hitY, 0xffffff, target.view.displayWidth / 2 + 10, 'G1', {
+      alpha: 0.55,
+      scaleTo: 1.4,
+      durationMs: 110,
+      ttlMs: 110 + 200,
+      depth: 5,
+      ease: 'Linear'
+    });
     this.pulseEnemyOrbit(target);
     // 受击变形：轻击轻挤压，重击（精英/大额伤害）挤压更明显
     const baseScale = target.view.scale;
@@ -6016,20 +6074,7 @@ export class GameScene extends Phaser.Scene {
 
   private spawnElectronFlow(fromX: number, fromY: number, toX: number, toY: number, color: number, count: number): void {
     if (!getSettings().electronFeedbackEnabled) return;
-    for (let index = 0; index < count; index += 1) {
-      const particle = this.ephemeralFx(this.add.circle(fromX + this.rng.between(-14, 14), fromY + this.rng.between(-14, 14), 4, color)
-        .setBlendMode(Phaser.BlendModes.ADD)
-        .setDepth(6), 260 + index * 45 + 200);
-      this.tweens.add({
-        targets: particle,
-        x: toX,
-        y: toY,
-        delay: index * 45,
-        duration: 260,
-        ease: 'Cubic.in',
-        onComplete: () => particle.destroy()
-      });
-    }
+    this.emitVisual('world.electron.transfer', fromX, fromY, { toX, toY, color, count });
   }
 
   /**
@@ -6073,25 +6118,8 @@ export class GameScene extends Phaser.Scene {
    * >=3 颗是大额（破层、重击、暴击），2 颗是中额，1 颗是小额。
    */
   private damageImpact(x: number, y: number, amount: number, color: string): void {
-    if (!this.fx) return;
     const tint = this.cssHex(color);
-    const tier = amount >= 3 ? 3 : amount >= 2 ? 2 : 1;
-    this.fx.burst(x, y, tier === 3 ? 46 : tier === 2 ? 34 : 24, tier === 3 ? 10 : tier === 2 ? 7 : 4, tint, {
-      tex: FX_TEX.shard,
-      size: tier === 3 ? 0.7 : tier === 2 ? 0.55 : 0.42,
-      speed: 2.6,
-      up: 0.5,
-      g: 900,
-      life: tier === 3 ? 0.4 : 0.28,
-      a0: 1,
-      a1: 0
-    });
-    if (tier >= 2) {
-      // 中/大额命中额外给一撮白色火花，和「疼」的量级对上
-      this.fx.burst(x, y, 20, tier === 3 ? 5 : 3, 0xffffff, {
-        tex: FX_TEX.spark, size: 0.5, speed: 2.4, up: 0.4, g: 500, life: 0.2, a0: 1, a1: 0
-      });
-    }
+    this.fxKit?.particles.impact(x, y, amount, tint);
   }
 
   /** 获得自由电子并给出计数反馈；受上限约束，按实际增量显示。 */
@@ -6549,7 +6577,10 @@ export class GameScene extends Phaser.Scene {
   private updateMotionTrail(dt: number): void {
     const trail = this.motionTrail;
     if (!trail) return;
-    const on = getSettings().motionBlur;
+    // 全屏帧累积模糊可用时，旧「残影贴片」让位（两层叠加会糊成一片）；
+    // 它只在 Canvas / 降级档 / 关闭设置时作为兜底出现。
+    const blurReplacesTrail = this.fxKit?.screenBlur.enabled ?? false;
+    const on = getSettings().motionBlur && !blurReplacesTrail;
     if (trail.isEnabled !== on) trail.setEnabled(on);
     if (!on) return;
     const src = this.trailSources;
@@ -7073,16 +7104,7 @@ export class GameScene extends Phaser.Scene {
     n = 14,
     o: { size?: number; speed?: number; life?: number; up?: number } = {}
   ): void {
-    this.fx.burst(x, y, (o.size ?? 84) * SHATTER_SPREAD_SCALE, n, tint, {
-      tex: FX_TEX.shard,
-      speed: o.speed ?? 2.6,
-      up: o.up ?? 0.45,
-      g: 900,
-      life: o.life ?? 0.5,
-      size: SHATTER_PARTICLE_SCALE,
-      a0: 1,
-      a1: 0
-    });
+    this.fxKit?.particles.shatter(x, y, tint, n, o);
   }
 
   private killEnemy(target: RuntimeEnemy, x: number, y: number): void {
@@ -7149,18 +7171,18 @@ export class GameScene extends Phaser.Scene {
       // 上抛 0.5 让几片先飞起来，重力 900 让它们砸回地面，寿命 0.55s。
       // 精英怪多给 10 片（26 vs 16），尺寸同档 —— 数量而不是体积表达「更强」。
       const shardColor = target.glowTint || 0x8a94a6;
-      this.shatterAt(x, y, shardColor, target.isElite ? 26 : 16, { size: 96, life: 0.55, up: 0.5 });
-      // 少数几片亮色晶体在碎屑里闪一下，避免整批碎屑色发闷（仍不是圆环）
-      this.fx.burst(x, y, 64 * SHATTER_SPREAD_SCALE, target.isElite ? 6 : 4, 0xd8f4ff, {
-        tex: FX_TEX.shard,
-        speed: 3.1,
-        up: 0.8,
-        g: 700,
-        life: 0.32,
-        size: 0.6 * Math.SQRT2,
-        a0: 0.95,
-        a1: 0
-      });
+      // 击杀的形体反馈 = **破碎粒子**（用户：环状扩大特效换成破碎粒子）。
+      //
+      // 旧实现是一个 `add.circle` 描边圈从 0.5 放大到 5 —— 正是 m03170 点名
+      // 要删除的「单纯圆形环的缩放」：它只说明了「这里有事情发生」，却不说明
+      // 怪物是被打碎的。碎屑则同时交代了**材质**（硬、有棱角、会往下掉）与
+      // **方向**（从命中点向外抛），与本作「深色底 + 亮描边几何」的语言一致。
+      //
+      // 参数取向：整批都用 `fx-shard`（10×10 多边形，不是柔边圆点），
+      // 上抛 0.5 让几片先飞起来，重力 900 让它们砸回地面，寿命 0.55s。
+      // 精英怪多给 10 片（26 vs 16），尺寸同档 —— 数量而不是体积表达「更强」。
+      // 少数几片亮色晶体在碎屑里闪一下，避免整批碎屑色发闷（仍不是圆环）。
+      this.emitVisual('world.enemy.death', x, y, { tint: shardColor, elite: target.isElite });
     }
     if (target.kind === 'acid') this.spawnAcidPool(x, y);
     // 击杀 40% 概率掉落自由电子（特殊攻击的强化资源，可囤积在地面）
@@ -7220,10 +7242,9 @@ export class GameScene extends Phaser.Scene {
     // 至于「被打中的那团东西」，改由逸散光雾承担——失电子时雾更浓、更红。
     this.setPlayerOrbitState(result.lostElectron ? 'lost' : 'hurt', result.lostElectron ? 0.45 : 0.24);
     this.attackRecoil = Math.max(this.attackRecoil, 0.5);
-    const flashOverlay = this.ephemeralFx(this.add.circle(this.player.x, this.player.y, 56, 0xffffff, 0.4)
-      .setBlendMode(Phaser.BlendModes.ADD)
-      .setDepth(5), 120 + 200);
-    this.tweens.add({ targets: flashOverlay, alpha: 0, scale: 1.3, duration: 120, onComplete: () => flashOverlay.destroy() });
+    // 玩家受击白闪（半径 56 / alpha .4 / 120ms / ×1.3 / 深度 5）走 VisualEvent：
+    // 与「扣血」「轨道态切换」同源，换房/重开时能被 director 一并作废。
+    this.emitVisual('player.hurt', this.player.x, this.player.y, undefined, 'player');
     this.player.setTint(0xff8a8a);
     this.time.delayedCall(110, () => {
       if (!this.playerDying) this.applyModeTint();
@@ -7380,8 +7401,10 @@ export class GameScene extends Phaser.Scene {
     // 冲刺音（语义修正）：原先借用 collapse（Chemic 的"面板收起"），
     // 玩家会把冲刺听成关面板。dash 是清单里为冲刺准备的语义。
     this.playSfx('dash', 0.55);
-    this.playerBody.setMaxVelocity(BALANCE.dash.maxVelocity, BALANCE.dash.maxVelocity);
-    this.playerBody.setVelocity(dir.x * BALANCE.dash.velocity, dir.y * BALANCE.dash.velocity);
+    // 冲刺速度同样跟玩家自己的时间步（慢放里玩家也慢时，冲刺不会跑出「世界时间」）
+    const dashScale = this.fxKit?.timeWarp.playerScale ?? 1;
+    this.playerBody.setMaxVelocity(BALANCE.dash.maxVelocity * dashScale, BALANCE.dash.maxVelocity * dashScale);
+    this.playerBody.setVelocity(dir.x * BALANCE.dash.velocity * dashScale, dir.y * BALANCE.dash.velocity * dashScale);
     // ---- 冲刺祝福 ----
     // 碳纤冲刺：冲刺获得护盾（先于 EHP 吸收伤害）
     if (this.boonDashShield > 0) {
@@ -8114,10 +8137,15 @@ export class GameScene extends Phaser.Scene {
         }, () => this.overloadBoss(boss, layer));
       }
     }
-    const flashOverlay = this.ephemeralFx(this.add.circle(hitX, hitY, 110, 0xffffff, 0.5)
-      .setBlendMode(Phaser.BlendModes.ADD)
-      .setDepth(5), 120 + 200);
-    this.tweens.add({ targets: flashOverlay, alpha: 0, scale: 1.3, duration: 120, onComplete: () => flashOverlay.destroy() });
+    // Boss 受击白闪：半径 110 / alpha .5 / 120ms / ×1.3（沿用改造前手调值，线性）
+    this.fxKit?.glint.pop(hitX, hitY, 0xffffff, 110, 'G1', {
+      alpha: 0.5,
+      scaleTo: 1.3,
+      durationMs: 120,
+      ttlMs: 120 + 200,
+      depth: 5,
+      ease: 'Linear'
+    });
     const bossBaseScale = boss.view.scale;
     this.tweens.add({ targets: boss.view, scale: { from: bossBaseScale * 1.07, to: bossBaseScale }, duration: 140, ease: 'Cubic.out' });
     this.damageImpact(hitX, hitY - 60, 1, gameState.mode === 'oxidized' ? '#E0AAFF' : '#FDE047');
@@ -8280,39 +8308,15 @@ export class GameScene extends Phaser.Scene {
     this.gainReactionLayers(1); // 还原注入 = 催化层数 +1
   }
 
-  /** 方案 5：切态代价（电荷量）。收割窗口内减半。 */
-  private modeSwitchCost(): number {
-    const base = gameState.chargeCapacity * BALANCE.player.modeSwitchCostRatio;
-    return this.hasFinisherWindow() ? base * 0.5 : base;
-  }
-
-  /** 收割窗口：存在「马上就能结算」的敌人 —— 只剩最后一颗电子，或轨道已蓄满即将惰化。 */
-  private hasFinisherWindow(): boolean {
-    for (const e of this.enemies) {
-      if (e.dead) continue;
-      if (e.electrons <= 1) return true;
-      if (e.orbit.count >= e.orbit.capacity) return true;
-    }
-    return false;
-  }
+  // 方案 5 的 `modeSwitchCost()` / `hasFinisherWindow()` 已在 m00801 删除：
+  // 切态不再收费，代价改为「时间打了个嗝」（见 toggleMode 末尾的 timeWarp.burst）。
+  // balance.ts 里的 `modeSwitchCostRatio` 暂时保留为历史配置位，避免存档/配置迁移断档。
 
   private toggleMode(): void {
-    // 方案 5（m17399）：切态不再是免费动作 —— 代价是当前电子电荷的一部分 + 0.1s 僵直。
-    // 刻意不扣 valence：那是「价电子颗数」，默认 maxValence = 1，扣 1 颗直接判死。
-    // 折扣：场上存在收割窗口（敌人只剩最后一层电子 / 轨道蓄满即将惰化）时消耗减半。
-    // 用户 m17524「容量要求移除」：不再要求「扣完后剩余电荷 ≥ 20% 容量」，
-    // 只要当前电荷够付这一次代价就能切（不足则仍拒绝，避免切态把玩家切死）。
-    const cost = this.modeSwitchCost();
-    if (gameState.charge < cost) {
-      // 电荷不足以支付切态：拒绝并给出与「电子不足」同源的反馈。
-      this.feedbackPop(this.player.x, this.player.y - 46, 0x67e8f9, 1);
-      this.pulseHud('electron', -1);
-      this.playSfx('deny', 0.5);
-      return;
-    }
-    gameState.charge -= cost;
+    // 用户 m00801：**移除切态条件**（方案 5 的「电荷代价」整条删除，见 git 历史的
+    // modeSwitchCost 注释）。切态现在是无条件动作，代价改由「时间打了个嗝」承担 ——
+    // 切态瞬间整个世界含玩家一起慢放，见函数末尾的 timeWarp.burst。
     this.playerStaggerTimer = Math.max(this.playerStaggerTimer, BALANCE.player.modeSwitchStaggerSeconds);
-    this.pulseHud('electron', -1);
     this.tutorial?.notifyModeSwitched();
     this.reactionPairs.forEach((p) => { p.mine.destroy(); p.theirs.destroy(); });
     this.reactionPairs = [];
@@ -8340,6 +8344,10 @@ export class GameScene extends Phaser.Scene {
     });
     this.cameras.main.flash(150, Math.round(flash[0] * 0.4), Math.round(flash[1] * 0.4), Math.round(flash[2] * 0.4));
     this.cameraShake(70, 0.002);
+    // 切态慢放（用户 m00801 指定的第一个调用点）：闪屏之外，额外让整个世界慢下来，
+    // 且**玩家也慢**（includePlayer）—— 读作「时间停了一瞬」，而不是「敌人被定住」。
+    // 0.28×、压入 70ms、保持 220ms、弹回 280ms：总时长约 0.57s，不打断操作节奏。
+    this.fxKit?.timeWarp.burst({ scale: 0.28, holdMs: 220, rampInMs: 70, rampOutMs: 280, includePlayer: true });
     this.playTone(nextMode === 'oxidized' ? 660 : 330, 0.12, 'triangle', 0.06);
   }
 
