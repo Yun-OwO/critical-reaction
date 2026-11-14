@@ -59,6 +59,18 @@ export const BALANCE = {
     maxVelocity: 1500,
     /** 位移持续时间 */
     motionSeconds: 0.18,
+    /**
+     * 二段冲刺（窗口内第二次）：v0.2.41（用户 2026-11-14「二段冲刺速度、距离太短」）。
+     * 二段本来就是「把攒下的一次机会打出去」，用它换和一段一样的位移等于白攒；
+     * 同时二段已经付了整段冷却（doDash 里 gameState.dashCd = 冷却），代价足够。
+     * 同样按 位移 = v·t − ½·drag·t²（drag = player.stopDrag 2600）：
+     * 一段 ≈ 1120×0.18 − ½×2600×0.18² ≈ 159px；
+     * 二段 ≈ 1700×0.26 − ½×2600×0.26² ≈ 354px（一段的 2.2 倍，速度 +52%）。
+     * 结束瞬间的残余速度由 update() 的 maxVelocity 复位 + Clamp 收掉，不会溢出成「无限滑行」。
+     */
+    secondVelocity: 1700,
+    secondMaxVelocity: 2200,
+    secondMotionSeconds: 0.26,
     /** 二段冲刺窗口：在此时限内可再冲一次 */
     windowSeconds: 0.45,
     /** 两次冲刺之间的最小间隔 */

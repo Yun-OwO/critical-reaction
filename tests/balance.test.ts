@@ -53,4 +53,19 @@ describe('平衡配置', () => {
     expect(BALANCE.dash.maxVelocity).toBeGreaterThanOrEqual(BALANCE.dash.velocity);
     expect(BALANCE.dash.windowSeconds).toBeGreaterThan(BALANCE.dash.nextReadySeconds);
   });
+
+  it('二段冲刺更快更远（速度与位移都严格大于一段）', () => {
+    // 位移 = v·t − ½·drag·t²（玩家拖拽 stopDrag 会把速度拉下来）
+    const drag = BALANCE.player.stopDrag;
+    const travel = (v: number, t: number): number => v * t - 0.5 * drag * t * t;
+    const first = travel(BALANCE.dash.velocity, BALANCE.dash.motionSeconds);
+    const second = travel(BALANCE.dash.secondVelocity, BALANCE.dash.secondMotionSeconds);
+    expect(BALANCE.dash.secondVelocity).toBeGreaterThan(BALANCE.dash.velocity);
+    expect(BALANCE.dash.secondMotionSeconds).toBeGreaterThan(BALANCE.dash.motionSeconds);
+    expect(BALANCE.dash.secondMaxVelocity).toBeGreaterThanOrEqual(BALANCE.dash.secondVelocity);
+    // 「太短」的修复必须能被数字证明：二段至少是一段的 1.8 倍位移
+    expect(second).toBeGreaterThan(first * 1.8);
+    // 且二段全程速度不衰减到 0 以下（否则位移公式失效，会提前停下）
+    expect(BALANCE.dash.secondVelocity - drag * BALANCE.dash.secondMotionSeconds).toBeGreaterThan(0);
+  });
 });

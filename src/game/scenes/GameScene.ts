@@ -7334,7 +7334,11 @@ export class GameScene extends Phaser.Scene {
     this.dashWindowTimer = isSecondDash ? 0 : BALANCE.dash.windowSeconds;
     if (isSecondDash) gameState.dashCd = this.dashCooldownSeconds();
     const dir = this.lastDirection.clone();
-    this.dashMotionTimer = BALANCE.dash.motionSeconds;
+    // 二段冲刺更远更快（用户 m02094）：位移与速度都按二段专用参数走
+    const dashMotion = isSecondDash ? BALANCE.dash.secondMotionSeconds : BALANCE.dash.motionSeconds;
+    const dashVelocity = isSecondDash ? BALANCE.dash.secondVelocity : BALANCE.dash.velocity;
+    const dashMaxVelocity = isSecondDash ? BALANCE.dash.secondMaxVelocity : BALANCE.dash.maxVelocity;
+    this.dashMotionTimer = dashMotion;
     // 冲刺拉伸：沿移动方向拉长本体，让位移方向与速度感一致
     this.playPlayerSquash(0.16, 0.2, true);
     // 冲刺音（语义修正）：原先借用 collapse（Chemic 的"面板收起"），
@@ -7342,8 +7346,8 @@ export class GameScene extends Phaser.Scene {
     this.playSfx('dash', 0.55);
     // 冲刺速度同样跟玩家自己的时间步（慢放里玩家也慢时，冲刺不会跑出「世界时间」）
     const dashScale = this.fxKit?.timeWarp.playerScale ?? 1;
-    this.playerBody.setMaxVelocity(BALANCE.dash.maxVelocity * dashScale, BALANCE.dash.maxVelocity * dashScale);
-    this.playerBody.setVelocity(dir.x * BALANCE.dash.velocity * dashScale, dir.y * BALANCE.dash.velocity * dashScale);
+    this.playerBody.setMaxVelocity(dashMaxVelocity * dashScale, dashMaxVelocity * dashScale);
+    this.playerBody.setVelocity(dir.x * dashVelocity * dashScale, dir.y * dashVelocity * dashScale);
     // ---- 冲刺祝福 ----
     // 碳纤冲刺：冲刺获得护盾（先于 EHP 吸收伤害）
     if (this.boonDashShield > 0) {
