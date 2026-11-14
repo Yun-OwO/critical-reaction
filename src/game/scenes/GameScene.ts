@@ -1592,7 +1592,9 @@ export class GameScene extends Phaser.Scene {
     this.fxKit?.afterimage.update(
       delta,
       dashing && this.player.visible ? this.playerAfterimageSource() : null,
-      { intervalMs: 22, lifetimeMs: 300, alpha: 0.4, scaleTo: 0.88 }
+      // 间隔 34ms（v0.2.39 是 22ms）：用户 m01892 要求「间隔大一点」——
+      // 22ms 在 60fps 下每帧一张、糊成连续抹痕，读不出「一张一张的残影」。
+      { intervalMs: 34, lifetimeMs: 330, alpha: 0.42, scaleTo: 0.88 }
     );
     this.updateEnemies(dt);
     this.updateProjectiles(dt);
@@ -7382,8 +7384,24 @@ export class GameScene extends Phaser.Scene {
       this.nextAttackBoost = this.boonEchoMult;
       this.feedbackPop(this.player.x, this.player.y - 62, 0xA78BFA, 1);
     }
+    // 冲刺表现走事件（`player.dash`）：二段是「空爆」，一段只是一圈小气环。
+    // 形状由 ShockFx/GlintFx 决定，这里只声明「发生了哪种冲刺、朝哪儿」。
+    this.emitVisual('player.dash', this.player.x, this.player.y, {
+      second: isSecondDash ? 1 : 0,
+      tint: 0x67e8f9,
+      dirX: dir.x,
+      dirY: dir.y
+    });
     if (isSecondDash) {
-      this.shatterAt(this.player.x, this.player.y, 0xfde047, 12, { size: 76, life: 0.4, speed: 3.4, up: 0.3 });
+      // 空爆的「力量感」有一半在镜头与节奏里，不在形状里：
+      //  - 强屏震 + 推近（受屏震开关控制）
+      //  - 极短世界慢放（默认玩家豁免）—— 读作「世界被炸得让了一下路」，
+      //    而玩家自己的冲刺不被减速，否则会打断位移手感
+      //  - 玩家本体沿冲刺方向再硬拉一次（冲锋的形变）
+      this.fxKit?.cinematic.shake(140, 0.0045);
+      this.fxKit?.cinematic.punchZoom(1.03, 160);
+      this.fxKit?.timeWarp.burst({ scale: 0.6, holdMs: 80, rampInMs: 25, rampOutMs: 220, includePlayer: false });
+      this.playPlayerSquash(0.34, 0.18, true);
       this.setPlayerOrbitState('attack', 0.34);
       this.playTone(520, 0.12, 'triangle', 0.08);
     } else {

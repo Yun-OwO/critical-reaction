@@ -114,6 +114,65 @@ export class ParticleFx {
   }
 
   /**
+   * 定向碎片锥：沿 `angle` 扇出一束长条状棱屑（空爆/破片的方向感）。
+   *
+   * 与 `shatter` 的分工：`shatter` 回答「这里碎了」，本方法回答「是被什么东西
+   * 从哪个方向掀开的」—— 全向碎片只能读出位置，定向锥才能读出**受力方向**。
+   */
+  public debrisCone(
+    x: number,
+    y: number,
+    angle: number,
+    spread: number,
+    count: number,
+    tint: number,
+    options: ShatterOptions = {}
+  ): void {
+    this.fx.sparkCone(x, y, angle, spread, count, tint, {
+      tex: FX_TEX.shard,
+      size: options.size ?? 96,
+      speed: options.speed ?? 3.4,
+      g: 900,
+      life: options.life ?? 0.42
+    });
+  }
+
+  /**
+   * 尘埃团：慢、轻、寿命长。爆发类特效缺的从来不是更多亮度，而是**体积** ——
+   * 火花负责「快」，尘埃负责「重」。因此这里单独走 `particle()`（而不是 `burst()`）：
+   * `burst()` 固定 a0=1 且写死 drag，尘埃需要一个很低的起始不透明度。
+   */
+  public dust(x: number, y: number, count: number, tint: number, options: ShatterOptions = {}): void {
+    const base = options.size ?? 120;
+    const speed = options.speed ?? 0.6;
+    const life = options.life ?? 1.0;
+    const q = Math.max(1, Math.round(count));
+    for (let i = 0; i < q; i += 1) {
+      const a = this.rng.between(0, Math.PI * 2);
+      const v = base * speed * this.rng.between(0.4, 1.1);
+      this.fx.particle(
+        FX_TEX.glow,
+        x + this.rng.between(-base * 0.15, base * 0.15),
+        y + this.rng.between(-base * 0.12, base * 0.12),
+        {
+          tint,
+          vx: Math.cos(a) * v,
+          vy: Math.sin(a) * v * 0.6 - base * 0.12,
+          // 轻微负重力 + 强阻力：被掀起后悬停回落，不是匀速直线飞走
+          g: -18,
+          drag: 2.2,
+          life: life * this.rng.between(0.7, 1.3),
+          s0: (base / 64) * 0.5,
+          s1: (base / 64) * 0.95,
+          a0: 0.26,
+          a1: 0,
+          spin: this.rng.between(-1, 1)
+        }
+      );
+    }
+  }
+
+  /**
    * 击杀破碎：主碎屑 + 少量亮色晶体闪一下（避免整批发闷）。
    * 精英怪由调用方传入更多片数（26 vs 16）与更多亮晶（6 vs 4）
    * —— 数量而不是体积表达「更强」。

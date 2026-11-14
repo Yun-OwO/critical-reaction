@@ -9,6 +9,7 @@ import {
 import { VisualDirector } from '../src/game/fx/kit/VisualDirector';
 import { TrailFx } from '../src/game/fx/kit/TrailFx';
 import { AfterimageFx } from '../src/game/fx/kit/AfterimageFx';
+import { ShockFx } from '../src/game/fx/kit/ShockFx';
 import type { VisualEventDraft } from '../src/game/visual/visualEvent';
 
 /**
@@ -77,10 +78,11 @@ describe('表现总监 VisualDirector', () => {
     stream: unknown[][];
     pop: unknown[][];
     ring: unknown[][];
+    blast: unknown[][];
   }
 
   function makeDirector() {
-    const rec: Recorded = { death: [], stream: [], pop: [], ring: [] };
+    const rec: Recorded = { death: [], stream: [], pop: [], ring: [], blast: [] };
     const sinks = {
       glint: {
         pop: (...args: unknown[]) => {
@@ -94,6 +96,7 @@ describe('表现总监 VisualDirector', () => {
       },
       fly: { stream: (...args: unknown[]) => rec.stream.push(args) },
       particles: { deathBurst: (...args: unknown[]) => rec.death.push(args) },
+      shock: { blast: (...args: unknown[]) => rec.blast.push(args) },
       camera: {}
     };
     // 只用到部分 sink，构造签名要求齐全 —— 用 unknown 断言避免为测试扩张类型
@@ -189,6 +192,28 @@ describe('表现总监 VisualDirector', () => {
     expect(director.emit(draft({ kind: 'boss.phase' }))).toBe(true);
     expect(rec.pop).toHaveLength(0);
     expect(rec.death).toHaveLength(0);
+  });
+
+  it('一段冲刺只放小气环，二段冲刺改放空爆（并把方向带进冲击波）', () => {
+    const { director, rec } = makeDirector();
+    director.emit(draft({ kind: 'player.dash', data: { second: 0, tint: 0x67e8f9, dirX: 1, dirY: 0 } }));
+    expect(rec.ring).toHaveLength(1);
+    expect(rec.blast).toHaveLength(0);
+    // 一段环：12 → 46px、220ms、半透明
+    const [, , from, to, , ringOptions] = rec.ring[0] as [number, number, number, number, number, Record<string, unknown>];
+    expect([from, to]).toEqual([12, 46]);
+    expect(ringOptions.durationMs).toBe(220);
+
+    director.emit(draft({
+      kind: 'player.dash', eventId: 'dash-2', data: { second: 1, tint: 0x67e8f9, dirX: 0, dirY: -1 }
+    }));
+    expect(rec.blast).toHaveLength(1);
+    expect(rec.ring).toHaveLength(1);
+    const [bx, by, blastOptions] = rec.blast[0] as [number, number, Record<string, unknown>];
+    expect([bx, by]).toEqual([100, 200]);
+    expect(blastOptions.direction).toEqual({ x: 0, y: -1 });
+    expect(blastOptions.color).toBe(0x67e8f9);
+    expect(blastOptions.intensity).toBe(1);
   });
 
   it('reset 后同一 eventId 可以再次生效（换局重来）', () => {
@@ -458,5 +483,108 @@ describe('冲刺残影 AfterimageFx', () => {
     expect(fx.size).toBe(0);
     expect(spawned.every((g) => g.destroyed)).toBe(true);
     expect(fx.update(21, SOURCE, { intervalMs: 22 })).toBe(false);
+  });
+});
+
+describe('空爆 ShockFx', () => {
+  interface BlastRecord {
+    pops: unknown[][];
+    rings: unknown[][];
+    cones: unknown[][];
+    shatters: unknown[][];
+    dust: unknown[][];
+    delays: number[];
+  }
+
+  /** 假 scene 的 delayedCall 立即执行 —— 断言的是「有没有按顺序发这些形状」。 */
+  function makeBlast() {
+    const rec: BlastRecord = { pops: [], rings: [], cones: [], shatters: [], dust: [], delays: [] };
+    const scene = {
+      time: {
+        delayedCall: (ms: number, fn: () => void) => {
+          rec.delays.push(ms);
+          fn();
+        }
+      }
+    };
+    const glint = {
+      pop: (...args: unknown[]) => {
+        rec.pops.push(args);
+        return null;
+      },
+      ring: (...args: unknown[]) => {
+        rec.rings.push(args);
+        return null;
+      }
+    };
+    const particles = {
+      debrisCone: (...args: unknown[]) => rec.cones.push(args),
+      shatter: (...args: unknown[]) => rec.shatters.push(args),
+      dust: (...args: unknown[]) => rec.dust.push(args)
+    };
+    const shock = new ShockFx(scene as never, glint as never, particles as never);
+    return { shock, rec };
+  }
+
+  it('预压先行、爆开延后：蓄势与爆开不是同一瞬间', () => {
+    const { shock, rec } = makeBlast();
+    shock.blast(10, 20, { radius: 200, delayMs: 55 });
+    // 同步先只有预压那一次 pop：向内收（scaleTo < 1）、低不透明度、Cubic.in；
+    // 爆开的核心/压力面在 delayMs 之后（假 scene 立即执行回调，所以总数是 3）
+    expect(rec.pops).toHaveLength(3);
+    const [, , , preRadius, , preOptions] = rec.pops[0] as [number, number, number, number, string, Record<string, unknown>];
+    expect(preRadius).toBeCloseTo(200 * 0.6, 6);
+    expect(preOptions.scaleTo as number).toBeLessThan(1);
+    expect(preOptions.ease).toBe('Cubic.in');
+    expect(preOptions.durationMs).toBe(55);
+    // 第一个延迟就是预压时长
+    expect(rec.delays[0]).toBe(55);
+  });
+
+  it('爆开由「有厚度的压力面 + 厚亮环 + 余波环」组成，不是一圈细气环', () => {
+    const { shock, rec } = makeBlast();
+    shock.blast(0, 0, { radius: 200 });
+    // 顺序 = 核心先行（最快的读数），随后才是压力面
+    const core = rec.pops[1] as [number, number, number, number, string, Record<string, unknown>];
+    expect(core[2]).toBe(0xffffff);
+    // 压力面：填充盘，radius 小但 scaleTo 撑到 ~3.9（≈半径 0.34×3.9 ≈ 1.33 倍冲击半径）
+    const disc = rec.pops[2] as [number, number, number, number, string, Record<string, unknown>];
+    expect(disc[5].scaleTo as number).toBeCloseTo(3.9, 6);
+    expect(core[5].durationMs as number).toBeLessThan(disc[5].durationMs as number);
+    // 亮边环：线宽 4（>1 才算「有厚度」）
+    expect(rec.rings).toHaveLength(2);
+    expect(rec.rings[0][5] as Record<string, unknown>).toMatchObject({ lineWidth: 4 });
+    // 余波：更细（lineWidth 2）、更淡、延迟 60ms
+    expect(rec.rings[1][5] as Record<string, unknown>).toMatchObject({ lineWidth: 2 });
+    expect(rec.delays).toContain(60);
+    const echoAlpha = (rec.rings[1][5] as Record<string, unknown>).alpha as number;
+    const leadAlpha = (rec.rings[0][5] as Record<string, unknown>).alpha as number;
+    expect(echoAlpha).toBeLessThan(leadAlpha);
+  });
+
+  it('碎片沿冲刺方向甩出，并补全向碎屑与尘埃（体积感）', () => {
+    const { shock, rec } = makeBlast();
+    shock.blast(0, 0, { radius: 200, direction: { x: 1, y: 0 }, debris: 20, dust: 8, intensity: 1 });
+    expect(rec.cones).toHaveLength(1);
+    expect(rec.cones[0][2]).toBeCloseTo(0, 6); // angle = atan2(0, 1)
+    expect(rec.cones[0][4]).toBe(20); // 碎片锥数量（intensity=1 时就是基数）
+    expect(rec.shatters).toHaveLength(1);
+    expect(rec.shatters[0][3]).toBe(12); // 60% 全向
+    expect(rec.dust).toHaveLength(1);
+    expect(rec.dust[0][2]).toBe(8);
+    // 没给方向时默认朝上（-90°）
+    const up = makeBlast();
+    up.shock.blast(0, 0);
+    expect(up.rec.cones[0][2]).toBeCloseTo(-Math.PI / 2, 6);
+  });
+
+  it('强度缩放碎屑与尘埃数量，且有下限（不出现 0 片）', () => {
+    const weak = makeBlast();
+    weak.shock.blast(0, 0, { debris: 40, dust: 20, intensity: 0 });
+    const strong = makeBlast();
+    strong.shock.blast(0, 0, { debris: 40, dust: 20, intensity: 1 });
+    expect(weak.rec.cones[0][4] as number).toBeLessThan(strong.rec.cones[0][4] as number);
+    expect(weak.rec.dust[0][2] as number).toBeLessThan(strong.rec.dust[0][2] as number);
+    expect(weak.rec.cones[0][4] as number).toBeGreaterThan(0);
   });
 });

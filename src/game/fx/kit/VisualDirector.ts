@@ -24,12 +24,14 @@ import { fromFxPoint } from './point';
 import type { GlintFx } from './GlintFx';
 import type { FlyFx } from './FlyFx';
 import type { ParticleFx } from './ParticleFx';
+import type { ShockFx } from './ShockFx';
 import type { CinematicFx } from './CinematicFx';
 
 export interface DirectorSinks {
   glint: GlintFx;
   fly: FlyFx;
   particles: ParticleFx;
+  shock: ShockFx;
   camera: CinematicFx;
 }
 
@@ -124,10 +126,25 @@ export class VisualDirector {
         break;
       }
       case 'player.dash': {
-        this.sinks.glint.ring(at.x, at.y, 12, 46, event.data?.tint as number ?? 0x67e8f9, {
-          durationMs: 220,
-          alpha: 0.5
-        });
+        const tint = (event.data?.tint as number | undefined) ?? 0x67e8f9;
+        const dirX = typeof event.data?.dirX === 'number' ? event.data.dirX : 0;
+        const dirY = typeof event.data?.dirY === 'number' ? event.data.dirY : -1;
+        if (event.data?.second === true || event.data?.second === 1) {
+          // 二段冲刺：空爆（预压 → 爆开 → 余波 → 碎屑尘）。
+          // 半径与碎屑量都跟事件强度走，档位预算由 glintSpec / FxPool 自己兜。
+          this.sinks.shock.blast(at.x, at.y, {
+            radius: 190,
+            color: tint,
+            depth: 7,
+            direction: { x: dirX, y: dirY },
+            intensity,
+            debris: 24,
+            dust: 10
+          });
+        } else {
+          // 一段冲刺：一圈小气环（只交代「这里刚有位移」，不抢二段的力）
+          this.sinks.glint.ring(at.x, at.y, 12, 46, tint, { durationMs: 220, alpha: 0.5 });
+        }
         break;
       }
       default:
