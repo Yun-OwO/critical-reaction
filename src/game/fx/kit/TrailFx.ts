@@ -6,11 +6,11 @@
  * 用 `motionTrailTimer` 手动累加，且对象销毁依赖 tween 的 `onComplete`
  * （被打断就泄漏，靠 `EphemeralSweep` 兜底）。
  *
- * 与 `MotionTrail` 的分工：
- *  - `MotionTrail` 是**敌人/实体**的世界层幽灵（WorldLayer band 'ghosts'，
- *    批量绘制、按速度阈值触发）；
- *  - `TrailFx` 是**玩家**的独立贴图残影，数量极少、需要 tint 跟随当前轨道色，
- *    因此走普通 GameObject，不进世界层。
+ * 与 `AfterimageFx` 的分工：
+ *  - `AfterimageFx` 是**通用残影**：纹理/帧/尺寸全部取自传入实体，由调用方决定时机
+ *    （当前唯一调用点：冲刺，沿路径铺一串本体残影）；
+ *  - `TrailFx` 是**玩家常态移动**的单层淡色拖尾（写死核心贴图 + 固定节奏），
+ *    冲刺期间让位给 `AfterimageFx`，避免同一条轨迹叠两层。
  *
  * 关闭纪律：是否启用由调用方按画质档决定（低质量档完全关闭），
  * 组件本身不读全局设置 —— 组件不应该知道设置从哪来。

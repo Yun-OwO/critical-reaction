@@ -8,6 +8,7 @@ import {
 } from '../src/game/fx/kit/specs';
 import { VisualDirector } from '../src/game/fx/kit/VisualDirector';
 import { TrailFx } from '../src/game/fx/kit/TrailFx';
+import { AfterimageFx } from '../src/game/fx/kit/AfterimageFx';
 import type { VisualEventDraft } from '../src/game/visual/visualEvent';
 
 /**
@@ -281,5 +282,181 @@ describe('移动残影 TrailFx', () => {
     expect(trail.update(40, 300, null)).toBe(false);
     expect(trail.update(40, 300, { x: 0, y: 0, depth: 1, tint: 0xffffff })).toBe(false);
     expect(spawned).toHaveLength(0);
+  });
+});
+
+describe('冲刺残影 AfterimageFx', () => {
+  interface FakeGhost {
+    x: number;
+    y: number;
+    texture: string;
+    frame?: string;
+    alpha: number;
+    depth: number;
+    rotation: number;
+    displayW: number;
+    displayH: number;
+    tint?: number;
+    origin?: [number, number];
+    flip: [boolean, boolean];
+    blend?: number;
+    scaleX: number;
+    destroyed: boolean;
+  }
+
+  function makeHarness() {
+    const spawned: FakeGhost[] = [];
+    const sweepEntries: number[] = [];
+    const tweens: Array<Record<string, unknown>> = [];
+    const image = (x: number, y: number, texture: string, frame?: string): FakeGhost => {
+      const ghost: FakeGhost & Record<string, unknown> = {
+        x,
+        y,
+        texture,
+        frame,
+        alpha: 1,
+        depth: 0,
+        rotation: 0,
+        displayW: 0,
+        displayH: 0,
+        flip: [false, false],
+        scaleX: 1,
+        scaleY: 1,
+        destroyed: false
+      };
+      const setters = {
+        setDisplaySize(w: number, h: number) {
+          ghost.displayW = w;
+          ghost.displayH = h;
+          return ghost;
+        },
+        setDepth(d: number) {
+          ghost.depth = d;
+          return ghost;
+        },
+        setAlpha(a: number) {
+          ghost.alpha = a;
+          return ghost;
+        },
+        setBlendMode(m: number) {
+          ghost.blend = m;
+          return ghost;
+        },
+        setRotation(r: number) {
+          ghost.rotation = r;
+          return ghost;
+        },
+        setFlip(fx: boolean, fy: boolean) {
+          ghost.flip = [fx, fy];
+          return ghost;
+        },
+        setOrigin(ox: number, oy: number) {
+          ghost.origin = [ox, oy];
+          return ghost;
+        },
+        setTint(t: number) {
+          ghost.tint = t;
+          return ghost;
+        },
+        destroy() {
+          ghost.destroyed = true;
+        }
+      };
+      Object.assign(ghost, setters);
+      spawned.push(ghost);
+      return ghost;
+    };
+    const scene = {
+      add: { image },
+      tweens: { add: (cfg: Record<string, unknown>) => tweens.push(cfg) }
+    };
+    const sweep = { add: (_o: unknown, ttl: number) => sweepEntries.push(ttl) };
+    const fx = new AfterimageFx(scene as never, sweep as never, () => 0);
+    return { fx, spawned, sweepEntries, tweens };
+  }
+
+  const SOURCE = {
+    x: 100,
+    y: 50,
+    depth: 7,
+    texture: 'hydrogen-core',
+    frame: '__BASE',
+    width: 92,
+    height: 92,
+    alpha: 1,
+    rotation: 0.5,
+    flipX: true,
+    flipY: false,
+    originX: 0.5,
+    originY: 0.5
+  };
+
+  it('残影用实体自己的纹理与外观，不是纯色贴片', () => {
+    const { fx, spawned, sweepEntries, tweens } = makeHarness();
+    fx.spawn(SOURCE, { lifetimeMs: 300, alpha: 0.4, scaleTo: 0.9 });
+    expect(spawned).toHaveLength(1);
+    const ghost = spawned[0];
+    expect(ghost.texture).toBe('hydrogen-core');
+    expect(ghost.frame).toBe('__BASE');
+    expect(ghost.displayW).toBe(92);
+    expect(ghost.displayH).toBe(92);
+    expect(ghost.depth).toBe(7);
+    expect(ghost.alpha).toBeCloseTo(0.4, 6);
+    expect(ghost.rotation).toBe(0.5);
+    expect(ghost.flip).toEqual([true, false]);
+    expect(ghost.origin).toEqual([0.5, 0.5]);
+    // 未指定染色 ⇒ 不改色（保留实体本色）
+    expect(ghost.tint).toBeUndefined();
+    // 兜底回收 = 寿命 + 余量
+    expect(sweepEntries[0]).toBe(420);
+    // 淡出到 0，并按 scaleTo 收缩
+    expect(tweens[0].alpha).toBe(0);
+    expect(tweens[0].scaleX).toBeCloseTo(0.9, 6);
+    expect(tweens[0].duration).toBe(300);
+  });
+
+  it('只有显式传入 tint 时才染色', () => {
+    const { fx, spawned } = makeHarness();
+    fx.spawn({ ...SOURCE, tint: 0x66ccff });
+    expect(spawned[0].tint).toBe(0x66ccff);
+  });
+
+  it('burst 沿运动反方向铺开，越靠后越淡、寿命越短', () => {
+    const { fx, spawned, sweepEntries } = makeHarness();
+    const n = fx.burst(SOURCE, { count: 4, spreadPx: 20, direction: { x: 1, y: 0 } });
+    expect(n).toBe(4);
+    expect(spawned.map((g) => g.x)).toEqual([100, 80, 60, 40]);
+    // 位移方向是 +x，残影一律排在身后
+    expect(spawned.every((g) => g.y === 50)).toBe(true);
+    expect(spawned[0].alpha).toBeGreaterThan(spawned[3].alpha);
+    expect(sweepEntries[0]).toBeGreaterThan(sweepEntries[3]);
+  });
+
+  it('update 按间隔留影，source 为 null / dt<=0 时清零累加器', () => {
+    const { fx, spawned } = makeHarness();
+    expect(fx.update(20, SOURCE, { intervalMs: 22 })).toBe(false);
+    expect(fx.update(3, SOURCE, { intervalMs: 22 })).toBe(true);
+    expect(spawned).toHaveLength(1);
+    expect(fx.update(21, SOURCE, { intervalMs: 22 })).toBe(false);
+    expect(fx.update(2, SOURCE, { intervalMs: 22 })).toBe(true);
+    expect(spawned).toHaveLength(2);
+    // 冲刺结束：清零，重新计时后才会再留影
+    expect(fx.update(50, null)).toBe(false);
+    expect(fx.update(21, SOURCE, { intervalMs: 22 })).toBe(false);
+    expect(fx.update(2, SOURCE, { intervalMs: 22 })).toBe(true);
+    expect(spawned).toHaveLength(3);
+    expect(fx.update(100, SOURCE, { intervalMs: 22 })).toBe(true);
+    expect(fx.update(0, SOURCE, { intervalMs: 22 })).toBe(false);
+  });
+
+  it('reset 立即回收全部存活残影并清零计时', () => {
+    const { fx, spawned } = makeHarness();
+    fx.spawn(SOURCE);
+    fx.spawn(SOURCE);
+    expect(fx.size).toBe(2);
+    fx.reset();
+    expect(fx.size).toBe(0);
+    expect(spawned.every((g) => g.destroyed)).toBe(true);
+    expect(fx.update(21, SOURCE, { intervalMs: 22 })).toBe(false);
   });
 });

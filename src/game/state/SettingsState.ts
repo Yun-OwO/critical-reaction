@@ -111,8 +111,6 @@ export interface GameSettings {
   devHitboxEnabled: boolean;
   /** 战斗帧率上限（30/45/60/90/120，0 = 无上限即跟随面板 vsync）；大厅恒 ≤60（取 min(60, 本值)）。 */
   frameCap: FrameCap;
-  /** 运动模糊（实体拖影）：高速移动的玩家/敌人留下发光残影，弥补低帧跳跃感。 */
-  motionBlur: boolean;
   /** 渲染分辨率档：native = 设备物理像素 1:1（最清晰、最耗电）；其余按 16:9 长边像素的标准 p 命名。 */
   resolutionTier: ResolutionTier;
 }
@@ -132,7 +130,6 @@ const DEFAULTS: GameSettings = {
   devOverlayEnabled: false,
   devHitboxEnabled: false,
   frameCap: 120,
-  motionBlur: false,
   resolutionTier: '1080p'
 };
 
@@ -176,6 +173,9 @@ export function getResolutionForAspectRatio(
 }
 
 export function getSettings(): GameSettings {
+  // v0.2.39：全屏运动模糊整套下线（用户 2026-11-14），连带清掉旧开关的存储位，
+  // 免得手改过 localStorage 的玩家留一个永远不会被读到的死键。
+  try { window.localStorage.removeItem(`${STORAGE_PREFIX}motion-blur`); } catch { /* noop */ }
   return {
     bloomEnabled: readBool('bloom', DEFAULTS.bloomEnabled),
     ambientEnabled: readBool('ambient', DEFAULTS.ambientEnabled),
@@ -191,7 +191,6 @@ export function getSettings(): GameSettings {
     devOverlayEnabled: readBool('dev-overlay', DEFAULTS.devOverlayEnabled),
     devHitboxEnabled: readBool('dev-hitbox', DEFAULTS.devHitboxEnabled),
     frameCap: readFrameCap(),
-    motionBlur: readBool('motion-blur', DEFAULTS.motionBlur),
     resolutionTier: readResolutionTier()
   };
 }
@@ -250,8 +249,7 @@ const SHORT_KEY_MAP: Record<string, keyof GameSettings> = {
   'ambient-sound': 'ambientSoundEnabled',
   'dash-sound': 'dashSoundEnabled',
   'dev-overlay': 'devOverlayEnabled',
-  'dev-hitbox': 'devHitboxEnabled',
-  'motion-blur': 'motionBlur'
+  'dev-hitbox': 'devHitboxEnabled'
 };
 
 export function toggleSetting(key: string): void {

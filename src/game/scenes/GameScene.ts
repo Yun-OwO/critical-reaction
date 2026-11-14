@@ -108,13 +108,12 @@ import { AudioDirector, buildSfxRequest } from '../audio/AudioDirector';
 import { BgmManager } from '../utils/BgmManager';
 import { SfxLimiter } from '../utils/SfxLimiter';
 import { FxPool, FX_TEX } from '../utils/Fx';
-import { FxKit } from '../fx/kit';
+import { FxKit, type AfterimageSource } from '../fx/kit';
 import { toFxPoint } from '../fx/kit/point';
 import { ArcBatch } from '../fx/ArcBatch';
 import { DeathResidue } from '../fx/DeathResidue';
 import { EphemeralSweep } from '../fx/EphemeralSweep';
 import { WorldLayer, bakeWorldAtlas, ENEMY_ATLAS_KEYS, WL_TEX, MemberSprite, DISC_FRAME_PX, DISC_CONTENT_R, type EnemyViewLike } from '../fx/WorldLayer';
-import { MotionTrail, type TrailSource } from '../fx/MotionTrail';
 import { ShapeBatch } from '../fx/ShapeBatch';
 import { iconTextureKey } from '../visual/IconBaker';
 import { planIdleSway } from '../fx/presentation';
@@ -462,10 +461,6 @@ export class GameScene extends Phaser.Scene {
   private shotBatch: ShapeBatch | null = null;
   /** 前摇标记的 SDF 批（B2-2c）：近战预警圈 + 坦克冲撞指向线，深度 103，全 ADD。 */
   private markBatch: ShapeBatch | null = null;
-  /** 运动拖影（用户 2026-10-26）：高速实体的发光残影，弥补低帧的运动跳跃感。 */
-  private motionTrail: MotionTrail | null = null;
-  /** 拖影源复用数组（每帧重建内容，零分配）。 */
-  private readonly trailSources: Array<TrailSource & { key: object }> = [];
 
   /** 弹体数据记录构造（B2-2a：无显示对象）。 */
   private enemyShotData(x: number, y: number, angle: number, speed: number, color: number, r: number, strokeW: number, strokeColor: number, glowR: number, glowA: number): RuntimeEnemyProjectile {
@@ -511,9 +506,6 @@ export class GameScene extends Phaser.Scene {
   private visualSeq = 0;
   /** 表现时钟累计（随慢放缩放），供 `EphemeralSweep` 与特效 TTL 使用。 */
   private fxClockMs = 0;
-  /** 上一帧相机滚动量，用于判断「画面是否在动」（全屏模糊的空闲停采）。 */
-  private prevCamScrollX = 0;
-  private prevCamScrollY = 0;
   /** 定格期间是否已暂停 Arcade 物理世界（与 fxKit.cinematic 的定格计时成对恢复）。 */
   private hitStopPaused = false;
   /** 命中前冲：短促的位移冲刺（不用一次性冲量——会被 maxVelocity 与 drag 吃掉）。 */
@@ -1031,8 +1023,7 @@ export class GameScene extends Phaser.Scene {
       fxPool: this.fx,
       camera: () => this.cameras.main ?? null,
       baseZoom: () => this.baseZoom,
-      shakeEnabled: () => getSettings().shakeEnabled,
-      screenBlur: { feedback: 0.44, idleTimeoutMs: 700, depth: 9000 }
+      shakeEnabled: () => getSettings().shakeEnabled
     });
     // 共享 AO 合成层（T07）。地面材质默认走 §C3 的「地面金属」参数。
     resetRun();
@@ -1056,9 +1047,6 @@ export class GameScene extends Phaser.Scene {
       // 表现组件（残影/循环母题/事件门）必须随场景释放：门内去重表与
       // 循环母题的 tween 都会持有对象引用，restart 后不清就是悬挂源。
       this.fxKit?.clearRoom();
-      // 全屏模糊持有 CaptureFrame + 自带纹理/framebuffer，必须销毁（场景重启后
-      // 同名纹理会让 captureFrame 拿不到 GL 纹理）。
-      this.fxKit?.destroy();
       // 音频声部与监听必须随场景释放，否则 restart 后旧声部继续占用预算
       this.audio?.destroy();
       this.audio = null;
@@ -1329,8 +1317,6 @@ export class GameScene extends Phaser.Scene {
     // 后处理跟着同一个负载档退让 Bloom 步数（每帧调用，内部只在档位变化时重配）
     this.worldPostFx?.setLoadLevel(this.loadMonitor.loadLevel);
     this.fx.update(delta);
-    // 全屏帧累积模糊：运动强度来自玩家速度/相机滚动/慢放本身。
-    this.syncMotionBlur(realDelta, timeScale);
     // 一次性特效的表现时钟也跟着慢放走（否则慢放里出生的特效会被墙钟提前清掉）
     this.fxClockMs += delta;
     // 一次性特效的墙钟兜底清扫：tween 被打断时 onComplete 不触发，靠这里回收。
@@ -1592,16 +1578,23 @@ export class GameScene extends Phaser.Scene {
     if (Phaser.Input.Keyboard.JustDown(this.weaponKey) || mobileInput.weaponSwitchQueued) this.switchWeapon();
     if (mobileInput.dashQueued) this.requestDash();
     const speed = Math.hypot(this.playerBody.velocity.x, this.playerBody.velocity.y);
-    // 移动残影：低质量档完全关闭（冲刺的定向残影保留）；中高质量用更淡更短的单层拖尾。
-    // 全屏帧累积模糊接管时关掉这一层（否则同一条轨迹会叠两次）。
-    const trailEnabled = getVisualProfile().bloomEnabled && !(this.fxKit?.screenBlur.enabled ?? false);
+    // 冲刺期间由「实体本体残影」（AfterimageFx）接管，常驻拖尾让位，避免同一条
+    // 轨迹叠两层（两层残影读起来是糊，不是快）。
+    const dashing = this.dashMotionTimer > 0;
+    const trailEnabled = getVisualProfile().bloomEnabled && !dashing;
     this.fxKit?.trail.update(
       dt,
       speed,
       trailEnabled ? { x: this.player.x, y: this.player.y, depth: this.player.depth, tint: this.orbitColor } : null
     );
+    // 冲刺残影（用户 2026-11-14）：用玩家**自己的纹理**留影，而不是纯色贴片 ——
+    // 纯色圆读作「特效」，本体残影读作「刚才那个我」，冲刺的重量感来自后者。
+    this.fxKit?.afterimage.update(
+      delta,
+      dashing && this.player.visible ? this.playerAfterimageSource() : null,
+      { intervalMs: 22, lifetimeMs: 300, alpha: 0.4, scaleTo: 0.88 }
+    );
     this.updateEnemies(dt);
-    this.updateMotionTrail(dt);
     this.updateProjectiles(dt);
     this.updateEnemyProjectiles(dt);
     this.updateShieldWalls(dt);
@@ -2082,39 +2075,28 @@ export class GameScene extends Phaser.Scene {
   }
 
   /**
-   * 全屏帧累积运动模糊：开关 + 运动强度。
-   *
-   * 开关条件（缺一不可）：设置里开启「运动模糊」、负载档未到降级线、渲染器是 WebGL
-   * （CaptureFrame 只在 WebGL 存在）。旧残影方案在能力可用时让位，避免「拖影 + 累积」
-   * 两层叠加成糊。
+   * 玩家的残影外观快照（冲刺残影用）：纹理/帧/尺寸/翻转全部取自 player 本身 ——
+   * 残影必须是「同一个实体」，不能是纯色贴片，否则读作另一个特效。
    */
-  private syncMotionBlur(realDeltaMs: number, timeScale: number): void {
-    const blur = this.fxKit?.screenBlur;
-    if (!blur) return;
-    const enabled = getSettings().motionBlur && this.loadMonitor.loadLevel < 2 && blur.available;
-    blur.setEnabled(enabled);
-    if (!enabled) {
-      // 关掉时把「运动强度」的基准也归零，下次开启不会带着旧的滚动量冲一下。
-      const cam = this.cameras.main;
-      this.prevCamScrollX = cam.scrollX;
-      this.prevCamScrollY = cam.scrollY;
-      return;
-    }
-    const cam = this.cameras.main;
-    const camMove = Math.hypot(cam.scrollX - this.prevCamScrollX, cam.scrollY - this.prevCamScrollY);
-    this.prevCamScrollX = cam.scrollX;
-    this.prevCamScrollY = cam.scrollY;
-    const vel = this.playerBody?.velocity;
-    const playerSpeed = vel ? Math.hypot(vel.x, vel.y) : 0;
-    // 归一化到 0..1：玩家跑动 / 相机跟随 / 慢放本身都算「画面在动」。
-    const camFactor = Math.min(1, camMove / Math.max(1, realDeltaMs * 0.4));
-    const motion = Math.max(
-      timeScale < 0.995 ? 0.85 : 0,
-      Math.min(1, playerSpeed / 460),
-      camFactor
-    );
-    blur.frame(cam, realDeltaMs, motion);
+  private playerAfterimageSource(): AfterimageSource {
+    return {
+      x: this.player.x,
+      y: this.player.y,
+      depth: this.player.depth,
+      texture: this.player.texture.key,
+      frame: this.player.frame.name,
+      width: this.player.displayWidth,
+      height: this.player.displayHeight,
+      alpha: this.player.alpha,
+      rotation: this.player.rotation,
+      flipX: this.player.flipX,
+      flipY: this.player.flipY,
+      originX: this.player.originX,
+      originY: this.player.originY,
+      tint: this.player.tintTopLeft
+    };
   }
+
 
   /**
    * 表现事件投递口（战斗代码 → `VisualDirector` → 组件）。
@@ -2262,12 +2244,8 @@ export class GameScene extends Phaser.Scene {
       // 容量按「全部敌人都落在同一侧」的最坏情况给满。
       { key: 'enemyBack', depth: 99.4, blend: Phaser.BlendModes.NORMAL, capacity: 48 },
       { key: 'enemyFront', depth: 100.5, blend: Phaser.BlendModes.NORMAL, capacity: 48 },
-      { key: 'enemyView', depth: 0, blend: Phaser.BlendModes.NORMAL, capacity: 48, splitBack: 'enemyBack', splitFront: 'enemyFront' },
-      // 运动拖影残影（MotionTrail）：ADD 发光残影，压在敌人主体之下、光晕之上
-      { key: MotionTrail.BAND, depth: 99.3, blend: Phaser.BlendModes.ADD, capacity: 160 }
+      { key: 'enemyView', depth: 0, blend: Phaser.BlendModes.NORMAL, capacity: 48, splitBack: 'enemyBack', splitFront: 'enemyFront' }
     ]);
-    this.motionTrail?.clear();
-    this.motionTrail = new MotionTrail(this.world);
     // 玩家光晕三件套（M3a）：3 个 ADD Arc → enemyFx 带成员（加法可交换，与敌人
     // aura/glow 同带无顺序问题）。wl-disc 白盘 × tint 等价原 fill 圆，半径按
     // r30 内容换算。depth 是带内排序键（ADD 下无视觉意义，仅保持语义）。
@@ -6569,47 +6547,6 @@ export class GameScene extends Phaser.Scene {
     });
   }
 
-  /**
-   * 运动拖影（用户 2026-10-26）：采集高速实体 → MotionTrail 生成发光残影。
-   * 源 = 玩家 + 全部可见敌人（精英/Boss 的 view 是真 Image，frame 取纹理键）。
-   * 开关（设置·画面·运动模糊）即时生效。
-   */
-  private updateMotionTrail(dt: number): void {
-    const trail = this.motionTrail;
-    if (!trail) return;
-    // 全屏帧累积模糊可用时，旧「残影贴片」让位（两层叠加会糊成一片）；
-    // 它只在 Canvas / 降级档 / 关闭设置时作为兜底出现。
-    const blurReplacesTrail = this.fxKit?.screenBlur.enabled ?? false;
-    const on = getSettings().motionBlur && !blurReplacesTrail;
-    if (trail.isEnabled !== on) trail.setEnabled(on);
-    if (!on) return;
-    const src = this.trailSources;
-    src.length = 0;
-    if (this.player?.visible) {
-      src.push({
-        key: this.player,
-        x: this.player.x, y: this.player.y, visible: true,
-        width: this.player.displayWidth, height: this.player.displayHeight,
-        frame: 'hydrogen-core', tint: this.orbitColor
-      });
-    }
-    for (const e of this.enemies) {
-      if (!e.view.visible || e.dead) continue;
-      const frame = (e.view as unknown as { frame?: unknown }).frame;
-      src.push({
-        key: e.view,
-        x: e.view.x, y: e.view.y, visible: true,
-        width: e.view.displayWidth, height: e.view.displayHeight,
-        // 成员位：frame 是 world-atlas 帧名；精英 Image：frame 是纹理帧对象，取 key
-        frame: typeof e.view.frame === 'string'
-          ? e.view.frame
-          : ((e.view as unknown as { texture?: { key?: string } }).texture?.key ?? 'free-radical'),
-        tint: e.glowTint
-      });
-      void frame;
-    }
-    trail.update(dt * 1000, src);
-  }
 
   private pulseEnemyOrbit(target: RuntimeEnemy): void {
     if (!target.orbit || !target.enteredCombat) return;

@@ -69,7 +69,6 @@ function renderSettings(): void {
         ['动态环境光', boolLabel(settings.ambientEnabled), 'ambient'],
         ['动态阴影', boolLabel(settings.shadowEnabled), 'shadow'],
         ['屏幕震动', boolLabel(settings.shakeEnabled), 'shake'],
-        ['运动模糊', boolLabel(settings.motionBlur), 'motion-blur'],
         ['战斗帧率上限', frameCapLabel(settings.frameCap), 'frame-cap']
       ]
     // 帧率行 hint：垂直同步说明（rAF 天然与面板 vsync 锁定，无独立开关）——
@@ -87,7 +86,6 @@ function renderSettings(): void {
   content.innerHTML = rows.map(([label, value, key]) => `<div class="setting-row"><span class="setting-label">${label}</span><button class="setting-value" type="button" data-setting="${key}">${value}<span class="setting-chevron">›</span></button></div>`).join('');
   const rowHints: Record<string, string> = {
     'resolution': '最高档 = 设备物理像素 1:1（最清晰、最耗电）· 降低可减少发热与掉帧 · 切换即时生效',
-    'motion-blur': '高速移动时留下发光残影，把低帧的「跳」抹成「滑」· 仅战斗场景生效',
     'frame-cap': '仅战斗生效 · 大厅恒为 60（低于 60 时跟随）· 无上限 = 每个 rAF 拍步进（跟随面板 vsync）· 90 档为非整数逼近：90Hz 面板选 90 可得 90fps'
   };
   content.querySelectorAll<HTMLButtonElement>('[data-setting]').forEach((button) => {
@@ -159,7 +157,7 @@ function adjustSetting(key: string): void {
     renderSettings();
     return;
   }
-  if (['bloom', 'shadow', 'ambient', 'shake', 'effects', 'ambient-sound', 'electron-feedback', 'hints', 'dash-sound', 'dev-overlay', 'dev-hitbox', 'motion-blur'].includes(key)) {
+  if (['bloom', 'shadow', 'ambient', 'shake', 'effects', 'ambient-sound', 'electron-feedback', 'hints', 'dash-sound', 'dev-overlay', 'dev-hitbox'].includes(key)) {
     toggleSetting(key);
     renderSettings();
     return;

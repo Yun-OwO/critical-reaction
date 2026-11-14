@@ -49,11 +49,16 @@ export const BALANCE = {
     refreshWindowSec: 1.2
   },
   dash: {
-    /** 冲刺初速与最大速度放宽值 */
-    velocity: 900,
-    maxVelocity: 1200,
+    /**
+     * 冲刺初速与最大速度放宽值。
+     * v0.2.39（用户 2026-11-14「增加冲刺距离和速度」）：900/1200 → 1120/1500。
+     * 实际位移不是 v×t —— 玩家拖拽（stopDrag 2600）会在 motionSeconds 内把速度拉下来，
+     * 位移 = v·t − ½·drag·t² ≈ 1120×0.18 − ½×2600×0.18² ≈ 159px（改造前 ≈111px，+43%）。
+     */
+    velocity: 1120,
+    maxVelocity: 1500,
     /** 位移持续时间 */
-    motionSeconds: 0.16,
+    motionSeconds: 0.18,
     /** 二段冲刺窗口：在此时限内可再冲一次 */
     windowSeconds: 0.45,
     /** 两次冲刺之间的最小间隔 */

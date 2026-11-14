@@ -37,7 +37,7 @@ import { ParticleFx } from './ParticleFx';
 import { CinematicFx } from './CinematicFx';
 import { VisualDirector } from './VisualDirector';
 import { TimeWarp } from './TimeWarp';
-import { ScreenBlur, type ScreenBlurOptions } from './ScreenBlur';
+import { AfterimageFx } from './AfterimageFx';
 
 export interface FxKitDeps {
   scene: Phaser.Scene;
@@ -57,8 +57,6 @@ export interface FxKitDeps {
   shakeEnabled: () => boolean;
   /** 玩家残影配置（可选）。 */
   trail?: TrailFxConfig;
-  /** 全屏帧累积模糊配置（可选）。 */
-  screenBlur?: ScreenBlurOptions;
 }
 
 export class FxKit {
@@ -66,22 +64,22 @@ export class FxKit {
   public readonly fly: FlyFx;
   public readonly motif: MotifFx;
   public readonly trail: TrailFx;
+  /** 冲刺残影：用实体本身纹理留影（通用，调用方决定时机）。 */
+  public readonly afterimage: AfterimageFx;
   public readonly particles: ParticleFx;
   public readonly cinematic: CinematicFx;
   public readonly director: VisualDirector;
   /** 子弹时间：世界速度倍率（默认玩家豁免）。 */
   public readonly timeWarp: TimeWarp;
-  /** 全屏帧累积运动模糊（WebGL 才有；否则 `available === false`）。 */
-  public readonly screenBlur: ScreenBlur;
 
   public constructor(deps: FxKitDeps) {
     this.glint = new GlintFx(deps.scene, deps.sweep, deps.now);
     this.fly = new FlyFx(deps.scene, deps.sweep, deps.now, deps.rng);
     this.motif = new MotifFx(deps.scene, deps.rng);
     this.trail = new TrailFx(deps.scene, deps.sweep, deps.now, deps.trail);
+    this.afterimage = new AfterimageFx(deps.scene, deps.sweep, deps.now);
     this.particles = new ParticleFx(deps.fxPool, deps.rng);
     this.timeWarp = new TimeWarp();
-    this.screenBlur = new ScreenBlur(deps.scene, deps.screenBlur);
     this.cinematic = new CinematicFx(deps.scene, {
       camera: deps.camera,
       baseZoom: deps.baseZoom,
@@ -104,26 +102,21 @@ export class FxKit {
   public clearRoom(): void {
     this.motif.stopAll();
     this.trail.reset();
+    this.afterimage.reset();
     this.director.reset();
     this.timeWarp.reset();
-    this.screenBlur.reset();
-  }
-
-  /** 场景关闭：释放全屏模糊持有的 FBO/纹理。 */
-  public destroy(): void {
-    this.screenBlur.destroy();
   }
 }
 
-export { GlintFx, FlyFx, MotifFx, TrailFx, ParticleFx, CinematicFx, VisualDirector, TimeWarp, ScreenBlur };
+export { GlintFx, FlyFx, MotifFx, TrailFx, AfterimageFx, ParticleFx, CinematicFx, VisualDirector, TimeWarp };
 export type { GlintOptions } from './GlintFx';
 export type { FlyPoint, FlyOptions } from './FlyFx';
 export type { MotifTarget, MotifHandle, BreatheOptions } from './MotifFx';
 export type { TrailSource, TrailFxConfig } from './TrailFx';
+export type { AfterimageSource, AfterimageOptions } from './AfterimageFx';
 export type { ShatterOptions, FxRandom } from './ParticleFx';
 export type { CinematicDeps } from './CinematicFx';
 export type { DirectorSinks } from './VisualDirector';
 export type { TimeWarpBurstOptions, TimeWarpMode } from './TimeWarp';
-export type { ScreenBlurOptions } from './ScreenBlur';
 export * from './specs';
 export * from './point';
