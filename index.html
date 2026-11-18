@@ -60,7 +60,10 @@
       #start-overlay .start-btn::after { content: ''; position: absolute; inset: -2px; background: linear-gradient(90deg, transparent, var(--cr-accent)44, transparent); animation: btn-shimmer 2s linear infinite; }
       #start-overlay .start-btn:hover { transform: scale(1.06); box-shadow: 0 0 50px var(--cr-accent)55; }
       #start-overlay .start-btn:active { transform: scale(.95); }
-      #start-overlay .progress-wrap { width: min(380px, 65vw); margin-top: 2.75rem; opacity: 0; transform: translateY(8px); transition: opacity .4s, transform .4s; }
+      #start-overlay .progress-wrap { width: min(380px, 65vw); opacity: 0; transform: translateY(8px); transition: opacity .4s, transform .4s; }
+      /* 进度条绝对定位在 wordmark 之下：它不再参与 flex 布局，
+         否则「按钮 + 进度条」一起占流，按钮的中线会整体上移（用户 m02746 的「未垂直居中」）。 */
+      #start-overlay .hero .progress-wrap { position: absolute; left: 50%; bottom: calc(-100% - 2.75rem); translate: -50% 0; }
       #start-overlay .progress-wrap.show { opacity: 1; transform: translateY(0); }
       #start-overlay .progress-label { color: var(--cr-accent); font-family: var(--cr-font-body); font-size: 0.8125rem; margin-bottom: 0.625rem; opacity: .7; }
       #start-overlay .progress-bar { width: 100%; height: 4px; background: #1a2a3a; border-radius: 0.125rem; overflow: hidden; }
@@ -1113,15 +1116,22 @@
       #start-overlay.wordmark-open .wm-rule { opacity: 0; }
       @media (max-width: 899px) { #start-overlay .wm-rule { display: none; } }
       /* 内层 <g> 用 transform 属性定位，外层 .wm-letter 只用 CSS transform 做位移，
-         两者叠加 → 每个字母都能按自己的 --dx / --d 往两侧让开。 */
+         两者叠加 → 每个字母都能按自己的 --tx / --ty / --d 自由编排。
+
+         用户 m02746：动画分两段 —— ① 散开（字母往外飞）② 海报定格（在按钮两侧重新排版，
+         且不再淡出消失）。两段共用一个 transition，靠 JS 改 --tx/--ty/--o 触发第二段。
+         时长集中在这里调：--wm-dur 散开/定格的位移时长，--wm-fade 透明度时长。 */
       #start-overlay .wm-letter {
-        transform: translateX(0);
-        transition: transform 1.2s var(--ease-out-lab, cubic-bezier(.2,.8,.2,1)), opacity .8s ease-out;
+        transform: translate(0, 0);
+        transition: transform var(--wm-dur, 1.6s) var(--ease-out-lab, cubic-bezier(.2,.8,.2,1)),
+                    opacity var(--wm-fade, .8s) ease-out;
         transition-delay: var(--d, 0ms);
       }
-      /* 越靠外越淡（--do 由 splitWordmark 按距中线的比例给），两端彻底飞走，
-         这样宽屏上字母离开视口时不会被边缘硬切。 */
-      #start-overlay.wordmark-open .wm-letter { transform: translateX(var(--dx, 0px)); opacity: var(--do, .16); }
+      #start-overlay.wordmark-open .wm-letter { transform: translate(var(--tx, 0px), var(--ty, 0px)); opacity: var(--o, 1); }
+      /* 按钮浮现（用户 m02746「再延长一些」）：延迟 600ms，1.2s 缓入 */
+      #start-overlay .hero .start-btn {
+        transition: opacity 1.2s ease-out, transform 1.2s var(--ease-out-lab, cubic-bezier(.2,.8,.2,1)), box-shadow .15s;
+      }
       /* 绝对定位 + translate 居中：必须给 max-content，否则 shrink-to-fit 的可用宽度
          只剩容器一半（手机 393px 下会把「开始游戏」挤成竖排、按钮高 166px）。 */
       #start-overlay .hero .start-btn { position: absolute; left: 50%; top: 50%; translate: -50% -50%; width: max-content; white-space: nowrap; }
@@ -1129,7 +1139,33 @@
          5em ≈ 80px cap height → SVG 宽 = 80 / (100/1550) ≈ 1240px；
          窄屏按 92vw 收，1280 视口下完整不裁切。 */
       @media (min-width: 900px) {
-        #start-overlay .hero { margin: 2rem 0 1.5rem; }
+        #start-overlay .hero { margin: 0; }
+      }
+
+      /* ===== 进入游戏的「穿越」动效（用户 m02746）===== */
+      /* 点击开始后：先逐渐模糊变亮（光场扩散、失焦），再重新变清晰并淡出，
+         露出已经在跑的游戏。纯 CSS 动画，不阻塞游戏启动（main.ts 在页面加载时
+         就建好了 Phaser.Game，这里只是盖一层全屏光）。 */
+      #warp-flash {
+        position: fixed; inset: 0; z-index: 250; pointer-events: none;
+        display: none;
+        background:
+          radial-gradient(ellipse 38% 40% at 50% 50%, #ffffff 0%, rgba(226,250,255,.82) 24%, rgba(103,232,249,.3) 52%, rgba(103,232,249,.06) 70%, rgba(103,232,249,0) 84%);
+      }
+      #warp-flash.warp-run { display: block; animation: warpPass 1.35s var(--ease-inout-lab, cubic-bezier(.6,0,.3,1)) both; }
+      @keyframes warpPass {
+        /* filter 作用在光场自己身上（光晕发散），backdrop-filter 作用在「它后面的游戏画面」上
+           （真正的失焦→重新清晰）。两者同一个节拍：先亮起来、模糊到峰，再一起退回。 */
+        0%   { opacity: 0;   filter: blur(0px)  brightness(1);    transform: scale(.55);
+               backdrop-filter: blur(0px)  saturate(1)   brightness(1); }
+        26%  { opacity: .74; filter: blur(9px)  brightness(1.55); transform: scale(1.02);
+               backdrop-filter: blur(8px)  saturate(1.25) brightness(1.28); }
+        58%  { opacity: .86; filter: blur(24px) brightness(2.1);  transform: scale(1.1);
+               backdrop-filter: blur(18px) saturate(1.7)  brightness(1.55); }
+        80%  { opacity: .46; filter: blur(12px) brightness(1.45); transform: scale(1.22);
+               backdrop-filter: blur(8px)  saturate(1.3)  brightness(1.2); }
+        100% { opacity: 0;   filter: blur(0px)  brightness(1);    transform: scale(1.5);
+               backdrop-filter: blur(0px)  saturate(1)   brightness(1); }
       }
 
 
@@ -1553,12 +1589,15 @@
           </svg>
         </div>
         <button class="start-btn" id="start-game">开始游戏</button>
-      </div>
-      <div class="progress-wrap" id="progress-wrap">
-        <div class="progress-label" id="progress-label">正在加载...</div>
-        <div class="progress-bar"><div class="progress-fill" id="progress-fill"></div></div>
+        <div class="progress-wrap" id="progress-wrap">
+          <div class="progress-label" id="progress-label">正在加载...</div>
+          <div class="progress-bar"><div class="progress-fill" id="progress-fill"></div></div>
+        </div>
       </div>
     </div>
+    <!-- 进入游戏的「穿越」动效层（用户 m02746）：盖在开始界面之上、游戏画布之上，
+         点击开始时播放一次模糊→变亮→清晰→淡出。 -->
+    <div id="warp-flash" aria-hidden="true"></div>
     <div id="ui-root" aria-live="polite">
       <div id="upgrade-overlay">
         <div id="upgrade-title">选择祝福</div>
@@ -1645,15 +1684,49 @@
         btn.addEventListener('click', function() {
           // 用户 m02366：不再调 requestFullscreen —— 进全屏那一下会闪一次黑，
           // 且 APK 侧本来就由 AndroidManifest 强制横屏。这里只做手势解锁（音频/震动）。
+          if (window.__audioGate) window.__audioGate.resume();
+          if (navigator.vibrate) navigator.vibrate(12);
+
+          // 用户 m02746：进入游戏的「穿越」动效。游戏在页面加载时就已经建好，
+          // 所以这里只做两件事：开始界面让位（露出画面），上面叠一层
+          // 模糊→变亮→重新清晰→淡出的光场，读起来是「穿过一次光」。
+          // 光场盖在开始界面之上（z-index 250 > 100），所以开始界面可以先退下去，
+          // 露出的游戏画面被光蒙着，等光淡完正好变成清晰的画面。
+          startWarp();
+
           btn.style.transition = 'opacity .3s, transform .3s';
           btn.style.opacity = '0';
           btn.style.transform = 'scale(.9)';
           setTimeout(function() {
             btn.style.display = 'none';
             overlay.classList.add('fade-out');
+            // 开始界面淡出后彻底移出合成层；光场还在上面盖着，所以这一下看不见。
             setTimeout(function() { overlay.style.display = 'none'; }, 700);
           }, 300);
         });
+
+        // 播放一次穿越光场（用户 m02746）。动画里模糊与亮度变化是 CSS keyframes，
+        // 这里只管起播与收尾；animationend 不来（比如动画被打断）就用兜底定时器，
+        // 绝不把光场留在屏幕上挡住游戏。
+        var warpTimer = 0;
+        function startWarp() {
+          var warp = document.getElementById('warp-flash');
+          if (!warp || warp.classList.contains('warp-run')) return;
+          warp.classList.remove('warp-run');
+          warp.style.display = 'block';
+          void warp.offsetWidth;                       // 强制重排，让过渡/动画重新起播
+          warp.classList.add('warp-run');
+          clearTimeout(warpTimer);
+          warpTimer = setTimeout(function() { stopWarp(); }, 1800);
+          warp.addEventListener('animationend', stopWarp, { once: true });
+        }
+        function stopWarp() {
+          clearTimeout(warpTimer);
+          var warp = document.getElementById('warp-flash');
+          if (!warp) return;
+          warp.classList.remove('warp-run');
+          warp.style.display = 'none';
+        }
         var DWELL_AFTER_CURTAIN_MS = 420;
         function revealAfterCurtain(fn) {
           var state = window.__introCurtain || { goneAt: 0 };
@@ -1666,28 +1739,89 @@
           }, { once: true });
         }
 
-        var letters = overlay.querySelectorAll('.wm-letter');
-        // 以 wordmark 的中线（1422 宽的一半）为轴：越靠外的字母让得越远、出场越晚，
-        // 读起来是「从中间撕开」而不是整块平移。
+        var letters = Array.prototype.slice.call(overlay.querySelectorAll('.wm-letter'));
+        var WIDE_QUERY = 900;
+        var SETTLE_DELAY_MS = 2000;
+        var settleTimer = 0;
+
+        // 单个字母的目标位移/透明度/延迟。位移用 SVG 用户单位（= CSS px 在 SVG 内的换算单位），
+        // 外层 <g> 只做 CSS transform，所以这里写多少就动多少。
+        function setLetter(el, tx, ty, opacity, delayMs, durationMs) {
+          el.style.setProperty('--tx', tx.toFixed(1) + 'px');
+          el.style.setProperty('--ty', ty.toFixed(1) + 'px');
+          el.style.setProperty('--o', opacity.toFixed(2));
+          el.style.setProperty('--d', Math.round(delayMs) + 'ms');
+          if (typeof durationMs === 'number') el.style.setProperty('--wm-dur', (durationMs / 1000) + 's');
+        }
+
+        // 第一段（用户 m02746）：散开 —— 以 wordmark 中线为轴，越靠外飞得越远、越晚。
+        // 这一段只做「让开」，不把字母淡到 0：第二段还要把它们排成海报。
         function splitWordmark() {
           var cx = 711;
-          for (var i = 0; i < letters.length; i++) {
-            var el = letters[i];
+          letters.forEach(function(el) {
             var x = parseFloat(el.getAttribute('data-x') || '0') + 31;
             var off = x - cx;
             var dir = off < 0 ? -1 : 1;
             var norm = Math.min(Math.abs(off) / 711, 1);
-            // 中间字母至少各让 210 单位（按钮宽 264px 才放得下），越靠外让得越远；
-            // 不透明度按 (1-距离)² 衰减，两端直接归零，避免宽屏上被视口边缘硬切。
-            var mag = 210 + norm * 160;
-            el.style.setProperty('--dx', (dir * mag).toFixed(1) + 'px');
-            // 窄屏上按钮几乎占满 wordmark 的宽度，残留字母只会变成按钮背后的噪声，
-            // 所以 <900px 直接全部淡到 0（宽屏保留 0.34 的「框住按钮」层次）。
-            var keep = window.innerWidth < 900 ? 0 : 0.34 * (1 - norm) * (1 - norm);
-            el.style.setProperty('--do', keep.toFixed(2));
-            el.style.setProperty('--d', Math.round(norm * 170) + 'ms');
-          }
+            var mag = 240 + norm * 320;
+            setLetter(el, dir * mag, (norm - 0.5) * 40 * dir, 0.3 + 0.22 * (1 - norm), norm * 220, 1600);
+          });
           overlay.classList.add('wordmark-open');
+          // 第二段：等第一段落定后再定格成海报（时长写死在这里，和 CSS --wm-dur 对齐）
+          clearTimeout(settleTimer);
+          settleTimer = setTimeout(settleWordmark, SETTLE_DELAY_MS);
+        }
+
+        // 第二段（用户 m02746）：海报定格 —— 两列字母分别立在按钮左右两侧，
+        // 左列 CRITICAL、右列 REACTION，竖排、按列中心向两端落位，且保持可见。
+        function settleWordmark() {
+          var svg = overlay.querySelector('.wordmark svg');
+          if (!svg) return;
+          var svgW = svg.getBoundingClientRect().width;
+          if (!(svgW > 0)) return;
+          var s = svgW / 1550;                 // 1 个 SVG 用户单位 = 多少 px
+          var btnRect = btn.getBoundingClientRect();
+          if (!btnRect.width) return;
+          // 真实缩放系数：viewBox 124 高、元素高 56–80px，preserveAspectRatio=meet
+          // 时以「高度受限」为准，所以不能拿 svgW/1550 当位移换算（会偏大）。
+          var ctm = svg.getScreenCTM();
+          var scale = ctm && ctm.a ? ctm.a : s;
+          var btnW = btnRect.width, btnH = btnRect.height;
+          var CX = 711;        // 注意坐标系：字母写在 viewBox 0..1422 里，中线是 711 而不是 0
+          var COLUMN_STEP = 105;                        // 用户单位；字高 84，留 ~25% 间隙
+          var columnPx = (7 * COLUMN_STEP + 84) * scale;
+          // 竖排两列在「不太高的横屏」上放不下（8 个字 × 字高 > 视口高），
+          // 这时改成上下两行：CRITICAL 在按钮上方、REACTION 在下方，仍然读作海报。
+          var useRows = columnPx > window.innerHeight * 0.9;
+
+          if (useRows) {
+            var availUser = Math.min(window.innerWidth * 0.92, 1100) / scale;
+            var pitch = availUser / 8;
+            var btnHalf = (btnH / 2) / scale;
+            var gapUser = 18 / scale;
+            letters.forEach(function(el, index) {
+              var row = index < 8 ? 0 : 1;
+              var col = index < 8 ? index : index - 8;
+              var dataX = parseFloat(el.getAttribute('data-x') || '0');
+              var centerUser = CX - availUser / 2 + pitch * (col + 0.5);
+              var tx = centerUser - 31 - dataX;
+              var ty = (row === 0 ? -1 : 1) * (btnHalf + gapUser + 42);
+              setLetter(el, tx, ty, 0.92, Math.abs(col - 3.5) * 55, 1600);
+            });
+            return;
+          }
+
+          var halfBtn = (btnW / 2) / scale;               // 按钮半宽（用户单位）
+          var inner = halfBtn + (window.innerWidth < WIDE_QUERY ? 12 : 32) / scale;
+          letters.forEach(function(el, index) {
+            var left = index < 8;
+            var row = left ? index : index - 8;           // 组内序号 0..7
+            var dataX = parseFloat(el.getAttribute('data-x') || '0');
+            var tx = left ? (CX - inner - 62 - dataX) : (CX + inner - dataX);
+            var ty = (row - 3.5) * COLUMN_STEP;
+            var edge = Math.abs(row - 3.5) / 3.5;         // 0 = 列正中，1 = 列两端
+            setLetter(el, tx, ty, 0.95 - 0.3 * edge, edge * 180, 1600);
+          });
         }
 
         window.updateLoadProgress = function(pct, label) {
@@ -1707,13 +1841,13 @@
             splitWordmark();
             setTimeout(function() {
               btn.style.display = '';
-              btn.style.transition = 'opacity 1s ease-out, transform 1s cubic-bezier(.2,.8,.2,1), box-shadow .15s';
+              btn.style.transition = 'opacity 1.2s ease-out, transform 1.2s cubic-bezier(.2,.8,.2,1), box-shadow .15s';
               btn.style.opacity = '0';
-              btn.style.transform = 'scale(.92)';
+              btn.style.transform = 'scale(.9)';
               void btn.offsetWidth;
               btn.style.opacity = '1';
               btn.style.transform = 'scale(1)';
-            }, 500);
+            }, 600);
           });
         };
       })();
