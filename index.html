@@ -63,7 +63,7 @@
       #start-overlay .progress-wrap { width: min(380px, 65vw); opacity: 0; transform: translateY(8px); transition: opacity .4s, transform .4s; }
       /* 进度条绝对定位在 wordmark 之下：它不再参与 flex 布局，
          否则「按钮 + 进度条」一起占流，按钮的中线会整体上移（用户 m02746 的「未垂直居中」）。 */
-      #start-overlay .hero .progress-wrap { position: absolute; left: 50%; bottom: calc(-100% - 2.75rem); translate: -50% 0; }
+      #start-overlay .hero .progress-wrap { position: absolute; left: 50%; bottom: calc(-100% - 2.75rem); translate: -50% 0; z-index: 4; }
       #start-overlay .progress-wrap.show { opacity: 1; transform: translateY(0); }
       #start-overlay .progress-label { color: var(--cr-accent); font-family: var(--cr-font-body); font-size: 0.8125rem; margin-bottom: 0.625rem; opacity: .7; }
       #start-overlay .progress-bar { width: 100%; height: 4px; background: #1a2a3a; border-radius: 0.125rem; overflow: hidden; }
@@ -1074,8 +1074,12 @@
       #start-overlay .subtitle::before { background: linear-gradient(90deg, transparent, rgba(103,232,249,.6)); }
       #start-overlay .subtitle::after { background: linear-gradient(90deg, rgba(103,232,249,.6), transparent); }
       #start-overlay .start-btn {
-        color: #9adef2; background: rgba(103,232,249,.07);
-        border: 1px solid rgba(103,232,249,.6);
+        /* 用户 m03023：按钮压在汉字上，必须自己立得住 —— 近实底 + 磨砂，
+           否则大字从底下透出来，字号和按钮都会糊成一片。 */
+        color: #cdf3ff; background: rgba(8, 16, 28, .80);
+        backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+        border: 1px solid rgba(103,232,249,.55);
+        box-shadow: inset 0 1px 0 rgba(255,255,255,.06), 0 18px 48px rgba(0,0,0,.45);
         letter-spacing: .42em; padding-left: calc(64px + .42em);
         clip-path: polygon(14px 0, 100% 0, 100% calc(100% - 14px), calc(100% - 14px) 100%, 0 100%, 0 14px);
       }
@@ -1132,9 +1136,60 @@
       #start-overlay .hero .start-btn {
         transition: opacity 1.2s ease-out, transform 1.2s var(--ease-out-lab, cubic-bezier(.2,.8,.2,1)), box-shadow .15s;
       }
+
+      /* ===== 汉字定格（用户 m02975）=====
+         英文分字飞到最后不再排成两列，而是「收拢到四个角、并在飞行途中化成汉字」：
+         字母的 transform 收拢与 opacity 淡出，和汉字的 opacity/尺度/失焦同步推进，
+         读起来就是「字符变中文」，而不是二段硬切。
+         最终版面：
+             临            反
+                   按钮
+             界            应
+         临的顶端、应的底端各做一段渐隐（22% 高度），留出海报式的呼吸感又不伤辨识。 */
+      #start-overlay .wm-cn { position: absolute; inset: 0; pointer-events: none; z-index: 2; }
+      #start-overlay .wm-cn span {
+        position: absolute; left: 50%; top: 50%;
+        font: 300 1em/1 var(--cr-font-cn, "Noto Sans SC", "Source Han Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif);
+        /* 自适应（用户 m03023）：跟随视口放大到接近半屏，窄屏不小于 56px，桌面端封顶 480px */
+        font-size: clamp(56px, min(46vw, 46vh), 480px);
+        letter-spacing: .02em;
+        background: linear-gradient(180deg, #ffffff 0%, #cfeeff 52%, #67e8f9 100%);
+        -webkit-background-clip: text; background-clip: text;
+        -webkit-text-fill-color: transparent; color: transparent;
+        opacity: 0; filter: blur(7px);
+        transform: translate(-50%, -50%) scale(1.16);
+        transition: opacity .9s ease-out, transform 1.15s var(--ease-out-lab, cubic-bezier(.2,.8,.2,1)), filter .85s ease-out;
+        transition-delay: var(--cd, 0ms);
+        will-change: opacity, transform, filter;
+      }
+      #start-overlay .wm-cn .cn-tl,
+      #start-overlay .wm-cn .cn-br {
+        -webkit-mask-image: linear-gradient(to bottom, rgba(0,0,0,0) 0%, #000 22%);
+        mask-image: linear-gradient(to bottom, rgba(0,0,0,0) 0%, #000 22%);
+      }
+      #start-overlay .wm-cn .cn-br {
+        -webkit-mask-image: linear-gradient(to top, rgba(0,0,0,0) 0%, #000 22%);
+        mask-image: linear-gradient(to top, rgba(0,0,0,0) 0%, #000 22%);
+      }
+      #start-overlay.wordmark-cn .wm-cn span {
+        opacity: 1; filter: blur(0);
+        transform: translate(-50%, -50%) scale(1);
+      }
       /* 绝对定位 + translate 居中：必须给 max-content，否则 shrink-to-fit 的可用宽度
          只剩容器一半（手机 393px 下会把「开始游戏」挤成竖排、按钮高 166px）。 */
-      #start-overlay .hero .start-btn { position: absolute; left: 50%; top: 50%; translate: -50% -50%; width: max-content; white-space: nowrap; }
+      /* 自适应尺寸（用户 m03023）：宽度跟视口走，不再由文字撑开；
+         汉字压住按钮四角，按钮在上层，形成前后层次。 */
+      #start-overlay .hero .start-btn {
+        position: absolute; left: 50%; top: 50%; translate: -50% -50%;
+        width: min(76vw, 380px); padding-left: 0; padding-right: 0;
+        white-space: nowrap; text-align: center;
+        z-index: 3;              /* 按钮压在汉字之上：层次感来自遮挡，而不是描边 */
+        font-size: clamp(1.0625rem, 1.6vw, 1.375rem);
+      }
+      /* 竖屏（浏览器/非 APK 场景）：按钮先收窄，四角才有地方放字 */
+      @media (orientation: portrait) {
+        #start-overlay .hero .start-btn { width: min(58vw, 300px); }
+      }
       /* 用户 m02579：启动页只留英文 wordmark，中文标题已移除。
          5em ≈ 80px cap height → SVG 宽 = 80 / (100/1550) ≈ 1240px；
          窄屏按 92vw 收，1280 视口下完整不裁切。 */
@@ -1589,6 +1644,12 @@
           </svg>
         </div>
         <button class="start-btn" id="start-game">开始游戏</button>
+        <div class="wm-cn" aria-hidden="true">
+          <span class="cn-tl">临</span>
+          <span class="cn-bl">界</span>
+          <span class="cn-tr">反</span>
+          <span class="cn-br">应</span>
+        </div>
         <div class="progress-wrap" id="progress-wrap">
           <div class="progress-label" id="progress-label">正在加载...</div>
           <div class="progress-bar"><div class="progress-fill" id="progress-fill"></div></div>
@@ -1746,12 +1807,13 @@
 
         // 单个字母的目标位移/透明度/延迟。位移用 SVG 用户单位（= CSS px 在 SVG 内的换算单位），
         // 外层 <g> 只做 CSS transform，所以这里写多少就动多少。
-        function setLetter(el, tx, ty, opacity, delayMs, durationMs) {
+        function setLetter(el, tx, ty, opacity, delayMs, durationMs, fadeMs) {
           el.style.setProperty('--tx', tx.toFixed(1) + 'px');
           el.style.setProperty('--ty', ty.toFixed(1) + 'px');
           el.style.setProperty('--o', opacity.toFixed(2));
           el.style.setProperty('--d', Math.round(delayMs) + 'ms');
           if (typeof durationMs === 'number') el.style.setProperty('--wm-dur', (durationMs / 1000) + 's');
+          if (typeof fadeMs === 'number') el.style.setProperty('--wm-fade', (fadeMs / 1000) + 's');
         }
 
         // 第一段（用户 m02746）：散开 —— 以 wordmark 中线为轴，越靠外飞得越远、越晚。
@@ -1772,56 +1834,59 @@
           settleTimer = setTimeout(settleWordmark, SETTLE_DELAY_MS);
         }
 
-        // 第二段（用户 m02746）：海报定格 —— 两列字母分别立在按钮左右两侧，
-        // 左列 CRITICAL、右列 REACTION，竖排、按列中心向两端落位，且保持可见。
+        // 第二段（用户 m02975）：不再排成两列 —— 字母按象限收拢到按钮四角，
+        // 收拢途中淡出，同时四个汉字（临/界/反/应）在四个角落现形，
+        // 形成「英文飞着飞着变成中文」的交叉过渡。最终版面：
+        //       临            反
+        //             按钮
+        //       界            应
         function settleWordmark() {
           var svg = overlay.querySelector('.wordmark svg');
           if (!svg) return;
-          var svgW = svg.getBoundingClientRect().width;
-          if (!(svgW > 0)) return;
-          var s = svgW / 1550;                 // 1 个 SVG 用户单位 = 多少 px
+          var ctm = svg.getScreenCTM();
+          var scale = ctm && ctm.a ? ctm.a : 0;
+          if (!(scale > 0)) return;
           var btnRect = btn.getBoundingClientRect();
           if (!btnRect.width) return;
-          // 真实缩放系数：viewBox 124 高、元素高 56–80px，preserveAspectRatio=meet
-          // 时以「高度受限」为准，所以不能拿 svgW/1550 当位移换算（会偏大）。
-          var ctm = svg.getScreenCTM();
-          var scale = ctm && ctm.a ? ctm.a : s;
-          var btnW = btnRect.width, btnH = btnRect.height;
-          var CX = 711;        // 注意坐标系：字母写在 viewBox 0..1422 里，中线是 711 而不是 0
-          var COLUMN_STEP = 105;                        // 用户单位；字高 84，留 ~25% 间隙
-          var columnPx = (7 * COLUMN_STEP + 84) * scale;
-          // 竖排两列在「不太高的横屏」上放不下（8 个字 × 字高 > 视口高），
-          // 这时改成上下两行：CRITICAL 在按钮上方、REACTION 在下方，仍然读作海报。
-          var useRows = columnPx > window.innerHeight * 0.9;
 
-          if (useRows) {
-            var availUser = Math.min(window.innerWidth * 0.92, 1100) / scale;
-            var pitch = availUser / 8;
-            var btnHalf = (btnH / 2) / scale;
-            var gapUser = 18 / scale;
-            letters.forEach(function(el, index) {
-              var row = index < 8 ? 0 : 1;
-              var col = index < 8 ? index : index - 8;
-              var dataX = parseFloat(el.getAttribute('data-x') || '0');
-              var centerUser = CX - availUser / 2 + pitch * (col + 0.5);
-              var tx = centerUser - 31 - dataX;
-              var ty = (row === 0 ? -1 : 1) * (btnHalf + gapUser + 42);
-              setLetter(el, tx, ty, 0.92, Math.abs(col - 3.5) * 55, 1600);
-            });
-            return;
-          }
+          var CX = 711;                       // wordmark 中线的用户坐标（不是 0）
+          var cnTls = Array.prototype.slice.call(overlay.querySelectorAll('.wm-cn span'));
+          var vw = window.innerWidth, vh = window.innerHeight;
+          // 汉字尺寸（用户 m03023）：按视口长边放大，但同时反解「字心离中线的最小半径」，
+          // 保证按钮只压住字的内角（≤25%），不会把字拦腰截断 —— 可辨性优先。
+          var cnSize = Math.min(vw * 0.46, vh * 0.46, (vw - 8 - btnRect.width) / 1.6, 480);
+          cnSize = Math.max(56, cnSize);
+          cnTls.forEach(function(el) { el.style.fontSize = cnSize.toFixed(1) + 'px'; });
+          // 四角贴着按钮外侧，但不许出视口（窄屏靠这两个 min 钳住）
+          // 汉字贴住按钮四角并**压住按钮一角**（用户 m03023 的层次感），
+          // 0.40 让字心落在按钮边缘内约 10% 的位置：叠压明显但不遮字的主体；
+          // 再用视口约束兜底，整字不出画。
+          var dx = Math.min(btnRect.width / 2 + cnSize * 0.40, vw / 2 - cnSize / 2 - 4);
+          var dy = Math.min(btnRect.height / 2 + cnSize * 0.40, vh / 2 - cnSize / 2 - 8);
 
-          var halfBtn = (btnW / 2) / scale;               // 按钮半宽（用户单位）
-          var inner = halfBtn + (window.innerWidth < WIDE_QUERY ? 12 : 32) / scale;
-          letters.forEach(function(el, index) {
-            var left = index < 8;
-            var row = left ? index : index - 8;           // 组内序号 0..7
-            var dataX = parseFloat(el.getAttribute('data-x') || '0');
-            var tx = left ? (CX - inner - 62 - dataX) : (CX + inner - dataX);
-            var ty = (row - 3.5) * COLUMN_STEP;
-            var edge = Math.abs(row - 3.5) / 3.5;         // 0 = 列正中，1 = 列两端
-            setLetter(el, tx, ty, 0.95 - 0.3 * edge, edge * 180, 1600);
+          [['tl', -1, -1], ['bl', -1, 1], ['tr', 1, -1], ['br', 1, 1]].forEach(function(cfg) {
+            var cel = overlay.querySelector('.wm-cn .cn-' + cfg[0]);
+            if (!cel) return;
+            cel.style.left = 'calc(50% + ' + (cfg[1] * dx).toFixed(1) + 'px)';
+            cel.style.top = 'calc(50% + ' + (cfg[2] * dy).toFixed(1) + 'px)';
           });
+
+          // 英文：每个象限 4 个字母收到同一个角（叠在一起=正在凝成一个字），边飞边淡
+          letters.forEach(function(el, index) {
+            var q = index < 4 ? 0 : index < 8 ? 1 : index < 12 ? 2 : 3;
+            var ux = (q === 0 || q === 1 ? -dx : dx) / scale;
+            var uy = (q < 2 ? -dy : dy) / scale;
+            var dataX = parseFloat(el.getAttribute('data-x') || '0');
+            setLetter(el, CX + ux - 31 - dataX, uy, 0, 180 + (index % 4) * 60, 1150, 760);
+          });
+
+          // 汉字：比字母的淡出晚 0.2s 左右进场，交叉重叠才是「变形」而不是「换台」
+          var delays = { tl: 430, bl: 560, tr: 500, br: 640 };
+          Object.keys(delays).forEach(function(k) {
+            var cel = overlay.querySelector('.wm-cn .cn-' + k);
+            if (cel) cel.style.setProperty('--cd', delays[k] + 'ms');
+          });
+          overlay.classList.add('wordmark-cn');
         }
 
         window.updateLoadProgress = function(pct, label) {
