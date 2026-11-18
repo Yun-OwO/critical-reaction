@@ -52,7 +52,9 @@
       #game-root { width: 100%; height: 100%; touch-action: none; }
       #ui-root { position: fixed; inset: 0; pointer-events: none; z-index: 20; padding: calc(12px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left)); }
       #btn-fullscreen { display: none; }
-      #start-overlay { position: fixed; inset: 0; z-index: 100; display: flex; flex-direction: column; align-items: center; justify-content: center; background: var(--cr-bg-0); transition: opacity .6s ease-out; }
+      /* 底色统一由下面「启动屏：实验室全息氛围」一节负责（末层为实色 #0E1524），
+         这里不要再写 background，避免两处定义打架。 */
+      #start-overlay { position: fixed; inset: 0; z-index: 100; display: flex; flex-direction: column; align-items: center; justify-content: center; transition: opacity .6s ease-out; }
       #start-overlay.fade-out { opacity: 0; pointer-events: none; }
       #start-overlay h1 { color: #fff; font-family: var(--cr-font-display); font-size: 4rem; letter-spacing: .14em; margin: 0 0 8px; text-shadow: 0 0 60px var(--cr-accent)33; animation: title-float 3s ease-in-out infinite; }
       #start-overlay .subtitle { color: var(--cr-accent); font-family: var(--cr-font-body); font-size: 1.125rem; margin: 0 0 48px; opacity: .6; letter-spacing: .08em; }
@@ -1042,12 +1044,15 @@
       }
       .card-name, .card-desc, .card-rarity { font-variant-numeric: tabular-nums; }
       /* ===== 启动屏：实验室全息氛围 ===== */
+      /* 末层必须是实色：此前写 var(--cr-bg-0)，而该令牌在本文件里是自引用
+         （计算后为透明），导致整条 background 简写失效 → 遮罩没有底色。
+         v0.2.42 起游戏在遮罩背后就已开始渲染，必须实心，否则 HUD 和场景道具会透出来。 */
       #start-overlay {
         background:
           radial-gradient(ellipse 85% 55% at 50% 36%, rgba(103,232,249,.08), transparent 70%),
           radial-gradient(ellipse 60% 45% at 72% 82%, rgba(167,139,250,.06), transparent 70%),
           radial-gradient(ellipse 55% 40% at 22% 75%, rgba(92,255,177,.04), transparent 70%),
-          var(--cr-bg-0);
+          #0E1524;
       }
       #start-overlay::before {
         content: ''; position: absolute; inset: -25%;
