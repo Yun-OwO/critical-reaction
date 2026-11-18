@@ -1074,16 +1074,37 @@
       #start-overlay .subtitle::before { background: linear-gradient(90deg, transparent, rgba(103,232,249,.6)); }
       #start-overlay .subtitle::after { background: linear-gradient(90deg, rgba(103,232,249,.6), transparent); }
       #start-overlay .start-btn {
-        /* 用户 m03023：按钮压在汉字上，必须自己立得住 —— 近实底 + 磨砂，
-           否则大字从底下透出来，字号和按钮都会糊成一片。 */
-        color: #cdf3ff; background: rgba(8, 16, 28, .80);
-        backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
-        border: 1px solid rgba(103,232,249,.55);
-        box-shadow: inset 0 1px 0 rgba(255,255,255,.06), 0 18px 48px rgba(0,0,0,.45);
+        /* 用户 m03023 / m03097：按钮压在汉字上，必须自己立得住 ——
+           深色近实底 + 轻微磨砂隔离背后笔画，再用三层阴影拉开层次。 */
+        color: #cdf3ff;
+        background:
+          linear-gradient(180deg, rgba(130, 235, 255, .10) 0%, rgba(130, 235, 255, 0) 42%),
+          rgba(6, 13, 24, .82);
+        backdrop-filter: blur(7px) saturate(1.15); -webkit-backdrop-filter: blur(7px) saturate(1.15);
+        border: 1px solid rgba(103,232,249,.5);   /* 粗细由下方 .start-btn 规则按高度覆盖 */
+        box-shadow:
+          inset 0 1px 0 rgba(214, 248, 255, .22),      /* 上沿高光：板材厚度 */
+          inset 0 -1px 0 rgba(0, 0, 0, .55),           /* 下沿暗边 */
+          0 2px 6px rgba(0, 0, 0, .55),                /* 贴身硬影：离开纸面 */
+          0 10px 24px rgba(0, 0, 0, .45),              /* 中距离：体量 */
+          0 0 34px rgba(103, 232, 249, .22),           /* 青色扩散：环境光 */
+          0 0 72px rgba(103, 232, 249, .14);           /* 更远的雾状光晕 */
         letter-spacing: .42em; padding-left: calc(64px + .42em);
         clip-path: polygon(14px 0, 100% 0, 100% calc(100% - 14px), calc(100% - 14px) 100%, 0 100%, 0 14px);
       }
-      #start-overlay .start-btn:hover { color: #fff; background: rgba(103,232,249,.16); box-shadow: 0 0 52px rgba(103,232,249,.3); }
+      #start-overlay .start-btn:hover {
+        color: #fff;
+        background:
+          linear-gradient(180deg, rgba(130, 235, 255, .18) 0%, rgba(130, 235, 255, 0) 46%),
+          rgba(10, 22, 38, .86);
+        box-shadow:
+          inset 0 1px 0 rgba(230, 252, 255, .3),
+          inset 0 -1px 0 rgba(0, 0, 0, .55),
+          0 2px 6px rgba(0, 0, 0, .55),
+          0 12px 30px rgba(0, 0, 0, .48),
+          0 0 44px rgba(103, 232, 249, .34),
+          0 0 96px rgba(103, 232, 249, .22);
+      }
 
       /* ===== 启动过场：厂商黑幕（用户 m02366）===== */
       /* 时长与淡出写在页面底部最早执行的那段脚本（HOLD_MS / FADE_MS），这里只管外观。 */
@@ -1149,7 +1170,13 @@
       #start-overlay .wm-cn { position: absolute; inset: 0; pointer-events: none; z-index: 2; }
       #start-overlay .wm-cn span {
         position: absolute; left: 50%; top: 50%;
-        font: 300 1em/1 var(--cr-font-cn, "Noto Sans SC", "Source Han Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif);
+        /* 用户 m03127：汉字也要「艺术字体」。仓库按 2026-10-16 要求清空了内置字体，
+           所以这里按「字形气质顺位」选系统的衬线/宋体族 —— 宋体的横细竖粗与三角衬角
+           本身就是招牌字体语言；Linux/Android 上落到 Songti/Noto Serif CJK，
+           Windows 上落到宋体，其它情况退回黑体，版式不会崩。 */
+        font-family: "Songti SC", "STSong", "SimSun", "Source Han Serif SC", "Noto Serif CJK SC", "Noto Serif SC", "AR PL UMing CN", serif;
+        font-weight: 500;
+        font-size: .92em; line-height: 1;   /* 宋体字面≈0.95em，缩一点让四个字宽高一致 */
         /* 自适应（用户 m03023）：跟随视口放大到接近半屏，窄屏不小于 56px，桌面端封顶 480px */
         font-size: clamp(56px, min(46vw, 46vh), 480px);
         letter-spacing: .02em;
@@ -1179,22 +1206,68 @@
          只剩容器一半（手机 393px 下会把「开始游戏」挤成竖排、按钮高 166px）。 */
       /* 自适应尺寸（用户 m03023）：宽度跟视口走，不再由文字撑开；
          汉字压住按钮四角，按钮在上层，形成前后层次。 */
+      /* 用户 m03097：比例 + 层次
+         · 比例：桌面 2.45:1、窄屏 2.8:1（用 aspect-ratio 锁死，字数变化也不会被撑扁/撑高），
+           同时兜底保证触控高度不低于 44px。
+         · 层次：三层叠加 —— 暖色外发光（浅色，压在深底上就是「发光质感」）→
+           近处硬阴影（把按钮从海报上「抬起来」）→ 远处扩散阴影（空气感）；
+           内部再叠一条上沿高光与下沿暗边，做出板材厚度。 */
       #start-overlay .hero .start-btn {
         position: absolute; left: 50%; top: 50%; translate: -50% -50%;
-        width: min(76vw, 380px); padding-left: 0; padding-right: 0;
+        /* 宽度与高度各自 clamp，比例恒定在 2.45（宽 280–380 / 高 114–155），不受 aspect-ratio 推导影响 */
+        width: clamp(280px, 30vw, 380px); height: clamp(114px, 12.2vw, 155px);
+        padding: 0;
+        display: flex; align-items: center; justify-content: center;
         white-space: nowrap; text-align: center;
         z-index: 3;              /* 按钮压在汉字之上：层次感来自遮挡，而不是描边 */
-        font-size: clamp(1.0625rem, 1.6vw, 1.375rem);
+        /* 用户 m03128：字号跟按钮**宽度**走（按钮是定宽 + 定比例，按宽算才不会在大屏上缩水）。
+           4 字 ×1em + 3×0.24em 字距 ≈ 4.72em 占宽 55%，两侧各留 22% 边。 */
+        font-size: clamp(1.3rem, 5.2%, 1.9rem);
+        letter-spacing: .24em; padding-left: .24em;
+        border-width: clamp(1px, .35vw, 2px);
       }
       /* 竖屏（浏览器/非 APK 场景）：按钮先收窄，四角才有地方放字 */
       @media (orientation: portrait) {
-        #start-overlay .hero .start-btn { width: min(58vw, 300px); }
+        /* 竖屏（手机纵向持握，实机为横屏 APK）：等宽约 2.6:1，高度保持可点 */
+        #start-overlay .hero .start-btn { width: min(58vw, 320px); height: clamp(86px, 17vw, 124px); }
       }
       /* 用户 m02579：启动页只留英文 wordmark，中文标题已移除。
          5em ≈ 80px cap height → SVG 宽 = 80 / (100/1550) ≈ 1240px；
          窄屏按 92vw 收，1280 视口下完整不裁切。 */
       @media (min-width: 900px) {
         #start-overlay .hero { margin: 0; }
+      }
+
+      /* 按钮的两枚影子（用户 m03097）：
+         · ::before —— 浅色光晕，压在深底上读出「自发光」；
+         · ::after  —— 深色遮罩 + 轻微 backdrop-blur，只模糊按钮正后方的字，
+                      让两侧汉字保持锐利，前后两层就被拉开了。
+         两枚都是绝对定位、pointer-events:none，跟按钮同一矩形。 */
+      #start-overlay .hero .start-btn::before,
+      #start-overlay .hero .start-btn::after {
+        content: ''; position: absolute; pointer-events: none;
+        left: calc(-1 * var(--glow-pad, 34px)); right: calc(-1 * var(--glow-pad, 34px));
+        top: calc(-1 * var(--glow-pad, 34px)); bottom: calc(-1 * var(--glow-pad, 34px));
+        border-radius: 40px;
+      }
+      #start-overlay .hero .start-btn::before {
+        z-index: -2;
+        background: radial-gradient(closest-side, rgba(103, 232, 249, .30), rgba(103, 232, 249, .10) 58%, rgba(103, 232, 249, 0) 100%);
+        filter: blur(6px);
+        opacity: 0; transition: opacity 1.2s ease-out;
+      }
+      #start-overlay.hero-ready .hero .start-btn::before { opacity: 1; }
+      #start-overlay .hero .start-btn::after {
+        z-index: -1;
+        background: radial-gradient(closest-side, rgba(3, 8, 16, .55), rgba(3, 8, 16, .22) 62%, rgba(3, 8, 16, 0) 100%);
+        backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px);
+        -webkit-mask-image: radial-gradient(closest-side, #000 55%, transparent 100%);
+        mask-image: radial-gradient(closest-side, #000 55%, transparent 100%);
+        opacity: 0; transition: opacity 1.2s ease-out;
+      }
+      #start-overlay.hero-ready .hero .start-btn::after { opacity: 1; }
+      @media (orientation: portrait) {
+        #start-overlay .hero .start-btn { --glow-pad: 24px; }
       }
 
       /* ===== 进入游戏的「穿越」动效（用户 m02746）===== */
@@ -1861,8 +1934,17 @@
           // 汉字贴住按钮四角并**压住按钮一角**（用户 m03023 的层次感），
           // 0.40 让字心落在按钮边缘内约 10% 的位置：叠压明显但不遮字的主体；
           // 再用视口约束兜底，整字不出画。
-          var dx = Math.min(btnRect.width / 2 + cnSize * 0.40, vw / 2 - cnSize / 2 - 4);
-          var dy = Math.min(btnRect.height / 2 + cnSize * 0.40, vh / 2 - cnSize / 2 - 8);
+          // 遮挡量 = 字宽的 18%（写死比例，改字号不用重调）：
+          // 字心离中线 = 按钮半宽 + 半个字 - 遮挡量，于是只有内角被按钮压住。
+          var tuck = cnSize * 0.18;
+          var dx = Math.min(btnRect.width / 2 + cnSize / 2 - tuck, vw / 2 - cnSize / 2 - 4);
+          var dy = Math.min(btnRect.height / 2 + cnSize / 2 - tuck, vh / 2 - cnSize / 2 - 8);
+          // 层次里最便宜的深度工具：汉字越往外越暗、越虚，按钮背后的字先退到第二层
+          // 不支持 backdrop-filter 的浏览器关掉按钮背后的模糊层，免得露出一块实心影子
+          if (window.CSS && !CSS.supports('backdrop-filter', 'blur(2px)')) {
+            var bs = overlay.querySelector('.hero .start-btn');
+            if (bs) bs.style.setProperty('--glow-pad', '0px');
+          }
 
           [['tl', -1, -1], ['bl', -1, 1], ['tr', 1, -1], ['br', 1, 1]].forEach(function(cfg) {
             var cel = overlay.querySelector('.wm-cn .cn-' + cfg[0]);
@@ -1906,6 +1988,7 @@
             splitWordmark();
             setTimeout(function() {
               btn.style.display = '';
+              overlay.classList.add('hero-ready');   // 按钮影子（光晕/遮罩）与按钮同步浮现
               btn.style.transition = 'opacity 1.2s ease-out, transform 1.2s cubic-bezier(.2,.8,.2,1), box-shadow .15s';
               btn.style.opacity = '0';
               btn.style.transform = 'scale(.9)';
