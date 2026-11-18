@@ -127,10 +127,6 @@ describe('渲染规则：主体普通混合，发光层 ADD', () => {
     expect(src).toContain(auraAdd);
   });
 
-  it('电子轨道机制未被美术改动破坏', () => {
-    expect(src).toContain('orbitElectrons');
-    expect(src).toContain('orbitRings');
-  });
 });
 
 describe('敌人主体：保留化学身份的同时有体积', () => {

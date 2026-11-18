@@ -198,8 +198,8 @@ describe('纯电子生命模型：电子归零 / 填满惰化 = 死亡', () => {
 });
 
 describe('轨道弧绘制顺序（world 画布清空必须在追加之前）', () => {
-  // 回归：ArcBatch 引入时 beginWorld 放在 updateOrbitSystem 里（updateEnemies
-  // **之后**），敌人/Boss 轨道弧每帧先画后被清，从未上屏（2026-10-25 真机确诊）。
+  // 回归：ArcBatch 引入时 beginWorld 曾放在轨道绘制里（updateEnemies **之后**），
+  // 敌人/Boss 轨道弧每帧先画后被清，从未上屏（2026-10-25 真机确诊）。
   // 这里钉住源码结构：清空在 update() 顶部、任何 drawWorld 之前。
   const src = readFileSync('src/game/scenes/GameScene.ts', 'utf8');
 
@@ -209,13 +209,5 @@ describe('轨道弧绘制顺序（world 画布清空必须在追加之前）', (
     expect(clearAt).toBeGreaterThan(-1);
     expect(enemiesAt).toBeGreaterThan(-1);
     expect(clearAt, 'beginWorld 必须出现在 updateEnemies 之前').toBeLessThan(enemiesAt);
-  });
-
-  it('updateOrbitSystem 不再清空 world 画布（卫星只清前景/后景）', () => {
-    const orbitSysAt = src.indexOf('private updateOrbitSystem');
-    const nextFnAt = src.indexOf('private ', orbitSysAt + 10);
-    const body = src.slice(orbitSysAt, nextFnAt);
-    expect(body).not.toContain('.beginWorld()');
-    expect(body).toContain('batch.begin()');
   });
 });

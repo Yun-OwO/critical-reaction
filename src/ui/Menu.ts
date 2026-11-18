@@ -165,15 +165,6 @@ function adjustSetting(key: string): void {
   renderSettings();
 }
 
-function toggleFullscreen(): void {
-  const el = document.documentElement;
-  if (!document.fullscreenElement) {
-    el.requestFullscreen?.();
-  } else {
-    document.exitFullscreen?.();
-  }
-}
-
 /**
  * 全屏后强制屏幕转横屏。
  *
@@ -774,7 +765,6 @@ export function mountMenuUi(game: Phaser.Game): void {
     showPanel('settings-panel');
     renderSettings();
   });
-  element<HTMLButtonElement>('btn-fullscreen')?.addEventListener('click', toggleFullscreen);
   element<HTMLButtonElement>('back-home')?.addEventListener('click', () => {
     const settings = element<HTMLElement>('settings-panel');
     settings?.classList.add('is-exiting');

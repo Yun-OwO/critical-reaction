@@ -51,7 +51,6 @@
       html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: var(--cr-bg-0); overscroll-behavior: none; -webkit-tap-highlight-color: transparent; }
       #game-root { width: 100%; height: 100%; touch-action: none; }
       #ui-root { position: fixed; inset: 0; pointer-events: none; z-index: 20; padding: calc(12px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left)); }
-      #btn-fullscreen { display: none; }
       /* 底色统一由下面「启动屏：实验室全息氛围」一节负责（末层为实色 #0E1524），
          这里不要再写 background，避免两处定义打架。 */
       #start-overlay { position: fixed; inset: 0; z-index: 100; display: flex; flex-direction: column; align-items: center; justify-content: center; transition: opacity .6s ease-out; }
@@ -1067,7 +1066,9 @@
       }
       @keyframes lab-grid { to { background-position: 0 52px, 52px 0; } }
       #start-overlay h1 {
-        background: linear-gradient(180deg, #ffffff 30%, #9adbf0 75%, var(--cr-accent) 100%);
+        /* 不要写 var(--cr-accent)：该令牌在本文件里自引用，会让整条 gradient 失效、
+           配合 text-fill 透明后标题直接消失（v0.2.43 真机已踩过一次）。 */
+        background: linear-gradient(180deg, #ffffff 30%, #9adbf0 75%, #67e8f9 100%);
         -webkit-background-clip: text; background-clip: text;
         -webkit-text-fill-color: transparent;
         text-shadow: none;
@@ -1087,6 +1088,62 @@
         clip-path: polygon(14px 0, 100% 0, 100% calc(100% - 14px), calc(100% - 14px) 100%, 0 100%, 0 14px);
       }
       #start-overlay .start-btn:hover { color: #fff; background: rgba(103,232,249,.16); box-shadow: 0 0 52px rgba(103,232,249,.3); }
+
+      /* ===== 启动过场：厂商黑幕（用户 m02366）===== */
+      /* 时长与淡出写在页面底部最早执行的那段脚本（HOLD_MS / FADE_MS），这里只管外观。 */
+      #boot-curtain {
+        position: fixed; inset: 0; z-index: 300;
+        display: flex; align-items: center; justify-content: center;
+        background-color: #000;
+        background-image: radial-gradient(ellipse 70% 60% at 50% 50%, #05080d 0%, #000 78%);
+        transition: opacity .7s ease-out;
+      }
+      #boot-curtain.lift { opacity: 0; }
+      #boot-curtain-slot { width: min(42vw, 420px); aspect-ratio: 12 / 5; display: flex; align-items: center; justify-content: center; }
+
+      /* ===== 启动屏 wordmark：手绘几何字形（用户 m02366 的「特殊字体」）===== */
+      /* 不打包 woff2：仓库在 2026-10-16 已按用户要求清掉内置字体，外挂字族还要
+         额外授权与 200KB+ 载入；这里用 9 个几何字形拼出 CRITICAL REACTION，
+         可逐字母拆分做动效，离线、零授权，且与实验室/蓝图气质一致。 */
+      #start-overlay .hero {
+        position: relative; width: min(88vw, 1040px);
+        height: clamp(62px, 9.5vw, 104px);
+        margin: 1.5rem 0 1.25rem;
+        display: flex; align-items: center; justify-content: center;
+      }
+      #start-overlay .wordmark {
+        position: absolute; inset: 0; display: flex; align-items: center;
+        filter: drop-shadow(0 0 20px rgba(103,232,249,.28));
+      }
+      #start-overlay .wordmark svg { display: block; width: 100%; height: auto; overflow: visible; }
+      #start-overlay .wordmark path { fill: none; stroke: url(#wm-grad); stroke-width: 9; stroke-linejoin: miter; stroke-linecap: square; }
+      #start-overlay .wm-rule path { stroke: rgba(103,232,249,.55); stroke-width: 2; stroke-linecap: butt; }
+      /* 两端的发丝线只是静止画面的框边：出场时随字母一起退场，窄屏干脆不画
+         （393px 下它们会贴到屏幕边缘，读成两处没来由的杂点）。 */
+      #start-overlay .wm-rule { transition: opacity .5s ease-out; }
+      #start-overlay.wordmark-open .wm-rule { opacity: 0; }
+      @media (max-width: 899px) { #start-overlay .wm-rule { display: none; } }
+      /* 内层 <g> 用 transform 属性定位，外层 .wm-letter 只用 CSS transform 做位移，
+         两者叠加 → 每个字母都能按自己的 --dx / --d 往两侧让开。 */
+      #start-overlay .wm-letter {
+        transform: translateX(0);
+        transition: transform .85s var(--ease-out-lab, cubic-bezier(.2,.8,.2,1)), opacity .6s ease-out;
+        transition-delay: var(--d, 0ms);
+      }
+      /* 越靠外越淡（--do 由 splitWordmark 按距中线的比例给），两端彻底飞走，
+         这样宽屏上字母离开视口时不会被边缘硬切。 */
+      #start-overlay.wordmark-open .wm-letter { transform: translateX(var(--dx, 0px)); opacity: var(--do, .16); }
+      /* 绝对定位 + translate 居中：必须给 max-content，否则 shrink-to-fit 的可用宽度
+         只剩容器一半（手机 393px 下会把「开始游戏」挤成竖排、按钮高 166px）。 */
+      #start-overlay .hero .start-btn { position: absolute; left: 50%; top: 50%; translate: -50% -50%; width: max-content; white-space: nowrap; }
+      /* 字号 +50%：手机上 4 字 × 1.3 字距已顶到 393px 宽上限，只放宽屏；窄屏靠收字距换体量。 */
+      @media (min-width: 900px) {
+        #start-overlay h1 { font-size: 6rem; }
+        #start-overlay .hero { margin: 2rem 0 1.5rem; }
+      }
+      @media (max-width: 899px) {
+        #start-overlay h1 { font-size: 4.25rem; letter-spacing: .22em; padding-left: .22em; }
+      }
 
 
       /* ===== 卫戍协议签名元素：括号框角 + 动效三档纪律 ===== */
@@ -1449,19 +1506,68 @@
 
         /* 祝福三选一：卡片可滚动 */
         #upgrade-cards { max-height: calc(100vh - 190px); overflow-y: auto; }
-
-        /* 全屏按钮在移动端已是全屏状态，去掉多余操作 */
-        #btn-fullscreen { display: none; }
       }
 
     </style>
   </head>
   <body>
     <main id="game-root"></main>
+    <!-- 厂商黑幕过场（用户 m02366）：页面最先绘制的一层，之后要放厂商 LOGO
+         就塞进 #boot-curtain-slot（居中、等比框已就绪）。 -->
+    <div id="boot-curtain" aria-hidden="true"><div id="boot-curtain-slot"><!-- 厂商 LOGO 预留位 --></div></div>
+    <script>
+      // 厂商黑幕过场（用户 m02366）：先盖住整屏，加载画面在它后面悄悄起来。
+      // 时长集中在这里调；以后要加厂商画面，只改 #boot-curtain-slot 里的内容。
+      (function() {
+        var curtain = document.getElementById('boot-curtain');
+        // 加载页要等它让开后才有意义：finishLoad 靠 goneAt / intro-curtain-gone 排队。
+        window.__introCurtain = { liftAt: 0, goneAt: 0 };
+        if (!curtain) { window.__introCurtain.goneAt = performance.now(); return; }
+        var HOLD_MS = 700, FADE_MS = 550;
+        setTimeout(function() {
+          window.__introCurtain.liftAt = performance.now();
+          curtain.classList.add('lift');
+          setTimeout(function() {
+            curtain.style.display = 'none';
+            window.__introCurtain.goneAt = performance.now();
+            window.dispatchEvent(new Event('intro-curtain-gone'));
+          }, FADE_MS + 40);
+        }, HOLD_MS);
+      })();
+    </script>
     <div id="start-overlay">
       <h1>临界反应</h1>
-      <div class="subtitle">CRITICAL REACTION</div>
-      <button class="start-btn" id="start-game">开始游戏</button>
+      <div class="hero">
+        <div class="wordmark" role="img" aria-label="CRITICAL REACTION">
+          <svg viewBox="-64 -12 1550 124" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <defs>
+              <linearGradient id="wm-grad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#ffffff"/>
+                <stop offset="55%" stop-color="#9adbf0"/>
+                <stop offset="100%" stop-color="#67e8f9"/>
+              </linearGradient>
+            </defs>
+          <g class="wm-letter" data-x="0"><g transform="translate(0 0)"><path d="M54 8 H24 L8 24 V76 L24 92 H54"/></g></g>
+          <g class="wm-letter" data-x="88"><g transform="translate(88 0)"><path d="M10 92 V8 H42 L54 20 V38 L42 50 H10 M36 50 L54 92"/></g></g>
+          <g class="wm-letter" data-x="176"><g transform="translate(176 0)"><path d="M12 8 H50 M31 8 V92 M12 92 H50"/></g></g>
+          <g class="wm-letter" data-x="264"><g transform="translate(264 0)"><path d="M4 8 H58 M31 8 V92"/></g></g>
+          <g class="wm-letter" data-x="352"><g transform="translate(352 0)"><path d="M12 8 H50 M31 8 V92 M12 92 H50"/></g></g>
+          <g class="wm-letter" data-x="440"><g transform="translate(440 0)"><path d="M54 8 H24 L8 24 V76 L24 92 H54"/></g></g>
+          <g class="wm-letter" data-x="528"><g transform="translate(528 0)"><path d="M6 92 L26 8 H36 L56 92 M16 62 H46"/></g></g>
+          <g class="wm-letter" data-x="616"><g transform="translate(616 0)"><path d="M12 8 V92 H54"/></g></g>
+          <g class="wm-letter" data-x="744"><g transform="translate(744 0)"><path d="M10 92 V8 H42 L54 20 V38 L42 50 H10 M36 50 L54 92"/></g></g>
+          <g class="wm-letter" data-x="832"><g transform="translate(832 0)"><path d="M54 8 H12 V92 H54 M12 50 H44"/></g></g>
+          <g class="wm-letter" data-x="920"><g transform="translate(920 0)"><path d="M6 92 L26 8 H36 L56 92 M16 62 H46"/></g></g>
+          <g class="wm-letter" data-x="1008"><g transform="translate(1008 0)"><path d="M54 8 H24 L8 24 V76 L24 92 H54"/></g></g>
+          <g class="wm-letter" data-x="1096"><g transform="translate(1096 0)"><path d="M4 8 H58 M31 8 V92"/></g></g>
+          <g class="wm-letter" data-x="1184"><g transform="translate(1184 0)"><path d="M12 8 H50 M31 8 V92 M12 92 H50"/></g></g>
+          <g class="wm-letter" data-x="1272"><g transform="translate(1272 0)"><path d="M26 8 H36 L54 24 V76 L36 92 H26 L8 76 V24 Z"/></g></g>
+          <g class="wm-letter" data-x="1360"><g transform="translate(1360 0)"><path d="M10 92 V8 L52 92 V8"/></g></g>
+            <g class="wm-rule"><path d="M-52 50 H-12"/><path d="M1434 50 H1474"/></g>
+          </svg>
+        </div>
+        <button class="start-btn" id="start-game">开始游戏</button>
+      </div>
       <div class="progress-wrap" id="progress-wrap">
         <div class="progress-label" id="progress-label">正在加载...</div>
         <div class="progress-bar"><div class="progress-fill" id="progress-fill"></div></div>
@@ -1495,7 +1601,6 @@
           <div id="status-panel-body"></div>
         </div>
       </div>
-      <button id="btn-fullscreen" aria-label="全屏">⛶</button>
       <section id="settings-panel" class="ui-panel" aria-label="设置" hidden>
         <h1>设置</h1>
         <div class="ui-panel-scroll">
@@ -1552,8 +1657,8 @@
         progressWrap.classList.add('show');
 
         btn.addEventListener('click', function() {
-          // 全屏 + 音效解锁（浏览器需要用户手势后才能启动音频/震动）
-          try { document.documentElement.requestFullscreen?.(); } catch(e) {}
+          // 用户 m02366：不再调 requestFullscreen —— 进全屏那一下会闪一次黑，
+          // 且 APK 侧本来就由 AndroidManifest 强制横屏。这里只做手势解锁（音频/震动）。
           btn.style.transition = 'opacity .3s, transform .3s';
           btn.style.opacity = '0';
           btn.style.transform = 'scale(.9)';
@@ -1563,6 +1668,42 @@
             setTimeout(function() { overlay.style.display = 'none'; }, 700);
           }, 300);
         });
+        var DWELL_AFTER_CURTAIN_MS = 420;
+        function revealAfterCurtain(fn) {
+          var state = window.__introCurtain || { goneAt: 0 };
+          if (state.goneAt) {
+            setTimeout(fn, Math.max(0, DWELL_AFTER_CURTAIN_MS - (performance.now() - state.goneAt)));
+            return;
+          }
+          window.addEventListener('intro-curtain-gone', function() {
+            setTimeout(fn, DWELL_AFTER_CURTAIN_MS);
+          }, { once: true });
+        }
+
+        var letters = overlay.querySelectorAll('.wm-letter');
+        // 以 wordmark 的中线（1422 宽的一半）为轴：越靠外的字母让得越远、出场越晚，
+        // 读起来是「从中间撕开」而不是整块平移。
+        function splitWordmark() {
+          var cx = 711;
+          for (var i = 0; i < letters.length; i++) {
+            var el = letters[i];
+            var x = parseFloat(el.getAttribute('data-x') || '0') + 31;
+            var off = x - cx;
+            var dir = off < 0 ? -1 : 1;
+            var norm = Math.min(Math.abs(off) / 711, 1);
+            // 中间字母至少各让 210 单位（按钮宽 264px 才放得下），越靠外让得越远；
+            // 不透明度按 (1-距离)² 衰减，两端直接归零，避免宽屏上被视口边缘硬切。
+            var mag = 210 + norm * 160;
+            el.style.setProperty('--dx', (dir * mag).toFixed(1) + 'px');
+            // 窄屏上按钮几乎占满 wordmark 的宽度，残留字母只会变成按钮背后的噪声，
+            // 所以 <900px 直接全部淡到 0（宽屏保留 0.34 的「框住按钮」层次）。
+            var keep = window.innerWidth < 900 ? 0 : 0.34 * (1 - norm) * (1 - norm);
+            el.style.setProperty('--do', keep.toFixed(2));
+            el.style.setProperty('--d', Math.round(norm * 170) + 'ms');
+          }
+          overlay.classList.add('wordmark-open');
+        }
+
         window.updateLoadProgress = function(pct, label) {
           if (progressFill) progressFill.style.width = pct + '%';
           if (progressLabel && label) progressLabel.textContent = label;
@@ -1572,15 +1713,22 @@
           loaded = true;
           if (progressFill) progressFill.style.width = '100%';
           if (progressLabel) progressLabel.textContent = '加载完成';
-          // 进度条淡出，按钮淡入：加载完成才出现开始入口
-          setTimeout(function() {
+          // 加载完成（用户 m02366）：wordmark 逐字往两侧让开 → 开始按钮在中央淡入。
+          // 顺序必须是「黑幕 → 加载页 → 出场」，所以等过场遮罩真正消失、再停留 420ms
+          // 让加载页被看见；如果加载比过场慢，就当场出场（不额外加等待）。
+          revealAfterCurtain(function() {
             progressWrap.classList.remove('show');
-            btn.style.display = '';
-            btn.style.transition = 'opacity .5s ease-out, transform .2s, box-shadow .15s';
-            btn.style.opacity = '0';
-            void btn.offsetWidth;
-            btn.style.opacity = '1';
-          }, 250);
+            splitWordmark();
+            setTimeout(function() {
+              btn.style.display = '';
+              btn.style.transition = 'opacity .6s ease-out, transform .6s cubic-bezier(.2,.8,.2,1), box-shadow .15s';
+              btn.style.opacity = '0';
+              btn.style.transform = 'scale(.92)';
+              void btn.offsetWidth;
+              btn.style.opacity = '1';
+              btn.style.transform = 'scale(1)';
+            }, 300);
+          });
         };
       })();
     </script>

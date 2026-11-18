@@ -90,10 +90,9 @@ import {
   captureElectron,
   createOrbit,
   MIN_ENEMY_ELECTRONS,
-  orbitVisualParams,
   pickSlotToward
 } from '../combat/orbit';
-import type { OrbitState, OrbitVisualState } from '../combat/orbit';
+import type { OrbitState } from '../combat/orbit';
 import { diamondS as computeDiamondS, projectInside } from '../utils/diamond';
 import type { Diamond } from '../utils/diamond';
 import { getVisualProfile } from '../visual/quality';
@@ -371,14 +370,6 @@ const GATE_H = 196;
 const EXTRACT_W = 168;
 const EXTRACT_H = 232;
 
-/**
- * 用户 m18021 第 2 条：玩家卫星三轴环绕的 z 分量参数。
- * 相对轨道半径的比例、每颗卫星的相位步进（rad）、投影到屏幕 y 的系数（2:1 菱形等距）。
- */
-const ORBIT_Z_RATIO = 0.55;
-const ORBIT_Z_PHASE_STEP = 1.7;
-const ORBIT_Z_Y_RATIO = 0.5;
-
 /** 装备槽在 2×2 舞台里的栅格位置（角色占中间第 2 列、跨两行）。 */
 const SLOT_AREA: Record<'armor' | 'core' | 'bag' | 'boots', string> = {
   armor: '1 / 1',
@@ -386,36 +377,6 @@ const SLOT_AREA: Record<'armor' | 'core' | 'bag' | 'boots', string> = {
   bag: '2 / 1',
   boots: '2 / 3'
 };
-
-interface OrbitRing {
-  radius: number;
-  tiltX: number;
-  spin: number;
-  spinSpeed: number;
-  speed: number;
-  phase: number;
-  /** 用户 m18021 第 2 条：轨道面的第二相位（缓慢进动）与其角速度，驱动卫星的 z 分量。 */
-  tiltPhase: number;
-  tiltSpeed: number;
-  /**
-   * 卫星沿轨道累积的行程（弧度）。必须用累加 dt 而不是 `this.time.now`：
-   * 定格（update 早退）期间 dt 停走而墙钟继续前进，用 time.now 会让电子每次命中后
-   * 相对轨道环跳一下，久战错位（用户 m18101「圈的旋转还没和电子同步」）。
-   */
-  travel: number;
-  graphics: Phaser.GameObjects.Graphics;
-}
-
-/** 环绕卫星（自由电子的实体化）：数量实时映射 gameState.freeElectrons（上限=电子扩容上限 5）。 */
-interface OrbitSatellite {
-  electron: Phaser.GameObjects.Arc;
-  glow: Phaser.GameObjects.Arc;
-  glowLayers: Phaser.GameObjects.Arc[];
-  innerHalo: Phaser.GameObjects.Arc;
-  outerHalo: Phaser.GameObjects.Arc;
-  /** 平滑后的透明度：获得/失去电子时淡入淡出而不是闪现消失 */
-  alpha: number;
-}
 
 /** HUD 脉冲通道：UIScene 收到后只做短暂 scale/alpha 动效，不改常驻读数。 */
 type HudPulseChannel = 'ehp' | 'shield' | 'electron' | 'sample' | 'temperature' | 'danger';
@@ -427,13 +388,12 @@ export class GameScene extends Phaser.Scene {
   private readonly diamondCy = this.worldHeight / 2;
   private readonly diamondA = this.worldWidth / 2;
   private readonly diamondB = this.worldHeight / 2;
-  private orbitRings: OrbitRing[] = [];
   /**
-   * 玩家电子卫星的合并绘制器。
+   * 敌人/Boss 轨道电子点的合并绘制器。
    *
-   * 真机实测每个显示对象约 0.066 ms 固定成本，而卫星是 6 槽位 ×
-   * （electron + glow + glowLayers×3 + innerHalo + outerHalo）= 最多 42 个圆。
-   * 它们现在全部不进显示列表，由这 2 个 Graphics 每帧画完（见 `fx/ArcBatch.ts`）。
+   * 真机实测每个显示对象约 0.066 ms 固定成本，而轨道电子最多近百个圆。
+   * 它们全部不进显示列表，由这几个 Graphics 每帧画完（见 `fx/ArcBatch.ts`）。
+   * 玩家自身的电子轨道已按用户要求移除（2026-11-18），这里只剩敌我识别用的光点。
    */
   private arcBatch: ArcBatch | null = null;
   /**
@@ -442,12 +402,7 @@ export class GameScene extends Phaser.Scene {
    * 详见 `fx/WorldLayer.ts`；路线 A（敌人搬入）时在这里追加敌人带。
    */
   private world: WorldLayer | null = null;
-  /** 环绕卫星池：长度 = 自由电子上限（商店扩容后 5），显示数量 = 当前自由电子数 */
-  private orbitElectrons: OrbitSatellite[] = [];
-  private static readonly ORBIT_ELECTRON_SLOTS = 6;
   private orbitColor = 0x67e8f9;
-  private glowSmoothX: number[] = [];
-  private glowSmoothY: number[] = [];
   private readonly diamond: Diamond = {
     cx: this.diamondCx,
     cy: this.diamondCy,
@@ -455,7 +410,6 @@ export class GameScene extends Phaser.Scene {
     b: this.diamondB
   };
   private isTouch = false;
-  private orbitSegments = 48;
   private enemyProjectiles: RuntimeEnemyProjectile[] = [];
   /** 敌方弹体的 SDF 批（B2-2a）：深度 0、动态插入语义（同深度最上），全 ADD。 */
   private shotBatch: ShapeBatch | null = null;
@@ -595,8 +549,6 @@ export class GameScene extends Phaser.Scene {
   /** 高温热屑发射节流（m17399）：温度越高间隔越短、颗粒越多，让「高温」持续可读。 */
   private heatFxTimer = 0;
   private playerDying = false;
-  private playerOrbitState: OrbitVisualState = 'idle';
-  private playerOrbitTimer = 0;
   private lastDirection = new Phaser.Math.Vector2(1, 0);
   private extractZone: Phaser.GameObjects.Rectangle | null = null;
   private extractionText: Phaser.GameObjects.Text | null = null;
@@ -1102,7 +1054,6 @@ export class GameScene extends Phaser.Scene {
     this.electronDrops = [];
     this.gearDrops = [];
     this.boss = null;
-    this.orbitRings = [];
     this.reactionMilestoneBonus = 0;
     this.claimedMilestones = 0;
     this.sfxLimiter.reset();
@@ -1128,8 +1079,6 @@ export class GameScene extends Phaser.Scene {
     const gMetrics = currentViewportMetrics(this.scale.width, this.scale.height, this.isTouch);
     this.uiScale = computeUiScale(gMetrics);
     this.fontScale = computeFontScale(gMetrics);
-    // 轨道细分按质量档（低 24 / 中 36 / 高 48），减少每帧 Graphics 重建成本
-    this.orbitSegments = getVisualProfile().orbitSegments;
     this.cameras.main.setBackgroundColor('#0A0E1A');
     this.ambientLight = this.add.rectangle(this.diamondCx, this.diamondCy, this.worldWidth, this.worldHeight, 0x10253a, getVisualProfile().ambientAlpha * 1.8)
       .setBlendMode(Phaser.BlendModes.SCREEN)
@@ -1176,7 +1125,7 @@ export class GameScene extends Phaser.Scene {
     ).setBlendMode(Phaser.BlendModes.MULTIPLY).setDepth(-1);
     // 真实 Glow 滤镜（WebGL + 中高质量档）：在既有硬边 ADD 光晕之上再叠一层柔和外发光
     this.playerFilterGlow = this.attachGlow(this.player);
-    // 光晕三件套（M3a）改在 WorldLayer 就绪后以成员位创建（见 createOrbitSystem 下方），
+    // 光晕三件套（M3a）改在 WorldLayer 就绪后以成员位创建（见 createRenderLayers 下方），
     // 此处不再各占一个 ADD Arc。
 
     // 六边形光晕（Hades 光影母题）：正圆内核 + 棱角外圈，
@@ -1230,7 +1179,7 @@ export class GameScene extends Phaser.Scene {
       this.baseZoom = scale;
     }
     this.createWorldBoundary();
-    this.createOrbitSystem();
+    this.createRenderLayers();
     this.startRun();
     // 新手引导：在 startRun 之后启动（首次运行逐步骤引导，老玩家自动跳过）
     this.tutorial = new TutorialController(this, 'battle');
@@ -1287,7 +1236,7 @@ export class GameScene extends Phaser.Scene {
   public update(_: number, delta: number): void {
     // world 画布必须在**任何 drawWorld 之前**清空（帧的最顶部）：
     // 敌人/Boss 的轨道电子散布在 updateEnemies/updateBoss 里逐帧追加，
-    // 若等到 updateOrbitSystem 再清（ArcBatch 引入时的原始位置），
+    // 若等到 orbit 绘制再清（ArcBatch 引入时的原始位置），
     // 本帧画进去的轨道弧会被立即擦掉——敌人环绕电子因此从未上屏。
     this.arcBatch?.beginWorld();
     // 粒子预算/积分放在最前：玩家死亡或定格时也要推进，否则残余粒子会永远悬在屏幕上。
@@ -1703,7 +1652,6 @@ export class GameScene extends Phaser.Scene {
     } else {
       this.heatShakeTimer = 0;
     }
-    this.updateOrbitSystem(dt);
     this.updateLighting(dt);
     this.cullOffscreen();
   }
@@ -2190,36 +2138,15 @@ export class GameScene extends Phaser.Scene {
     // 永久对象在 alpha 0.015–0.06 的区间里几乎读不出来，纯粹是每帧的批处理成本。
   }
 
-  private createOrbitSystem(): void {
-    const profile = getVisualProfile();
-    // 用户 m18021 第 2 条：每条轨道多一个 tiltPhase/tiltSpeed —— 轨道面的第二相位。
-    // 卫星的 z 分量由它缓慢进动，电子因此能绕到角色「身后/身前」（三轴观感）；
-    // 三条环快慢/方向各不相同，避免同拍。仍守 R25：z 只做投影，不引入自由 3D。
-    const configs = [
-      { radius: 96, tiltX: 0.42, spinSpeed: 0.55, speed: 1.6, phase: 0, tiltPhase: 0, tiltSpeed: 0.19, travel: 0 },
-      { radius: 72, tiltX: 1.08, spinSpeed: -0.85, speed: 2.4, phase: 2.1, tiltPhase: 1.9, tiltSpeed: -0.27, travel: 0 },
-      { radius: 112, tiltX: 0.78, spinSpeed: 0.32, speed: 1.05, phase: 4.3, tiltPhase: 3.7, tiltSpeed: 0.13, travel: 0 }
-    ];
-    // 三条环共用**一个** Graphics（M3a：Graphics ≈0.28ms/对象，且每帧
-    // clear+strokePoints 重三角化；合并后一次 clear 画三条投影环，3 对象 → 1）
-    const ringGfx = this.add.graphics().setDepth(-2);
-    configs.forEach((config) => {
-      this.orbitRings.push({ ...config, spin: 0, graphics: ringGfx });
-    });
-    // 场景重启会重跑 create：销毁上一轮卫星再重建，避免池翻倍累积
-    for (const sat of this.orbitElectrons) {
-      sat.electron.destroy();
-      sat.glow.destroy();
-      sat.glowLayers.forEach((gl) => gl.destroy());
-      sat.innerHalo.destroy();
-      sat.outerHalo.destroy();
-    }
-    this.orbitElectrons = [];
-    // 卫星池：6 槽位（= 商店扩容后的自由电子上限），显示数量实时跟随 gameState.freeElectrons。
-    // 电子是自由电子的实体化：拾取/消耗时淡入淡出，「电子即生命」在角色身上直接可读。
-    //
-    // 这些圆**不进显示列表**（dataCircle），由 arcBatch 每帧合并绘制：真机实测
-    // 每个显示对象约 0.066 ms，42 个圆就是 2.8 ms，而它们合起来只需要 2 个对象。
+  /**
+   * 渲染层与批处理器的搭建。
+   *
+   * 名字原本叫 createOrbitSystem：玩家身边那套三环 + 卫星电子已经按用户要求
+   * 移除（2026-11-18），但这一函数还承担世界层、批处理器与玩家光晕的创建，
+   * 所以保留并改名，避免以后有人以为「轨道没了这个函数就该删」。
+   */
+  private createRenderLayers(): void {
+    // 场景重启会重跑 create：批处理器与世界层重建前先销毁上一轮，避免对象翻倍累积
     this.arcBatch?.destroy();
     this.arcBatch = new ArcBatch(this, -4, 7, 119);
     // 敌方弹体 SDF 批（B2-2a）：深度 0 但创建得最晚 = 同深度渲染在最上
@@ -2261,30 +2188,6 @@ export class GameScene extends Phaser.Scene {
     this.playerInnerGlow = glowDisc(32, playerGlow(0.18), 98.6);
     this.playerGlow = glowDisc(56, playerGlow(0.12), 98.4);
 
-    for (let i = 0; i < GameScene.ORBIT_ELECTRON_SLOTS; i += 1) {
-      const glow = this.dataCircle(18, this.orbitColor, profile.glowAlpha * 0.35)
-        .setBlendMode(Phaser.BlendModes.ADD)
-        .setDepth(6);
-      const electron = this.dataCircle(6, 0xfde047)
-        .setStrokeStyle(3, 0xffffff)
-        .setBlendMode(Phaser.BlendModes.ADD)
-        .setDepth(6);
-      const glowLayers = Array.from({ length: Math.min(profile.glowLayers, 3) }, (_, layer) =>
-        this.dataCircle(18 + layer * 14, this.orbitColor, profile.glowAlpha * (0.25 - layer * 0.06))
-          .setBlendMode(Phaser.BlendModes.ADD)
-          .setDepth(6)
-      );
-      const innerHalo = this.dataCircle(12, this.orbitColor, 0.06)
-        .setBlendMode(Phaser.BlendModes.ADD)
-        .setDepth(5);
-      const outerHalo = this.dataCircle(36, this.orbitColor, 0.04)
-        .setBlendMode(Phaser.BlendModes.ADD)
-        .setDepth(5);
-      this.orbitElectrons.push({ electron, glow, glowLayers, innerHalo, outerHalo, alpha: 0 });
-      this.glowSmoothX[i] = 0;
-      this.glowSmoothY[i] = 0;
-    }
-    this.updateOrbitSystem(0);
   }
 
   /**
@@ -2297,146 +2200,6 @@ export class GameScene extends Phaser.Scene {
     const arc = this.add.circle(0, 0, radius, color, alpha);
     this.children.remove(arc);
     return arc;
-  }
-
-  private projectOrbit(ring: OrbitRing, angle: number): { x: number; y: number; z: number } {
-    const x1 = Math.cos(angle) * ring.radius;
-    const y1 = Math.sin(angle) * ring.radius * Math.cos(ring.tiltX);
-    const z1 = Math.sin(angle) * ring.radius * Math.sin(ring.tiltX);
-    const cosSpin = Math.cos(ring.spin);
-    const sinSpin = Math.sin(ring.spin);
-    this.projTmp.x = x1 * cosSpin - y1 * sinSpin;
-    this.projTmp.y = x1 * sinSpin + y1 * cosSpin;
-    this.projTmp.z = z1;
-    return this.projTmp;
-  }
-
-  /** projectOrbit 的复用临时对象（避免每帧 ~150 次对象分配造成 GC 压力）。 */
-  private projTmp = { x: 0, y: 0, z: 0 };
-  /** 轨道描边点的复用数组。 */
-  private orbitPts: Phaser.Math.Vector2[] = [];
-
-  private updateOrbitSystem(dt: number): void {
-    const cx = this.player.x;
-    const cy = this.player.y;
-    this.playerOrbitTimer = Math.max(0, this.playerOrbitTimer - dt);
-    const state: OrbitVisualState = this.playerOrbitTimer > 0 ? this.playerOrbitState : 'idle';
-    const params = orbitVisualParams(state);
-    const flicker = params.flicker && Math.floor(this.time.now / 60) % 2 === 0;
-    const lineColor = flicker ? 0xffffff : state === 'idle' ? this.orbitColor : params.color;
-    const hpRatio = playerEnergyRatio();
-    const quality = getVisualProfile();
-    const electronAlpha = Phaser.Math.Clamp((0.55 + 0.45 * hpRatio) * params.electronAlpha, 0, 1);
-    const jx = params.jitter > 0 ? Phaser.Math.FloatBetween(-params.jitter, params.jitter) : 0;
-    const jy = params.jitter > 0 ? Phaser.Math.FloatBetween(-params.jitter, params.jitter) : 0;
-    // 共用画布：整帧只 clear 一次（三条环的 spin/倾角已各自烘进投影点里）
-    if (this.orbitRings.length > 0) this.orbitRings[0].graphics.clear();
-    this.orbitRings.forEach((ring) => {
-      ring.spin += ring.spinSpeed * params.spinMultiplier * dt;
-      // 卫星行程与环用同一套 dt 累加（m18101）：定格期间一起停、结束后一起走，永不错位
-      ring.travel += ring.speed * dt;
-      // 用户 m18021 第 2 条：轨道面进动相位（驱动卫星的 z 分量）
-      ring.tiltPhase += ring.tiltSpeed * dt;
-      ring.graphics.lineStyle(2.5, lineColor, params.lineAlpha);
-      // 复用预分配的点数组，避免每帧分配 3×(segments+1) 个 Vector2
-      if (this.orbitPts.length !== this.orbitSegments + 1) {
-        this.orbitPts = Array.from({ length: this.orbitSegments + 1 }, () => new Phaser.Math.Vector2());
-      }
-      for (let index = 0; index <= this.orbitSegments; index += 1) {
-        const p = this.projectOrbit(ring, (index / this.orbitSegments) * Math.PI * 2);
-        this.orbitPts[index].set(cx + p.x + jx, cy + p.y + jy);
-      }
-      ring.graphics.strokePoints(this.orbitPts, true);
-    });
-    // 卫星数量 = 当前自由电子数（电子即生命的实体化），获得/消耗时淡入淡出
-    const visibleCount = Phaser.Math.Clamp(gameState.freeElectrons, 0, this.orbitElectrons.length);
-    this.orbitElectrons.forEach((sat, satIndex) => {
-      const targetAlpha = satIndex < visibleCount ? electronAlpha : 0;
-      sat.alpha += (targetAlpha - sat.alpha) * Math.min(1, dt * 14);
-      if (sat.alpha < 0.02) {
-        sat.electron.setVisible(false);
-        sat.glow.setVisible(false);
-        sat.glowLayers.forEach((g) => g.setVisible(false));
-        sat.innerHalo.setVisible(false);
-        sat.outerHalo.setVisible(false);
-        return;
-      }
-      const ring = this.orbitRings[satIndex % this.orbitRings.length];
-      // 同环上的卫星按可见数均分相位，多颗电子不叠影
-      const angle = ring.travel + ring.phase + (satIndex * Math.PI * 2) / Math.max(visibleCount, 1);
-      const p = this.projectOrbit(ring, angle);
-      // 用户 m18021 第 2 条：三轴环绕的 z 分量。第二相位（tiltPhase）缓慢进动 →
-      // 电子能绕到角色身后/身前。z 只做「投影」：上下偏移 + 缩放 + 透明度 + 深度层级，
-      // 不引入真实透视（保持 R25 的 2:1 菱形等距世界）。zN ∈ [-0.55, 0.55]。
-      const zOff = Math.sin(ring.tiltPhase + satIndex * ORBIT_Z_PHASE_STEP) * ring.radius * ORBIT_Z_RATIO;
-      const zN = zOff / ring.radius;
-      const depthScale = (0.8 + ((p.z / ring.radius) + 1) * 0.35) * (1 + zN * 0.25);
-      const targetX = cx + p.x + jx;
-      const targetY = cy + p.y + jy + zOff * ORBIT_Z_Y_RATIO;
-      const smooth = 0.35;
-      this.glowSmoothX[satIndex] += (targetX - this.glowSmoothX[satIndex]) * smooth;
-      this.glowSmoothY[satIndex] += (targetY - this.glowSmoothY[satIndex]) * smooth;
-      const gx = this.glowSmoothX[satIndex];
-      const gy = this.glowSmoothY[satIndex];
-      // 用户 m18021 第 2 条：身后（zN<0）更淡、身前更实 —— 近实远虚的深度线索
-      const a = sat.alpha * (0.75 + 0.25 * (1 + zN));
-      sat.electron
-        .setVisible(true)
-        .setPosition(targetX, targetY)
-        .setDepth(p.z + zOff > 0 ? 7 : -4)
-        .setScale(depthScale * params.electronScale)
-        .setAlpha(a)
-        .setFillStyle(flicker ? 0xffffff : 0xfde047);
-      sat.glow
-        .setVisible(true)
-        .setPosition(gx, gy)
-        .setDepth(p.z + zOff > 0 ? 6 : -3)
-        .setScale(depthScale * params.electronScale * 1.08)
-        .setFillStyle(this.orbitColor, quality.glowAlpha * 0.35)
-        .setAlpha(quality.bloomEnabled ? a * quality.glowAlpha * 0.6 : 0);
-      sat.glowLayers.forEach((glow, index) => {
-        const enabled = quality.bloomEnabled && index < quality.glowLayers;
-        glow.setVisible(true)
-          .setPosition(gx, gy)
-          .setDepth(p.z + zOff > 0 ? 5 : -2)
-          .setScale(depthScale * params.electronScale * (1.08 + index * 0.25))
-          .setFillStyle(this.orbitColor, quality.glowAlpha * (0.25 - index * 0.08))
-          .setAlpha(enabled ? a * quality.glowAlpha * 0.4 / (index + 1.8) : 0);
-      });
-      const haloPulse = 0.8 + 0.2 * Math.sin(this.time.now * 0.003 + satIndex * 2.1);
-      sat.innerHalo
-        .setVisible(true)
-        .setPosition(gx, gy)
-        .setDepth(p.z + zOff > 0 ? 5 : -2)
-        .setScale(depthScale * params.electronScale * 0.85 * haloPulse)
-        .setAlpha(quality.bloomEnabled ? a * 0.08 : 0);
-      sat.outerHalo
-        .setVisible(true)
-        .setPosition(gx, gy)
-        .setDepth(p.z + zOff > 0 ? 4 : -3)
-        .setScale(depthScale * params.electronScale * (2.2 + 0.3 * Math.sin(this.time.now * 0.002 + satIndex)))
-        .setAlpha(quality.bloomEnabled ? a * 0.05 : 0);
-    });
-    // 合并绘制本帧所有卫星圆：数据已在上面的循环里写好，这里只负责画。
-    // 顺序 = 从外到内（加法混合下顺序不影响颜色，只影响同帧内的覆盖关系）。
-    const batch = this.arcBatch;
-    if (batch) {
-      // beginWorld 已挪到 update() 顶部（见那里的注释）：这里只清前景/后景卫星画布
-      batch.begin();
-      for (const sat of this.orbitElectrons) {
-        batch.draw(sat.outerHalo);
-        batch.draw(sat.innerHalo);
-        for (const glow of sat.glowLayers) batch.draw(glow);
-        batch.draw(sat.glow);
-        batch.draw(sat.electron);
-      }
-    }
-  }
-
-  /** 切换玩家电子轨道的战斗状态；持续时间取较长者，避免弱反馈覆盖强反馈。 */
-  private setPlayerOrbitState(state: OrbitVisualState, duration: number): void {
-    this.playerOrbitState = state;
-    this.playerOrbitTimer = Math.max(this.playerOrbitTimer, duration);
   }
 
   private diamondS(x: number, y: number): number {
@@ -4998,7 +4761,6 @@ export class GameScene extends Phaser.Scene {
       this.rangedAttack(damage, target, boost);
     }
 
-    this.setPlayerOrbitState('attack', weapon.cooldown);
     emit('damage', { amount: damage, mode: gameState.mode });
     this.electronMult = 1;
   }
@@ -5232,7 +4994,6 @@ export class GameScene extends Phaser.Scene {
       this.spawnMist(cx, cy, this.boonCorrodeDps * this.boonSpecialElectronMult, 0x5cffb1, 90 * this.boonSpecialAoeMult, 5);
     }
     // 角色动画反馈：特殊攻击期间电子轨道进入爆发状态
-    this.setPlayerOrbitState('special', 0.9);
   }
 
   /**
@@ -7179,7 +6940,6 @@ export class GameScene extends Phaser.Scene {
     // 受击即时的电子反馈：轨道转为受击/失电子状态 + 本体白闪 + 一团受击雾。
     // 白闪只 120ms、面积小，是「我挨打了」的硬提示，必须留在 ADD 层；
     // 至于「被打中的那团东西」，改由逸散光雾承担——失电子时雾更浓、更红。
-    this.setPlayerOrbitState(result.lostElectron ? 'lost' : 'hurt', result.lostElectron ? 0.45 : 0.24);
     this.attackRecoil = Math.max(this.attackRecoil, 0.5);
     // 玩家受击白闪（半径 56 / alpha .4 / 120ms / ×1.3 / 深度 5）走 VisualEvent：
     // 与「扣血」「轨道态切换」同源，换房/重开时能被 director 一并作废。
@@ -7247,20 +7007,6 @@ export class GameScene extends Phaser.Scene {
     gameState.charge = 0;
     this.playerBody.setAcceleration(0, 0);
     this.playerBody.setVelocity(0, 0);
-    this.orbitElectrons.forEach((sat) => {
-      this.tweens.add({
-        targets: sat.electron,
-        x: sat.electron.x + this.rng.between(-160, 160),
-        y: sat.electron.y + this.rng.between(-160, 160),
-        alpha: 0,
-        duration: 600,
-        ease: 'Cubic.out'
-      });
-      this.tweens.add({ targets: sat.glow, alpha: 0, duration: 300 });
-    });
-    this.orbitRings.forEach((ring) => {
-      this.tweens.add({ targets: ring.graphics, alpha: 0, duration: 500 });
-    });
     this.tweens.add({
       targets: this.player,
       scale: 0.05,
@@ -7406,10 +7152,8 @@ export class GameScene extends Phaser.Scene {
       this.fxKit?.cinematic.punchZoom(1.03, 160);
       this.fxKit?.timeWarp.burst({ scale: 0.6, holdMs: 80, rampInMs: 25, rampOutMs: 220, includePlayer: false });
       this.playPlayerSquash(0.34, 0.18, true);
-      this.setPlayerOrbitState('attack', 0.34);
       this.playTone(520, 0.12, 'triangle', 0.08);
     } else {
-      this.setPlayerOrbitState('attack', 0.18);
       this.playTone(340, 0.1, 'triangle', 0.05);
     }
   }
