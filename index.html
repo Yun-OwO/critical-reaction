@@ -56,7 +56,7 @@
       #start-overlay.fade-out { opacity: 0; pointer-events: none; }
       #start-overlay h1 { color: #fff; font-family: var(--cr-font-display); font-size: 4rem; letter-spacing: .14em; margin: 0 0 8px; text-shadow: 0 0 60px var(--cr-accent)33; animation: title-float 3s ease-in-out infinite; }
       #start-overlay .subtitle { color: var(--cr-accent); font-family: var(--cr-font-body); font-size: 1.125rem; margin: 0 0 48px; opacity: .6; letter-spacing: .08em; }
-      #start-overlay .start-btn { position: relative; padding: 1.125rem 64px; color: var(--cr-bg-2); background: var(--cr-accent); border: none; font: inherit; font-size: 1.375rem; cursor: pointer; letter-spacing: .08em; transition: transform .15s, box-shadow .15s; overflow: hidden; }
+      #start-overlay .start-btn { position: relative; padding: 1.125rem 64px; color: var(--cr-bg-2); background: var(--cr-accent); border: none; font: inherit; font-size: 1.375rem; cursor: pointer; letter-spacing: .08em; transition: opacity .5s ease-out, transform .2s, box-shadow .15s; overflow: hidden; }
       #start-overlay .start-btn::after { content: ''; position: absolute; inset: -2px; background: linear-gradient(90deg, transparent, var(--cr-accent)44, transparent); animation: btn-shimmer 2s linear infinite; }
       #start-overlay .start-btn:hover { transform: scale(1.06); box-shadow: 0 0 50px var(--cr-accent)55; }
       #start-overlay .start-btn:active { transform: scale(.95); }
@@ -1538,6 +1538,14 @@
         var progressFill = document.getElementById('progress-fill');
         var progressLabel = document.getElementById('progress-label');
         if (!overlay || !btn) return;
+        var loaded = false;
+
+        // 加载顺序（用户 2026-11-18）：页面一起来就进入加载态，资源预载完成后
+        // 才亮出「开始游戏」按钮——而不是点完按钮才看到加载条、再干等加载。
+        // 按钮先藏起来，BootScene 会边预载边把进度报进来（updateLoadProgress）。
+        btn.style.display = 'none';
+        progressWrap.classList.add('show');
+
         btn.addEventListener('click', function() {
           // 全屏 + 音效解锁（浏览器需要用户手势后才能启动音频/震动）
           try { document.documentElement.requestFullscreen?.(); } catch(e) {}
@@ -1546,21 +1554,28 @@
           btn.style.transform = 'scale(.9)';
           setTimeout(function() {
             btn.style.display = 'none';
-            progressWrap.classList.add('show');
+            overlay.classList.add('fade-out');
+            setTimeout(function() { overlay.style.display = 'none'; }, 700);
           }, 300);
-          window.dispatchEvent(new CustomEvent('start-preload'));
         });
         window.updateLoadProgress = function(pct, label) {
           if (progressFill) progressFill.style.width = pct + '%';
           if (progressLabel && label) progressLabel.textContent = label;
         };
         window.finishLoad = function() {
+          if (loaded) return;
+          loaded = true;
           if (progressFill) progressFill.style.width = '100%';
           if (progressLabel) progressLabel.textContent = '加载完成';
+          // 进度条淡出，按钮淡入：加载完成才出现开始入口
           setTimeout(function() {
-            overlay.classList.add('fade-out');
-            setTimeout(function() { overlay.style.display = 'none'; }, 700);
-          }, 400);
+            progressWrap.classList.remove('show');
+            btn.style.display = '';
+            btn.style.transition = 'opacity .5s ease-out, transform .2s, box-shadow .15s';
+            btn.style.opacity = '0';
+            void btn.offsetWidth;
+            btn.style.opacity = '1';
+          }, 250);
         };
       })();
     </script>

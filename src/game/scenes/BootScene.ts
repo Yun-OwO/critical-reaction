@@ -30,7 +30,8 @@ export class BootScene extends Phaser.Scene {
   }
 
   public preload(): void {
-    // 等待 HTML 开始界面触发加载
+    // 加载顺序已改为「页面加载即建游戏、加载完成再亮按钮」：这里不再需要等外部触发，
+    // 本场景一进 preload 就开始拉资源，并把进度报给开始遮罩的进度条。
     this.load.on('progress', (value: number) => {
       const pct = Math.round(value * 100);
       try { (window as unknown as { updateLoadProgress?: (pct: number, label: string) => void }).updateLoadProgress?.(pct, `正在加载资源 ${pct}%`); } catch { /* noop */ }

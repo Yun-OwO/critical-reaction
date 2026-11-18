@@ -154,7 +154,8 @@ export async function advanceFrames(page: Page, frames: number): Promise<void> {
  *
  * 流程与 `tools/` 下那批真机回归脚本一致：
  *   1. 打开 dev server 首页；
- *   2. 点「开始游戏」→ index.html 派发 `start-preload` → main.ts 建 Phaser.Game；
+ *   2. 点「开始游戏」→ 遮罩淡出（游戏与资源预载在页面加载时就已开始，
+ *      按钮能点代表预载已完成，不再需要 `start-preload` 触发建游戏）；
  *   3. 等 LobbyScene 激活；
  *   4. 调 `LobbyScene.interact('start')` → `scene.start('GameScene')`；
  *   5. 等 GameScene 激活；

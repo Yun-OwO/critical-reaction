@@ -106,8 +106,13 @@ function initGame(): void {
   }
 }
 
-// 监听开始界面的 preload 触发
-window.addEventListener('start-preload', () => { initGame(); }, { once: true });
+// 启动顺序（用户 2026-11-18「先加载，加载完成后再出现开始按钮」）：
+// 游戏与资源预载在页面加载时直接创建，BootScene 边预载边把进度报给开始遮罩；
+// 预载完成后由遮罩的 finishLoad() 亮出「开始游戏」按钮。
+// 按钮只承担「全屏 + 手势解锁音频」——不再触发游戏创建，避免点完按钮才看到加载条。
+// 注意：不能保留 `start-preload` 监听并同时在这里直接初始化，
+// 那样任何一次外部派发都会再建一个 Phaser.Game（双实例）。
+initGame();
 
 // 解锁移动端震动：Android Chrome 要求用户手势激活 navigator.vibrate。
 // 这里**只补发暂存震动、不再预热**——原先每次 pointerdown/keydown 都震 15ms，
