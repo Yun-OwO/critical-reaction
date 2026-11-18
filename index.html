@@ -55,7 +55,6 @@
          这里不要再写 background，避免两处定义打架。 */
       #start-overlay { position: fixed; inset: 0; z-index: 100; display: flex; flex-direction: column; align-items: center; justify-content: center; transition: opacity .6s ease-out; }
       #start-overlay.fade-out { opacity: 0; pointer-events: none; }
-      #start-overlay h1 { color: #fff; font-family: var(--cr-font-display); font-size: 4rem; letter-spacing: .14em; margin: 0 0 8px; text-shadow: 0 0 60px var(--cr-accent)33; animation: title-float 3s ease-in-out infinite; }
       #start-overlay .subtitle { color: var(--cr-accent); font-family: var(--cr-font-body); font-size: 1.125rem; margin: 0 0 48px; opacity: .6; letter-spacing: .08em; }
       #start-overlay .start-btn { position: relative; padding: 1.125rem 64px; color: var(--cr-bg-2); background: var(--cr-accent); border: none; font: inherit; font-size: 1.375rem; cursor: pointer; letter-spacing: .08em; transition: opacity .5s ease-out, transform .2s, box-shadow .15s; overflow: hidden; }
       #start-overlay .start-btn::after { content: ''; position: absolute; inset: -2px; background: linear-gradient(90deg, transparent, var(--cr-accent)44, transparent); animation: btn-shimmer 2s linear infinite; }
@@ -1065,16 +1064,6 @@
         mask-image: radial-gradient(ellipse 55% 45% at 50% 45%, #000 25%, transparent 72%);
       }
       @keyframes lab-grid { to { background-position: 0 52px, 52px 0; } }
-      #start-overlay h1 {
-        /* 不要写 var(--cr-accent)：该令牌在本文件里自引用，会让整条 gradient 失效、
-           配合 text-fill 透明后标题直接消失（v0.2.43 真机已踩过一次）。 */
-        background: linear-gradient(180deg, #ffffff 30%, #9adbf0 75%, #67e8f9 100%);
-        -webkit-background-clip: text; background-clip: text;
-        -webkit-text-fill-color: transparent;
-        text-shadow: none;
-        filter: drop-shadow(0 0 34px rgba(103,232,249,.35));
-        letter-spacing: .3em; padding-left: .3em;
-      }
       #start-overlay .subtitle { display: flex; align-items: center; gap: 1rem; letter-spacing: .5em; padding-left: .5em; }
       #start-overlay .subtitle::before, #start-overlay .subtitle::after {
         content: ''; display: inline-block; width: 56px; height: 1px;
@@ -1106,8 +1095,8 @@
          额外授权与 200KB+ 载入；这里用 9 个几何字形拼出 CRITICAL REACTION，
          可逐字母拆分做动效，离线、零授权，且与实验室/蓝图气质一致。 */
       #start-overlay .hero {
-        position: relative; width: min(88vw, 1040px);
-        height: clamp(62px, 9.5vw, 104px);
+        position: relative; width: min(92vw, 1240px);
+        height: clamp(56px, 8.4vw, 80px);
         margin: 1.5rem 0 1.25rem;
         display: flex; align-items: center; justify-content: center;
       }
@@ -1127,7 +1116,7 @@
          两者叠加 → 每个字母都能按自己的 --dx / --d 往两侧让开。 */
       #start-overlay .wm-letter {
         transform: translateX(0);
-        transition: transform .85s var(--ease-out-lab, cubic-bezier(.2,.8,.2,1)), opacity .6s ease-out;
+        transition: transform 1.2s var(--ease-out-lab, cubic-bezier(.2,.8,.2,1)), opacity .8s ease-out;
         transition-delay: var(--d, 0ms);
       }
       /* 越靠外越淡（--do 由 splitWordmark 按距中线的比例给），两端彻底飞走，
@@ -1136,13 +1125,11 @@
       /* 绝对定位 + translate 居中：必须给 max-content，否则 shrink-to-fit 的可用宽度
          只剩容器一半（手机 393px 下会把「开始游戏」挤成竖排、按钮高 166px）。 */
       #start-overlay .hero .start-btn { position: absolute; left: 50%; top: 50%; translate: -50% -50%; width: max-content; white-space: nowrap; }
-      /* 字号 +50%：手机上 4 字 × 1.3 字距已顶到 393px 宽上限，只放宽屏；窄屏靠收字距换体量。 */
+      /* 用户 m02579：启动页只留英文 wordmark，中文标题已移除。
+         5em ≈ 80px cap height → SVG 宽 = 80 / (100/1550) ≈ 1240px；
+         窄屏按 92vw 收，1280 视口下完整不裁切。 */
       @media (min-width: 900px) {
-        #start-overlay h1 { font-size: 6rem; }
         #start-overlay .hero { margin: 2rem 0 1.5rem; }
-      }
-      @media (max-width: 899px) {
-        #start-overlay h1 { font-size: 4.25rem; letter-spacing: .22em; padding-left: .22em; }
       }
 
 
@@ -1523,7 +1510,7 @@
         // 加载页要等它让开后才有意义：finishLoad 靠 goneAt / intro-curtain-gone 排队。
         window.__introCurtain = { liftAt: 0, goneAt: 0 };
         if (!curtain) { window.__introCurtain.goneAt = performance.now(); return; }
-        var HOLD_MS = 700, FADE_MS = 550;
+        var HOLD_MS = 1500, FADE_MS = 550;
         setTimeout(function() {
           window.__introCurtain.liftAt = performance.now();
           curtain.classList.add('lift');
@@ -1536,7 +1523,6 @@
       })();
     </script>
     <div id="start-overlay">
-      <h1>临界反应</h1>
       <div class="hero">
         <div class="wordmark" role="img" aria-label="CRITICAL REACTION">
           <svg viewBox="-64 -12 1550 124" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -1721,13 +1707,13 @@
             splitWordmark();
             setTimeout(function() {
               btn.style.display = '';
-              btn.style.transition = 'opacity .6s ease-out, transform .6s cubic-bezier(.2,.8,.2,1), box-shadow .15s';
+              btn.style.transition = 'opacity 1s ease-out, transform 1s cubic-bezier(.2,.8,.2,1), box-shadow .15s';
               btn.style.opacity = '0';
               btn.style.transform = 'scale(.92)';
               void btn.offsetWidth;
               btn.style.opacity = '1';
               btn.style.transform = 'scale(1)';
-            }, 300);
+            }, 500);
           });
         };
       })();

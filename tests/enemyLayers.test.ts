@@ -49,3 +49,15 @@ describe('多层电子（用户 m18101）', () => {
   });
 });
 
+describe('卫星与轨道环同步（用户 m18101）', () => {
+  it('卫星角度用累加 travel，而不是墙钟 time.now', () => {
+    expect(SRC).toMatch(/ring\.travel \+= ring\.speed \* dt/);
+    expect(SRC).toMatch(/const angle = ring\.travel \+ ring\.phase/);
+    // 回归锁：卫星角度不得再用 time.now（定格期间 dt 停走、墙钟继续走 ⇒ 错位）
+    expect(SRC).not.toMatch(/const angle = this\.time\.now[^;]*ring\.speed/);
+  });
+
+  it('三条环都带 travel 初值', () => {
+    expect(SRC.match(/travel: 0 \}/g)?.length).toBe(3);
+  });
+});
