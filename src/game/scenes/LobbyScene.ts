@@ -15,6 +15,25 @@ import { WorldPostFx } from '../visual/WorldPostFx';
 import { contactShadow } from '../visual/AoBaker';
 import { CAMERA_ZOOM_IN, cameraZoomFor } from '../visual/cameraZoom';
 
+/** 揭幕登记项：开场过场里「地物渐渐出现」需要逐对象知道原始不透明度。 */
+interface RevealEntry {
+  obj: Phaser.GameObjects.GameObject & {
+    alpha?: number;
+    setAlpha?: (value: number) => unknown;
+    scaleX?: number;
+    scaleY?: number;
+    setScale?: (x: number, y?: number) => unknown;
+  };
+  /** 揭幕结束时应回到的不透明度（创建时的值，可能来自画质档）。 */
+  alpha: number;
+  /** 可安全做缩放弹出的对象（Image 自身有定位；Graphics 是绝对坐标绘制，缩放会整体飞掉）。 */
+  pop?: boolean;
+  scaleX?: number;
+  scaleY?: number;
+  /** 按屏幕 y 排序用：越靠画面的下方（越近）越晚出现。 */
+  sortY?: number;
+}
+
 interface LobbyPoint {
   /** XZ world coordinate (isometric ground plane). */
   wx: number;
@@ -68,12 +87,29 @@ export class LobbyScene extends Phaser.Scene {
   private points: LobbyPoint[] = [];
   private selectedDye = 0;
   private lastDirection = new Phaser.Math.Vector2(1, 0);
+  /** 开场揭幕（用户 m03169）：大厅已建好但只在过场放行后才逐层现形。 */
+  private revealPending = false;
+  private revealGroups: { floor: RevealEntry[]; props: RevealEntry[]; player: RevealEntry[]; hud: RevealEntry[] } =
+    { floor: [], props: [], player: [], hud: [] };
+  /** 揭幕期间禁止操作；跳过后立即解除。 */
+  private revealSkipBound = false;
 
   public constructor() {
     super('LobbyScene');
   }
 
   public create(): void {
+    // 开场揭幕（用户 m03169）：DOM 侧在穿越光场峰值处放行本场景，并置位
+    // __introPendingReveal。读到就说明这次是「从开始界面落地」——先把所有东西
+    // 建好、压到不可见，再按 地→物→人→HUD 的顺序揭开；否则照旧直接淡入。
+    const introFlags = window as unknown as {
+      __introPendingReveal?: boolean;
+      __introHudHold?: boolean;
+    };
+    this.revealPending = introFlags.__introPendingReveal === true;
+    if (this.revealPending) delete introFlags.__introPendingReveal;
+    const floorStart = this.children.list.length;
+
     this.scene.launch('UIScene');
     this.cameras.main.setBackgroundColor('#071522');
     this.physics.world.setBounds(0, 0, this.worldWidth, this.worldHeight);
@@ -98,13 +134,22 @@ export class LobbyScene extends Phaser.Scene {
 
     this.drawDiamondBoundary();
     this.createAtmosphere();
+    const floorEnd = this.children.list.length;
+
+    const propsStart = this.children.list.length;
     this.createChemicDecorations();
     this.playLobbyBgm();
     this.createInteractionPoints();
+    const propsEnd = this.children.list.length;
+
     // 新手引导大厅段：武器架 → 染色台 → 装备库（战斗段在 GameScene 继续）
     this.tutorial = new TutorialController(this, 'lobby');
-    this.tutorial.start();
+    // 揭幕期间不启动：引导气泡不能先于场景出现；由揭幕完成回调启动（跳过路径同样会调）。
+    if (!this.revealPending) this.tutorial.start();
+
+    const playerStart = this.children.list.length;
     this.createPlayer();
+    const playerEnd = this.children.list.length;
     // roundPixels=false：取整跟随在非整数缩放下产生阶梯卡顿
     this.cameras.main.startFollow(this.player, false, 0.08, 0.08);
     // RESIZE 模式：视野随屏幕大小扩展（内部分辨率切换后，由 onResize 按 cameraZoomFor 重算，
@@ -124,6 +169,7 @@ export class LobbyScene extends Phaser.Scene {
       this.tutorial?.destroy();
       this.tutorial = null;
     });
+    const hudStart = this.children.list.length;
     this.prompt = this.add.text(this.cx, this.worldHeight - 60, '', {
       color: '#FDE047', fontFamily: FONT_STACK, fontSize: `${Math.round(20 * this.uiScale)}px`
     }).setOrigin(0.5).setDepth(9999);
@@ -134,10 +180,164 @@ export class LobbyScene extends Phaser.Scene {
     this.add.text(40 * this.uiScale, 78 * this.uiScale, isTouchDevice() ? '摇杆移动　E 交互' : 'WASD 移动　E 交互', {
       color: '#67E8F9', fontFamily: FONT_STACK, fontSize: `${Math.round(16 * this.uiScale)}px`
     }).setDepth(9999).setScrollFactor(0);
-    this.cameras.main.fadeIn(1000, 7, 21, 34);
     this.worldPostFx = new WorldPostFx(this, () => this.syncLighting());
+    if (this.revealPending) {
+      // 顺序要紧：WorldPostFx 构造时会立刻 syncLighting()，那一步会按设置写回
+      // 环境光 / 光池 / 接触影的 alpha —— 必须等它跑完再记基线、压到 0。
+      this.collectRevealGroups(floorStart, floorEnd, propsStart, propsEnd, playerStart, playerEnd, hudStart);
+      this.hideRevealGroups();
+      this.beginReveal();
+    } else {
+      this.cameras.main.fadeIn(1000, 7, 21, 34);
+    }
     // 环境雾（视差雾层）已整体移除（用户 m03170 第 1 条）：原本是 3 层共 24 个
     // ADD 大圆（半径 40–110）各自挂一条无限补间，是「地图上仍生成雾气」的来源。
+  }
+
+  /* ── 开场揭幕（用户 m03169：地板回正 → 地物渐渐出现）────── */
+
+  /**
+   * 按创建顺序把对象收进四组。用 `children.list` 的区间快照而不是在每个
+   * 构建函数里手写登记 —— create 的构建顺序不变（可逆），可见性统一由这里管。
+   */
+  private collectRevealGroups(
+    floorStart: number, floorEnd: number,
+    propsStart: number, propsEnd: number,
+    playerStart: number, playerEnd: number,
+    hudStart: number
+  ): void {
+    this.revealGroups.floor = this.captureReveal(floorStart, floorEnd);
+    this.revealGroups.props = this.captureReveal(propsStart, propsEnd, true);
+    this.revealGroups.player = this.captureReveal(playerStart, playerEnd);
+    this.revealGroups.hud = this.captureReveal(hudStart, this.children.list.length);
+  }
+
+  private captureReveal(from: number, to: number, sortByY = false): RevealEntry[] {
+    const list = this.children.list.slice(from, to) as RevealEntry['obj'][];
+    const entries = list.map((obj) => {
+      const entry: RevealEntry = {
+        obj,
+        alpha: typeof obj.alpha === 'number' ? obj.alpha : 1,
+        sortY: (obj as { y?: number }).y ?? 0
+      };
+      // Graphics 是按世界绝对坐标画的（自身 x/y = 0），缩放会绕世界原点整体飞掉，
+      // 所以只给自身有定位的 Image 做缩放弹出 —— 其余对象只做透明淡入。
+      if (obj instanceof Phaser.GameObjects.Image) {
+        entry.pop = true;
+        entry.scaleX = obj.scaleX;
+        entry.scaleY = obj.scaleY;
+      }
+      return entry;
+    });
+    if (sortByY) entries.sort((a, b) => (a.sortY ?? 0) - (b.sortY ?? 0));
+    return entries;
+  }
+
+  private hideRevealGroups(): void {
+    for (const group of [this.revealGroups.floor, this.revealGroups.props, this.revealGroups.player, this.revealGroups.hud]) {
+      for (const e of group) {
+        e.obj.setAlpha?.(0);
+        if (e.pop && e.scaleX !== undefined && e.scaleY !== undefined) {
+          e.obj.setScale?.(e.scaleX * 0.72, e.scaleY * 0.72);
+        }
+      }
+    }
+  }
+
+  /** 地→物→人→HUD；总长约 2.1s，与开始界面的地板回正/光场衔接。 */
+  private beginReveal(): void {
+    const cam = this.cameras.main;
+    // 承接 CSS 地板：点击时光场地板已压到 14deg 并淡出，这里用一次短促的
+    // 「从俯冲里拉起来」dolly（1.16× → 1×）接住同一段运动。结束值必须是
+    // cameraZoomFor，否则 onResize / FramePacer 的既定视场会被改掉。
+    const zoom = cameraZoomFor(this.scale.width, this.scale.height);
+    // 起点写清楚是「基准倍率 CAMERA_ZOOM_IN 的 1.16 倍」（tests/cameraZoom.test.ts 的守护：
+    // 那套检查按行文本匹配 setZoom 的参数，所以这里不能先算变量再传）。
+    cam.setZoom(CAMERA_ZOOM_IN * 1.16);
+    this.tweens.add({ targets: cam, zoom, duration: 900, ease: 'Cubic.out' });
+
+    for (const e of this.revealGroups.floor) this.fadeEntry(e, 0, 620);
+    this.revealGroups.props.forEach((e, i) => this.fadeEntry(e, 340 + i * 55, 340));
+    for (const e of this.revealGroups.player) this.fadeEntry(e, 1250, 420);
+    this.time.delayedCall(1250, () => this.birthFlash());
+
+    this.time.delayedCall(1620, () => {
+      for (const e of this.revealGroups.hud) this.fadeEntry(e, 0, 420);
+      this.game.events.emit('cr-reveal-hud');
+    });
+    this.time.delayedCall(2100, () => this.finishReveal());
+
+    // 可跳过：任意键/点击立刻到终态（过场不该拦着玩家）
+    this.input.keyboard?.once('keydown', () => this.skipReveal());
+    this.input.once('pointerdown', () => this.skipReveal());
+    this.revealSkipBound = true;
+  }
+
+  private fadeEntry(entry: RevealEntry, delay: number, duration: number): void {
+    this.tweens.add({
+      targets: entry.obj,
+      alpha: { from: 0, to: entry.alpha },
+      duration,
+      delay,
+      ease: 'Cubic.out'
+    });
+    if (entry.pop && entry.scaleX !== undefined && entry.scaleY !== undefined) {
+      this.tweens.add({
+        targets: entry.obj,
+        scaleX: entry.scaleX,
+        scaleY: entry.scaleY,
+        duration,
+        delay,
+        ease: 'Back.out'
+      });
+    }
+  }
+
+  /** 落地一击：玩家脚下的一圈地面光，给「刚从光里掉下来」一个着力点。 */
+  private birthFlash(): void {
+    const ring = this.add.ellipse(this.player.x, this.player.y + 30, 40, 21, 0x67e8f9, 0.5)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setDepth(depthFromXZ(this.player.y, 90));
+    this.tweens.add({
+      targets: ring,
+      scaleX: 3.2,
+      scaleY: 3.2,
+      alpha: 0,
+      duration: 620,
+      ease: 'Cubic.out',
+      onComplete: () => ring.destroy()
+    });
+  }
+
+  private skipReveal(): void {
+    if (!this.revealPending) return;
+    this.revealAllInstant();
+  }
+
+  private revealAllInstant(): void {
+    // 揭幕中途被跳过（改分辨率/重开）：相机直接落到基准视场，和 beginReveal 的终点一致。
+    const cam = this.cameras.main;
+    const scale = cameraZoomFor(this.scale.width, this.scale.height);
+    for (const group of [this.revealGroups.floor, this.revealGroups.props, this.revealGroups.player, this.revealGroups.hud]) {
+      for (const e of group) {
+        this.tweens.killTweensOf(e.obj);
+        e.obj.setAlpha?.(e.alpha);
+        if (e.pop && e.scaleX !== undefined && e.scaleY !== undefined) {
+          e.obj.setScale?.(e.scaleX, e.scaleY);
+        }
+      }
+    }
+    cam.setZoom(scale);
+    this.game.events.emit('cr-reveal-hud');
+    this.finishReveal();
+  }
+
+  private finishReveal(): void {
+    if (!this.revealPending) return;
+    this.revealPending = false;
+    this.revealSkipBound = false;
+    // 引导在揭幕之后才开始计数，否则第一步的判定会落在看不见的场景上
+    this.tutorial?.start();
   }
 
   private onResize(gameSize: Phaser.Structs.Size): void {
@@ -154,6 +354,13 @@ export class LobbyScene extends Phaser.Scene {
   }
 
   public update(_time: number, delta: number): void {
+    // 揭幕期间不接受操作：玩家与地物都在「长出来」，这时移动会让镜头、地物、
+    // 玩家三者各跑各的。任意输入由 beginReveal 里的一次性监听直接跳到终态。
+    if (this.revealPending) {
+      resetQueuedActions();
+      mobileInput.interactQueued = false;
+      return;
+    }
     // 教程条件轮询（缺失此处导致大厅站点步骤永不推进——实测反馈 v0.2.1）
     this.tutorial?.update(delta / 1000);
     const dt = delta / 1000;

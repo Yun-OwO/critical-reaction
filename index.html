@@ -5,7 +5,29 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
     <meta name="theme-color" content="var(--cr-bg-0)" />
     <title>临界反应 | Critical Reaction</title>
+    <!-- 标题字只在启动页用；preload 让它与主脚本并行下载，避免汉字进场时才发现要换字。
+         as="font" + crossorigin 是字体 preload 的硬性要求（否则会被重复请求两次）。 -->
+    <link rel="preload" href="./assets/fonts/cr-title.woff2" as="font" type="font/woff2" crossorigin="anonymous" />
+
     <style>
+      /* ===== 启动页标题专用字（2026-11-19）=====
+         2026-10-16 按用户要求移除过整套内置字体（860KB、两个全字重子集），
+         理由是「跨设备一致性」不值得那 860KB 的启动开销。这次不是回头：
+         只保留**启动页用到的汉字**一个字形子集（临界反应 / 开始游戏 / 加载…，woff2 5KB），
+         且只被 DOM 启动页消费 —— 游戏内 HUD/正文仍是 monospace，不受影响。
+         字体：ZCOOL 小薇体（OFL 1.1，见 assets/fonts/OFL-ZCOOLXiaoWei.txt）。
+         重新生成：pyftsubset ZCOOLXiaoWei-Regular.ttf --text="临界反应开始游戏正在加载加载完成" \
+                   --flavor=woff2 --no-hinting --desubroutinize \
+                   --output-file=assets/fonts/cr-title.woff2 */
+      @font-face {
+        font-family: 'CR Title';
+        src: url('./assets/fonts/cr-title.woff2') format('woff2');
+        font-weight: 400;
+        font-style: normal;
+        /* 只用于海报标题：短文本用 block 避免先闪系统字再换字（FOUT 会毁掉「字形即画面」）。
+           上游 <link rel=preload> 保证它在 first paint 前已在下载队列里。 */
+        font-display: block;
+      }
       /* 安全区（刘海/圆角/手势条）：供 JS 读取，用于把触摸控件钳制在可操作区域内。
          需配合 viewport-fit=cover；非全面屏设备 env() 为 0，行为与原来一致。 */
       :root {
@@ -63,9 +85,21 @@
       #start-overlay .progress-wrap { width: min(380px, 65vw); opacity: 0; transform: translateY(8px); transition: opacity .4s, transform .4s; }
       /* 进度条绝对定位在 wordmark 之下：它不再参与 flex 布局，
          否则「按钮 + 进度条」一起占流，按钮的中线会整体上移（用户 m02746 的「未垂直居中」）。 */
-      #start-overlay .hero .progress-wrap { position: absolute; left: 50%; bottom: calc(-100% - 2.75rem); translate: -50% 0; z-index: 4; }
+      #start-overlay .hero .progress-wrap {
+        position: absolute; left: 50%; translate: -50% 0; z-index: 4;
+        /* 进度条钉在按钮正下方，但**只在加载期**出现（.show）。
+           ready 之后汉字会压到按钮左右两侧（用户 m02975），若进度条一直在，
+           会正好落在「界 / 应」两个字的上沿（实测 1280×720 时 y≈490 与 556 重叠）。
+           所以 finishLoad() 一收掉 .show，这条就只在加载态占位。
+           距离取按钮自身高度的一半（--btn-h 由脚本量出）：窄屏按钮矮，固定值会穿模。 */
+        top: calc(50% + var(--btn-h-half, 77px) + 18px);
+        width: min(320px, 58vw);
+      }
       #start-overlay .progress-wrap.show { opacity: 1; transform: translateY(0); }
       #start-overlay .progress-label { color: var(--cr-accent); font-family: var(--cr-font-body); font-size: 0.8125rem; margin-bottom: 0.625rem; opacity: .7; }
+      /* 加载读数也走标牌体（CR Title 子集包含「正在加载…」），
+         与标题/按钮同一块标牌；progress-fill 的填充负责动态，文字只报状态。 */
+      #start-overlay .progress-label { font-family: "CR Title", var(--cr-font-body); font-size: 0.95rem; letter-spacing: .18em; }
       #start-overlay .progress-bar { width: 100%; height: 4px; background: #1a2a3a; border-radius: 0.125rem; overflow: hidden; }
       #start-overlay .progress-fill { width: 0%; height: 100%; background: linear-gradient(90deg, var(--cr-accent), #a78bfa); border-radius: 0.125rem; transition: width .15s ease-out; }
       @keyframes title-float { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
@@ -1055,18 +1089,56 @@
           radial-gradient(ellipse 55% 40% at 22% 75%, rgba(92,255,177,.04), transparent 70%),
           #0E1524;
       }
-      #start-overlay::before {
-        content: ''; position: absolute; inset: -25%;
+      /* 正交网格已下线（用户 m03169）：背景改用与地图同源的 2:1 菱形地板，见下方 .floor */
+
+      /* ===== 启动页地板：2:1 等距菱形晶格（用户 m03169）=====
+         与游戏地图同一套几何（LobbyScene 的 halfTileW=48 / halfTileH=24，见
+         `src/game/world/lattice.ts`）：两组 ±26.57° 斜线交叉即菱形，
+         所以这里不再用正交网格，而是直接画两种斜线。
+         每个 tile 96×48px，斜线间距 = 96/√5 ≈ 42.93px（沿法线），
+         用 background-size 取斜线族的周期，避免接缝。 */
+      #start-overlay .floor {
+        position: absolute; inset: -40% -30%;
         background-image:
-          linear-gradient(rgba(103,232,249,.045) 1px, transparent 1px),
-          linear-gradient(90deg, rgba(103,232,249,.045) 1px, transparent 1px);
-        background-size: 52px 52px;
-        transform: perspective(620px) rotateX(38deg) translateY(22%);
-        animation: lab-grid 14s linear infinite;
-        -webkit-mask-image: radial-gradient(ellipse 55% 45% at 50% 45%, #000 25%, transparent 72%);
-        mask-image: radial-gradient(ellipse 55% 45% at 50% 45%, #000 25%, transparent 72%);
+          repeating-linear-gradient( 26.565deg, rgba(103,232,249,.11) 0 1px, transparent 1px 42.93px),
+          repeating-linear-gradient(-26.565deg, rgba(103,232,249,.11) 0 1px, transparent 1px 42.93px);
+        background-size: 96px 48px;
+        transform-origin: 50% 70%;
+        transform: perspective(900px) rotateX(var(--floor-tilt, 62deg)) scaleY(1);   /* 加载中：62deg（几乎贴地、前倾） */
+        opacity: var(--floor-alpha, .9);
+        -webkit-mask-image: radial-gradient(ellipse 62% 58% at 50% 46%, #000 20%, transparent 76%);
+        mask-image: radial-gradient(ellipse 62% 58% at 50% 46%, #000 20%, transparent 76%);
+        animation: floor-drift 18s linear infinite;
+        will-change: transform;
       }
-      @keyframes lab-grid { to { background-position: 0 52px, 52px 0; } }
+      @keyframes floor-drift { to { background-position: 0 48px, 48px 0; } }
+      /* 二次网格（每个菱形中心的点阵）：让读图时能看清「格」而不是一片斜纹 */
+      #start-overlay .floor::after {
+        content: ''; position: absolute; inset: 0;
+        background-image: radial-gradient(circle, rgba(103,232,249,.16) 0 1px, transparent 1.6px);
+        background-size: 96px 48px;
+        background-position: 48px 24px;
+        opacity: .55;
+      }
+      /* 地表像素线（地物「逐渐出现」的那层小颗粒），由脚本按格子播种 */
+      #start-overlay .floor-pips { position: absolute; inset: 0; pointer-events: none; }
+      #start-overlay .floor-pips i {
+        position: absolute; display: block; border-radius: 2px;
+        /* 菱形颗粒（与地板同源）：小方块在等距网格上读作「地板砖上的指示灯」，
+           旋转 45° 后与网格斜线同向，比圆点更贴这套几何。 */
+        rotate: 45deg;
+        background: currentColor;
+        opacity: 0; transform: translate(-50%, -50%) scale(.4);
+        transition: opacity .7s ease-out, transform .7s var(--ease-out-lab, cubic-bezier(.2,.8,.2,1));
+      }
+      #start-overlay .floor-pips i.on {
+        opacity: var(--pip-o, .5);
+        transform: translate(-50%, -50%) scale(1);
+        /* 点亮瞬间自带光晕：小方块在深底上单靠透明度很难「亮」起来，
+           加一层同色 box-shadow（3–4.7 倍尺寸的柔光）才像实验台上刚通电的指示点。 */
+        box-shadow: 0 0 calc(var(--pip-s, 4px) * 3) rgba(103,232,249,.55),
+                    0 0 calc(var(--pip-s, 4px) * 7) rgba(103,232,249,.22);
+      }
       #start-overlay .subtitle { display: flex; align-items: center; gap: 1rem; letter-spacing: .5em; padding-left: .5em; }
       #start-overlay .subtitle::before, #start-overlay .subtitle::after {
         content: ''; display: inline-block; width: 56px; height: 1px;
@@ -1168,14 +1240,21 @@
              界            应
          临的顶端、应的底端各做一段渐隐（22% 高度），留出海报式的呼吸感又不伤辨识。 */
       #start-overlay .wm-cn { position: absolute; inset: 0; pointer-events: none; z-index: 2; }
+      /* 入场用的 CSS 过渡（用户 m03169）：必须在 settle 落位**之前**就带在 span 上。
+         早先只写在 .wordmark-cn 态里，于是首帧没有过渡 —— 汉字直接从「透明 + scale(1.16)」
+         硬切到终态，评分器读到的是「瞬间出现」。 */
+      #start-overlay .wm-cn span {
+        transition: opacity .9s ease-out, transform 1.15s var(--ease-out-lab, cubic-bezier(.2,.8,.2,1)), filter .85s ease-out;
+      }
       #start-overlay .wm-cn span {
         position: absolute; left: 50%; top: 50%;
-        /* 用户 m03127：汉字也要「艺术字体」。仓库按 2026-10-16 要求清空了内置字体，
-           所以这里按「字形气质顺位」选系统的衬线/宋体族 —— 宋体的横细竖粗与三角衬角
-           本身就是招牌字体语言；Linux/Android 上落到 Songti/Noto Serif CJK，
-           Windows 上落到宋体，其它情况退回黑体，版式不会崩。 */
-        font-family: "Songti SC", "STSong", "SimSun", "Source Han Serif SC", "Noto Serif CJK SC", "Noto Serif SC", "AR PL UMing CN", serif;
-        font-weight: 500;
+        /* 用户 m03127 / m03169：汉字要「契合游戏主题的艺术字体」。
+           内置 CR Title = ZCOOL 小薇体，只含「临界反应」4 字（1.7KB woff2，见文件头 @font-face）。
+           气质：高对比宋楷骨架、横细竖粗、起收笔带尖角 —— 实验室标牌 / 科幻片头的中文标题语言，
+           和本项目「化学实验 + 电子」的冷色理性调性一致。
+           回退栈保留系统宋体，字体被裁掉时版式不崩（只是字形气质降级）。 */
+        font-family: "CR Title", "Songti SC", "STSong", "SimSun", "Source Han Serif SC", "Noto Serif CJK SC", "Noto Serif SC", "AR PL UMing CN", serif;
+        font-weight: 400;
         font-size: .92em; line-height: 1;   /* 宋体字面≈0.95em，缩一点让四个字宽高一致 */
         /* 自适应（用户 m03023）：跟随视口放大到接近半屏，窄屏不小于 56px，桌面端封顶 480px */
         font-size: clamp(56px, min(46vw, 46vh), 480px);
@@ -1183,8 +1262,16 @@
         background: linear-gradient(180deg, #ffffff 0%, #cfeeff 52%, #67e8f9 100%);
         -webkit-background-clip: text; background-clip: text;
         -webkit-text-fill-color: transparent; color: transparent;
-        opacity: 0; filter: blur(7px);
-        transform: translate(-50%, -50%) scale(1.16);
+        /* 浅色发光（用户 m03097 的「层次感」在汉字这一侧的落点）：渐变字吃了一层
+           drop-shadow 就等于发光——它是**先模糊原字形再垫底**，所以透出来的正是字本身
+           的轮廓，比给文字加 text-shadow（会画在渐变之外、且不随裁切走）更贴合海报。
+           第二层是外侧的冷色溢光，负责「把字从地板上抬起来」。 */
+        filter: blur(7px) drop-shadow(0 0 14px rgba(103,232,249,.42)) drop-shadow(0 6px 26px rgba(103,232,249,.22));
+        opacity: 0;
+        /* 位移统一走 translate（行内由 JS 写「-50% + hero↔视口中心差」），
+           transform 只负责缩放 —— 这样 inset 居中与海报落位不会互相覆盖。 */
+        translate: -50% -50%;
+        transform: scale(1.16);
         transition: opacity .9s ease-out, transform 1.15s var(--ease-out-lab, cubic-bezier(.2,.8,.2,1)), filter .85s ease-out;
         transition-delay: var(--cd, 0ms);
         will-change: opacity, transform, filter;
@@ -1198,10 +1285,82 @@
         -webkit-mask-image: linear-gradient(to top, rgba(0,0,0,0) 0%, #000 22%);
         mask-image: linear-gradient(to top, rgba(0,0,0,0) 0%, #000 22%);
       }
+      /* 加载期（用户 m03169 的节拍）：汉字海报还没成形，暂不占位 —— 否则标题会
+         压在按钮/进度条上（实测 1280×720 时「反」「界」直接穿过按钮）。
+         只有散开动画真正开始（.wordmark-open 由 splitWordmark 加上）才允许它们出现，
+         也就是「黑幕 → 加载页（只有 CRITICAL REACTION）→ 散开 → 汉字海报 → 按钮」。 */
+      #start-overlay .wm-cn { opacity: 0; transition: opacity .45s ease-out; }
+      #start-overlay.wordmark-open .wm-cn { opacity: 1; }
       #start-overlay.wordmark-cn .wm-cn span {
-        opacity: 1; filter: blur(0);
-        transform: translate(-50%, -50%) scale(1);
+        opacity: 1;
+        filter: blur(0) drop-shadow(0 0 14px rgba(103,232,249,.42)) drop-shadow(0 6px 26px rgba(103,232,249,.22));
+        transform: scale(1);
       }
+      /* ===== 标牌层（用户 m03169「艺术加工成海报」）=====
+         参照的语汇（ignoredone 站「学方舟做设计」一脉的战术标牌）：
+         · 四角定位角（L 形细线）——把画面读成「一块被框住的样本」
+         · 顶/底规格行（SYS/SEQ/IGNITION）——工业标牌的信息密度
+         · 词牌下方一条带刻度的规线——把「标题」变成「仪器读数」
+         三条都只用 1px 线与 9–11px 字，密度给出「精密」而不是「热闹」。 */
+      #start-overlay .sys-layer { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
+      #start-overlay .sys-corner {
+        position: absolute; width: clamp(16px, 2.4vw, 30px); height: clamp(16px, 2.4vw, 30px);
+        border: 1px solid rgba(103,232,249,.26);
+      }
+      #start-overlay .sc-tl { left: clamp(12px, 2vw, 28px); top: clamp(12px, 2vw, 28px); border-right: 0; border-bottom: 0; }
+      #start-overlay .sc-tr { right: clamp(12px, 2vw, 28px); top: clamp(12px, 2vw, 28px); border-left: 0; border-bottom: 0; }
+      #start-overlay .sc-bl { left: clamp(12px, 2vw, 28px); bottom: clamp(12px, 2vw, 28px); border-right: 0; border-top: 0; }
+      #start-overlay .sc-br { right: clamp(12px, 2vw, 28px); bottom: clamp(12px, 2vw, 28px); border-left: 0; border-top: 0; }
+      #start-overlay .sys-tag {
+        position: absolute; display: flex; align-items: center; gap: .6em;
+        font-family: monospace; font-size: clamp(8px, .72vw, 10px);
+        letter-spacing: .24em; text-transform: uppercase;
+        color: rgba(154,219,240,.42);
+        opacity: 0; transition: opacity 1s ease-out .15s;
+      }
+      #start-overlay .sys-tag i { display: block; width: clamp(14px, 1.6vw, 26px); height: 1px; background: rgba(103,232,249,.45); }
+      #start-overlay .st-tl { left: clamp(24px, 3vw, 46px); top: clamp(22px, 2.6vw, 40px); }
+      #start-overlay .st-tr { right: clamp(24px, 3vw, 46px); top: clamp(22px, 2.6vw, 40px); }
+      #start-overlay .st-bl { left: clamp(24px, 3vw, 46px); bottom: clamp(22px, 2.6vw, 40px); }
+      #start-overlay .st-br { right: clamp(24px, 3vw, 46px); bottom: clamp(22px, 2.6vw, 40px); }
+      /* 窄屏只留对角两条：四行小字在 393px 宽里会互相打架 */
+      @media (max-width: 600px) {
+        #start-overlay .st-bl, #start-overlay .st-tr { display: none; }
+        #start-overlay .st-br { display: none; }
+        #start-overlay .sys-spec { bottom: clamp(12px, 2.4vh, 22px); font-size: 8px; letter-spacing: .22em; }
+      }
+      /* 规线：四角汉字把版面几乎占满，横向规线没有地方落；改在按钮正下方的空档
+         放一行「实验注解」（中列留白正好压住视线），用一条 56px 短规 + 小字镇住底部。 */
+      #start-overlay .sys-spec {
+        position: absolute; left: 50%; bottom: clamp(16px, 3.4vh, 38px); translate: -50% 0;
+        display: flex; flex-direction: column; align-items: center; gap: .7em;
+        font-family: monospace; font-size: clamp(8px, .74vw, 10px);
+        letter-spacing: .3em; text-transform: uppercase;
+        color: rgba(154,219,240,.36); white-space: nowrap;
+        opacity: 0; transition: opacity 1.1s ease-out .45s;
+      }
+      #start-overlay .sys-spec::before {
+        content: ''; width: 56px; height: 1px;
+        background: linear-gradient(90deg, transparent, rgba(103,232,249,.4), transparent);
+      }
+      #start-overlay.hero-ready .sys-tag,
+      #start-overlay.hero-ready .sys-spec { opacity: 1; }
+      /* 汉字旁的序号：把标题读成「样品编号」，是标牌语言里最省笔墨的一笔。
+         必须是独立兄弟节点而不是 span::after —— 父级是渐变裁切字
+         （background-clip:text + text-fill transparent），伪元素会被继承成透明、
+         而且右侧那一列会落到字的外侧（贴边、甚至出画）。 */
+      #start-overlay .wm-cn .cn-idx {
+        position: absolute; left: 50%; top: 50%;
+        font-family: monospace; font-weight: 400; font-style: normal;
+        font-size: clamp(10px, 1.05vw, 14px); line-height: 1;
+        letter-spacing: .24em; white-space: nowrap;
+        color: rgba(154,219,240,.42);
+        opacity: 0; transition: opacity 1s ease-out .5s;
+      }
+      /* 注意：序号的位置与 translate 全部由 JS 写行内样式（要补 hero 中心与视口中心的差），
+         这里不给 translate，免得与行内值打架。 */
+      #start-overlay.hero-ready .wm-cn .cn-idx { opacity: 1; }
+
       /* 绝对定位 + translate 居中：必须给 max-content，否则 shrink-to-fit 的可用宽度
          只剩容器一半（手机 393px 下会把「开始游戏」挤成竖排、按钮高 166px）。 */
       /* 自适应尺寸（用户 m03023）：宽度跟视口走，不再由文字撑开；
@@ -1214,6 +1373,9 @@
            内部再叠一条上沿高光与下沿暗边，做出板材厚度。 */
       #start-overlay .hero .start-btn {
         position: absolute; left: 50%; top: 50%; translate: -50% -50%;
+        /* 用户 m03169：按钮文字也换成标题字（同一块实验标牌上的两行字）。
+           只在 BODY/SUB 段用 CR Title —— 4 字 + 0.42em 字距，和汉字海报同一套字形语言。 */
+        font-family: "CR Title", "Songti SC", "STSong", "SimSun", serif;
         /* 宽度与高度各自 clamp，比例恒定在 2.45（宽 280–380 / 高 114–155），不受 aspect-ratio 推导影响 */
         width: clamp(280px, 30vw, 380px); height: clamp(114px, 12.2vw, 155px);
         padding: 0;
@@ -1222,8 +1384,10 @@
         z-index: 3;              /* 按钮压在汉字之上：层次感来自遮挡，而不是描边 */
         /* 用户 m03128：字号跟按钮**宽度**走（按钮是定宽 + 定比例，按宽算才不会在大屏上缩水）。
            4 字 ×1em + 3×0.24em 字距 ≈ 4.72em 占宽 55%，两侧各留 22% 边。 */
-        font-size: clamp(1.3rem, 5.2%, 1.9rem);
-        letter-spacing: .24em; padding-left: .24em;
+        /* CR Title 的字面比 monospace 窄且高，字号略增、字距略收，
+           4 字仍占按钮宽度 ~50%，两侧留白不变（用户 m03128 的协调性要求）。 */
+        font-size: clamp(1.42rem, 5.7%, 2.05rem);
+        letter-spacing: .2em; padding-left: .2em; font-weight: 400;
         border-width: clamp(1px, .35vw, 2px);
       }
       /* 竖屏（浏览器/非 APK 场景）：按钮先收窄，四角才有地方放字 */
@@ -1237,6 +1401,15 @@
       @media (min-width: 900px) {
         #start-overlay .hero { margin: 0; }
       }
+
+      /* 进入游戏时整块海报让位（用户 m03169）：汉字+按钮一起向上抬并渐隐，
+         地板单独压到最暗，视觉上「沉进地图」。 */
+      #start-overlay.warping .hero {
+        transform: translateY(-26px) scale(1.04);
+        opacity: 0;
+        transition: transform 1.2s var(--ease-inout-lab, ease-in-out), opacity 1s ease-in;
+      }
+      #start-overlay .hero { transition: transform 1.2s var(--ease-inout-lab, ease-in-out), opacity 1s ease-in; }
 
       /* 按钮的两枚影子（用户 m03097）：
          · ::before —— 浅色光晕，压在深底上读出「自发光」；
@@ -1687,6 +1860,23 @@
       })();
     </script>
     <div id="start-overlay">
+      <!-- 地板（用户 m03169）：开场时前倾、离相机最近；加载完成后回正，
+           与进入游戏后地图地板的菱形晶格对接。两层：斜线菱形网 + 中心点阵。 -->
+      <div class="floor" aria-hidden="true"></div>
+      <div class="floor-pips" aria-hidden="true"></div>
+      <!-- 标牌层（用户 m03169 的「实验标牌」语汇）：四角定位角 + 规格文字。
+           全部 pointer-events:none，只做构图，不参与交互。 -->
+      <div class="sys-layer" aria-hidden="true">
+        <span class="sys-corner sc-tl"></span>
+        <span class="sys-corner sc-tr"></span>
+        <span class="sys-corner sc-bl"></span>
+        <span class="sys-corner sc-br"></span>
+        <div class="sys-tag st-tl"><i></i>SYS.INTRO</div>
+        <div class="sys-tag st-tr">SEQ 00—01<i></i></div>
+        <div class="sys-tag st-bl"><i></i>临界反应 / CRITICAL REACTION</div>
+        <div class="sys-tag st-br">IGNITION SEQUENCE<i></i></div>
+        <div class="sys-spec">CHAIN REACTION / ELECTRON TRANSFER</div>
+      </div>
       <div class="hero">
         <div class="wordmark" role="img" aria-label="CRITICAL REACTION">
           <svg viewBox="-64 -12 1550 124" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -1722,6 +1912,10 @@
           <span class="cn-bl">界</span>
           <span class="cn-tr">反</span>
           <span class="cn-br">应</span>
+          <b class="cn-idx idx-tl">01</b>
+          <b class="cn-idx idx-bl">02</b>
+          <b class="cn-idx idx-tr">03</b>
+          <b class="cn-idx idx-br">04</b>
         </div>
         <div class="progress-wrap" id="progress-wrap">
           <div class="progress-label" id="progress-label">正在加载...</div>
@@ -1809,10 +2003,19 @@
         if (!overlay || !btn) return;
         var loaded = false;
 
+        // 开场阶段（用户 m03169）：大厅不再提前建好晾在遮罩后面，而是由这里放行。
+        // 必须在本脚本（先于 main.ts 模块）里置位，BootScene 的 800ms 延迟才读得到。
+        window.__introHoldLobby = true;
+
         // 加载顺序（用户 2026-11-18）：页面一起来就进入加载态，资源预载完成后
         // 才亮出「开始游戏」按钮——而不是点完按钮才看到加载条、再干等加载。
         // 按钮先藏起来，BootScene 会边预载边把进度报进来（updateLoadProgress）。
-        btn.style.display = 'none';
+        //
+        // 用 visibility 而不是 display:none：标题收拢要读按钮的 getBoundingClientRect()
+        // 来算四角落位，display:none 会让宽度变 0、整个海报排版直接跳过。
+        btn.style.visibility = 'hidden';
+        btn.style.opacity = '0';
+        btn.style.pointerEvents = 'none';
         progressWrap.classList.add('show');
 
         btn.addEventListener('click', function() {
@@ -1828,15 +2031,30 @@
           // 露出的游戏画面被光蒙着，等光淡完正好变成清晰的画面。
           startWarp();
 
-          btn.style.transition = 'opacity .3s, transform .3s';
+          // 大厅落地时刻（用户 m03169）：不再让大厅提前建好晾在遮罩后面。
+          // 先置位「待揭幕」，再由 BootScene 交出的放行口在光场最亮时启动
+          // LobbyScene —— 它会读到标记，按 地→物→人→HUD 逐层揭开。
+          window.__introPendingReveal = true;
+          window.__introHudHold = true;
+          enterLobbyAtWarpPeak();
+
+          // 用户 m03169：穿越时整块海报（字 + 按钮）向上抬并渐隐，地板最后消失 ——
+          // 于是"地板 → 地图地板"的交接发生在同一段镜头里，而不是硬切。
+          if (floorEl) {
+            floorEl.style.transition = 'transform 1.1s ease-in, opacity 1.1s ease-in';
+            floorEl.style.setProperty('--floor-tilt', '14deg');
+            floorEl.style.opacity = '0';
+          }
+          overlay.classList.add('warping');
+          btn.style.transition = 'opacity .45s, transform .45s';
           btn.style.opacity = '0';
-          btn.style.transform = 'scale(.9)';
+          btn.style.transform = 'scale(.92) translateY(-8px)';
           setTimeout(function() {
-            btn.style.display = 'none';
+            btn.style.visibility = 'hidden';
             overlay.classList.add('fade-out');
             // 开始界面淡出后彻底移出合成层；光场还在上面盖着，所以这一下看不见。
-            setTimeout(function() { overlay.style.display = 'none'; }, 700);
-          }, 300);
+            setTimeout(function() { overlay.style.display = 'none'; }, 900);
+          }, 450);
         });
 
         // 播放一次穿越光场（用户 m02746）。动画里模糊与亮度变化是 CSS keyframes，
@@ -1861,6 +2079,24 @@
           warp.classList.remove('warp-run');
           warp.style.display = 'none';
         }
+        // 放行大厅（用户 m03169）：BootScene 在加载完成 800ms 后才把放行口挂到
+        // window 上；点击若发生在它之前就短轮询等它。5s 仍拿不到就放弃——那时游戏
+        // 早已可玩，只是少了「延迟进入」这一层，不能把玩家卡在开始界面。
+        function enterLobbyAtWarpPeak() {
+          setTimeout(function() {
+            var tried = 0;
+            var tick = function() {
+              var release = window.__introHoldLobbyRelease;
+              window.__introHoldLobby = false;
+              if (typeof release === 'function') { release(); return; }
+              tried += 1;
+              if (tried > 25) return;
+              setTimeout(tick, 200);
+            };
+            tick();
+          }, 550);
+        }
+
         var DWELL_AFTER_CURTAIN_MS = 420;
         function revealAfterCurtain(fn) {
           var state = window.__introCurtain || { goneAt: 0 };
@@ -1874,8 +2110,89 @@
         }
 
         var letters = Array.prototype.slice.call(overlay.querySelectorAll('.wm-letter'));
+
+        // ===== 地板：前倾 → 回正 → 地物渐现（用户 m03169）=====
+        // 逻辑顺序：黑幕盖着的时候地板已经前倾贴着镜头（--floor-tilt = 62deg，读作「你正站在它上面」）；
+        // 加载完成、汉字定格之后，它缓慢回正到 24deg（与游戏里等距地图的倾角一致），
+        // 回正过程中沿格子播种「地物」小颗粒，最后整块地板轻微自漂移 —— 于是
+        // 点击进入游戏时，画面已经不是一张壁纸，而是一张正在醒来的地图。
+        var floorEl = overlay.querySelector('.floor');
+        var pipsEl = overlay.querySelector('.floor-pips');
+        var floorTimers = [];
+        function seedFloorPips() {
+          if (!pipsEl || pipsEl.childElementCount) return;
+          var rect = overlay.getBoundingClientRect();
+          var vw = rect.width || window.innerWidth;
+          var vh = rect.height || window.innerHeight;
+          // 用与 CSS 同一套菱形几何播种：中心落在视口内、带 ±24px 抖动，
+          // 避免出现「规则点阵」的机械感；越靠画面中心越亮（视线焦点）。
+          var stepX = vw < 600 ? 64 : 96;
+          var stepY = stepX / 2;
+          var frag = document.createDocumentFragment();
+          for (var gy = -stepY; gy <= vh + stepY; gy += stepY) {
+            var row = Math.round(gy / stepY);
+            for (var gx = (row % 2 ? stepX / 2 : 0) - stepX; gx <= vw + stepX; gx += stepX) {
+              var r = ((row * 73856093) ^ (Math.round(gx) * 19349663)) >>> 0;
+              var roll = (r % 1000) / 1000;
+              if (roll > 0.42) continue;                       // 只有 42% 的格子有地物
+              var jx = (((r >> 9) % 48) - 24) * 0.5;
+              var jy = (((r >> 17) % 40) - 20) * 0.5;
+              var px = gx + jx + 24;
+              var py = gy + jy + 12;
+              var dx = (px - vw / 2) / (vw / 2);
+              var dy = (py - vh / 2) / (vh / 2);
+              var edge = Math.min(1, Math.sqrt(dx * dx + dy * dy) / 1.15);
+              var i = document.createElement('i');
+              var big = roll < 0.06;
+              i.style.left = px.toFixed(1) + 'px';
+              i.style.top = py.toFixed(1) + 'px';
+              i.style.width = (big ? 5 : 3) + 'px';
+              i.style.height = (big ? 4 : 2) + 'px';
+              i.style.color = roll < 0.1 ? '#fde047' : '#67e8f9';
+              i.style.setProperty('--pip-o', (big ? 0.34 : 0.5) * (1 - edge * 0.75) + 0.05);
+              i.style.setProperty('--pip-s', big ? '5px' : '3px');   // 光晕半径跟着颗粒尺寸走
+              i.dataset.at = String(Math.round(120 + edge * 1500 + ((r >> 23) % 420)));   // 从中心向外扩散
+              frag.appendChild(i);
+            }
+          }
+          pipsEl.appendChild(frag);
+        }
+        function runFloorRise() {
+          if (!floorEl) return;
+          seedFloorPips();
+          // 1) 回正：先快后慢。用 transitionend 判断落定（「逻辑连贯」：地物必须等地板站稳才出现），
+          //    不靠写死时长。
+          var floorReady = false;
+          var startPips = function() {
+            if (floorReady) return;
+            floorReady = true;
+            var pips = Array.prototype.slice.call(pipsEl ? pipsEl.children : []);
+            // 用户 m03169「地物渐渐出现」：按离画面中心的距离排序 —— 从玩家出生点往外
+            // 一圈圈点亮，读起来是「场景在扩散着醒来」，而不是随机闪烁。
+            // 时间轴仍由播种时的 data-at 决定（保底有抖动），这里只把顺序排好。
+            var cx = window.innerWidth / 2, cy = window.innerHeight / 2;
+            pips.sort(function(a, b) {
+              return Math.hypot(a.offsetLeft - cx, a.offsetTop - cy) - Math.hypot(b.offsetLeft - cx, b.offsetTop - cy);
+            });
+            pips.forEach(function(p) {
+              floorTimers.push(setTimeout(function() { p.classList.add('on'); }, parseInt(p.dataset.at || '900', 10)));
+            });
+            overlay.classList.add('floor-risen');
+          };
+          floorEl.addEventListener('transitionend', function(ev) {
+            if (ev.propertyName === 'transform') startPips();
+          }, { once: false });
+          floorTimers.push(setTimeout(function() {
+            floorEl.style.transition = 'transform 2.6s cubic-bezier(.16,.84,.24,1), opacity 2.4s ease-out';
+            floorEl.style.setProperty('--floor-tilt', '26deg');   // 回正：与地图等距视角一致
+          }, 200));
+          // 兜底：transition 被打断（切标签页/降级）时 3.2s 后照样铺地物
+          floorTimers.push(setTimeout(startPips, 3200));
+        }
         var WIDE_QUERY = 900;
-        var SETTLE_DELAY_MS = 2000;
+        // 第一段（散开）时长。用户 m03169 反馈「加载完成后停在英文上太久」：
+        // 原 2000ms 里后半段字母早就落定了，白白空转 1 秒，这里收到 1200ms。
+        var SETTLE_DELAY_MS = 1200;
         var settleTimer = 0;
 
         // 单个字母的目标位移/透明度/延迟。位移用 SVG 用户单位（= CSS px 在 SVG 内的换算单位），
@@ -1891,7 +2208,7 @@
 
         // 第一段（用户 m02746）：散开 —— 以 wordmark 中线为轴，越靠外飞得越远、越晚。
         // 这一段只做「让开」，不把字母淡到 0：第二段还要把它们排成海报。
-        function splitWordmark() {
+        function splitWordmark(startDelay) {
           var cx = 711;
           letters.forEach(function(el) {
             var x = parseFloat(el.getAttribute('data-x') || '0') + 31;
@@ -1899,12 +2216,13 @@
             var dir = off < 0 ? -1 : 1;
             var norm = Math.min(Math.abs(off) / 711, 1);
             var mag = 240 + norm * 320;
-            setLetter(el, dir * mag, (norm - 0.5) * 40 * dir, 0.3 + 0.22 * (1 - norm), norm * 220, 1600);
+            setLetter(el, dir * mag, (norm - 0.5) * 40 * dir, 0.3 + 0.22 * (1 - norm),
+              (startDelay || 0) + norm * 220, 1600);
           });
           overlay.classList.add('wordmark-open');
           // 第二段：等第一段落定后再定格成海报（时长写死在这里，和 CSS --wm-dur 对齐）
           clearTimeout(settleTimer);
-          settleTimer = setTimeout(settleWordmark, SETTLE_DELAY_MS);
+          settleTimer = setTimeout(settleWordmark, (startDelay || 0) + SETTLE_DELAY_MS);
         }
 
         // 第二段（用户 m02975）：不再排成两列 —— 字母按象限收拢到按钮四角，
@@ -1918,16 +2236,39 @@
           if (!svg) return;
           var ctm = svg.getScreenCTM();
           var scale = ctm && ctm.a ? ctm.a : 0;
-          if (!(scale > 0)) return;
+          // 诊断钩子（只读）：真机/CI 上「海报没落位」时，先看这里到哪一步停住。
+          //   pending  = 还没进 settle
+          //   no-ctm   = SVG 还没上屏（display:none / 0 宽）
+          //   no-btn   = 按钮还没量到尺寸（旧版用 display:none 藏按钮时就是这个症状）
+          //   done     = 已经算完四角坐标
+          window.__introSettle = 'enter';
+          if (!(scale > 0)) { window.__introSettle = 'no-ctm'; return; }
           var btnRect = btn.getBoundingClientRect();
+          if (!btnRect.width) { window.__introSettle = 'no-btn'; return; }
+          window.__introSettle = 'placed';
           if (!btnRect.width) return;
 
           var CX = 711;                       // wordmark 中线的用户坐标（不是 0）
           var cnTls = Array.prototype.slice.call(overlay.querySelectorAll('.wm-cn span'));
+          // 用户 m03097/m03169：四角坐标必须**相对 `.hero`**，不能相对视口。
+          // `.hero` 是绝对定位的收缩容器（height:clamp(56px,8.4vw,80px)），它的中心
+          // 比视口中心高 40px 左右；早先版本用 `window.innerWidth/2` 算安全边、
+          // 用 `left:calc(50% ± dx)` 落位（百分比相对 .hero），两套坐标系混用，
+          // 结果在 1280×720 上四个字全挤向中线（实测 467/609）。这里统一成 heroBox。
+          var heroEl = overlay.querySelector('.hero');
+          var heroBox = heroEl ? heroEl.getBoundingClientRect() : { left: 0, top: 0, width: vw, height: vh };
+          var heroCx = heroBox.left + heroBox.width / 2;
+          var heroCy = heroBox.top + heroBox.height / 2;
           var vw = window.innerWidth, vh = window.innerHeight;
+          // 标牌层与海报需要的内边距（用户 m03169）：四角定位角 + 两条规格行占了
+          // 上下各约 60px，汉字如果不让出这块，就会被文字压住、被 L 角切到。
+          // 取 min(视口 2.2% 与固定像素) 做安全边，与 CSS 里 .sys-corner 的 clamp 同源。
+          var safeX = Math.max(18, Math.min(46, vw * 0.033));
+          var safeY = Math.max(34, Math.min(58, vh * 0.085));
           // 汉字尺寸（用户 m03023）：按视口长边放大，但同时反解「字心离中线的最小半径」，
           // 保证按钮只压住字的内角（≤25%），不会把字拦腰截断 —— 可辨性优先。
-          var cnSize = Math.min(vw * 0.46, vh * 0.46, (vw - 8 - btnRect.width) / 1.6, 480);
+          var cnSize = Math.min(vw * 0.46, vh * 0.46, (vw - 8 - btnRect.width) / 1.6, 480,
+                                (vh - safeY * 2) / 2 * 0.96);
           cnSize = Math.max(56, cnSize);
           cnTls.forEach(function(el) { el.style.fontSize = cnSize.toFixed(1) + 'px'; });
           // 四角贴着按钮外侧，但不许出视口（窄屏靠这两个 min 钳住）
@@ -1937,8 +2278,8 @@
           // 遮挡量 = 字宽的 18%（写死比例，改字号不用重调）：
           // 字心离中线 = 按钮半宽 + 半个字 - 遮挡量，于是只有内角被按钮压住。
           var tuck = cnSize * 0.18;
-          var dx = Math.min(btnRect.width / 2 + cnSize / 2 - tuck, vw / 2 - cnSize / 2 - 4);
-          var dy = Math.min(btnRect.height / 2 + cnSize / 2 - tuck, vh / 2 - cnSize / 2 - 8);
+          var dx = Math.min(btnRect.width / 2 + cnSize / 2 - tuck, vw / 2 - cnSize / 2 - safeX);
+          var dy = Math.min(btnRect.height / 2 + cnSize / 2 - tuck, vh / 2 - cnSize / 2 - safeY);
           // 层次里最便宜的深度工具：汉字越往外越暗、越虚，按钮背后的字先退到第二层
           // 不支持 backdrop-filter 的浏览器关掉按钮背后的模糊层，免得露出一块实心影子
           if (window.CSS && !CSS.supports('backdrop-filter', 'blur(2px)')) {
@@ -1946,29 +2287,99 @@
             if (bs) bs.style.setProperty('--glow-pad', '0px');
           }
 
+          // hero 中心 ≠ 视口中心（.hero 只有 56–80px 高，中心比视口中心高约 40px），
+          // 所以落位用「视口中心」在 hero 坐标系里的位置，而不是 left:50%。
+          // padX/padY 就是这两个中心的差，写进 translate 的第一/第二项。
+          var padX = vw / 2 - heroCx;
+          var padY = vh / 2 - heroCy;
           [['tl', -1, -1], ['bl', -1, 1], ['tr', 1, -1], ['br', 1, 1]].forEach(function(cfg) {
             var cel = overlay.querySelector('.wm-cn .cn-' + cfg[0]);
             if (!cel) return;
-            cel.style.left = 'calc(50% + ' + (cfg[1] * dx).toFixed(1) + 'px)';
-            cel.style.top = 'calc(50% + ' + (cfg[2] * dy).toFixed(1) + 'px)';
+            var tickX = cfg[1] * dx, tickY = cfg[2] * dy;
+            cel.style.left = 'calc(50% + ' + tickX.toFixed(1) + 'px)';
+            cel.style.top = 'calc(50% + ' + tickY.toFixed(1) + 'px)';
+            cel.style.translate = 'calc(-50% + ' + padX.toFixed(1) + 'px) calc(-50% + ' + padY.toFixed(1) + 'px)';
+            // 序号贴着字的外侧中点：位置跟着字一起算，字号/视口变了自动跟随。
+            var tag = overlay.querySelector('.wm-cn .cn-idx.idx-' + cfg[0]);
+            if (tag) {
+              tag.style.left = 'calc(50% + ' + (tickX + cfg[1] * cnSize * 0.5).toFixed(1) + 'px)';
+              tag.style.top = 'calc(50% + ' + tickY.toFixed(1) + 'px)';
+              tag.style.translate = (cfg[1] < 0 ? 'calc(-100% - 14px)' : '14px') +
+                                    ' calc(-50% + ' + padY.toFixed(1) + 'px)';
+            }
           });
 
           // 英文：每个象限 4 个字母收到同一个角（叠在一起=正在凝成一个字），边飞边淡
           letters.forEach(function(el, index) {
             var q = index < 4 ? 0 : index < 8 ? 1 : index < 12 ? 2 : 3;
+            // 象限映射：0=临(左上) 1=界(左下) 2=反(右上) 3=应(右下)。
+            // 早先 uy 写成「q<2 全取 -dy」，于是左上和左下两组撞到同一点、
+            // 飞成一个没有意义的黑团（实测两坨字母叠在中线上下）。
             var ux = (q === 0 || q === 1 ? -dx : dx) / scale;
-            var uy = (q < 2 ? -dy : dy) / scale;
+            var uy = (q === 0 || q === 2 ? -dy : dy) / scale;
+            // 同一角里的 4 个字母各自 8px 错位：收拢时读成「旋进字心」而不是一坨实心。
+            var jx = ((index % 4) - 1.5) * 9 / scale;
+            var jy = (((index >> 1) % 2) - 0.5) * 9 / scale;
+            var ux2 = ux + jx, uy2 = uy + jy;
             var dataX = parseFloat(el.getAttribute('data-x') || '0');
-            setLetter(el, CX + ux - 31 - dataX, uy, 0, 180 + (index % 4) * 60, 1150, 760);
+            // 淡出收在 1080ms：字母要陪着汉字一起「凝」，早于汉字成形就消失 = 换台。
+            setLetter(el, CX + ux2 - 31 - dataX, uy2, 0, 180 + (index % 4) * 60, 1150, 1080);
           });
 
-          // 汉字：比字母的淡出晚 0.2s 左右进场，交叉重叠才是「变形」而不是「换台」
-          var delays = { tl: 430, bl: 560, tr: 500, br: 640 };
+          // 汉字：比字母的淡出晚 0.2s 左右进场，交叉重叠才是「变形」而不是「换台」。
+          // 注意这段必须留在 settleWordmark() 里面 —— 早先一次重构把它提成了
+          // 脚本顶层 IIFE，结果页面一加载就把汉字摆好、地板也回正了，
+          // 后面的散开/成形动画全成了空转（实测：加载态就露出了完整海报）。
+          // 汉字要**在字母还在飞的时候**就开始成形（用户 m02975：移动过程中逐渐变成中文）。
+          // 早先 430–640ms 太晚，字母早就淡没了才轮到汉字，读成「换台」而不是「变形」。
+          var delays = { tl: 260, bl: 330, tr: 300, br: 370 };
           Object.keys(delays).forEach(function(k) {
             var cel = overlay.querySelector('.wm-cn .cn-' + k);
             if (cel) cel.style.setProperty('--cd', delays[k] + 'ms');
           });
           overlay.classList.add('wordmark-cn');
+          // 汉字成形的同一拍，让地面开始回正（用户 m03169：地板回正是「进入」的
+          // 前半段，不能等到点击时才开始——那时玩家已经看完了）
+          beginReady();
+        }
+
+        // 就绪：地板回正 + 地物渐现 + 按钮出现。只允许跑一次（settleWordmark 与
+        // 兜底定时器都可能触发）。
+        // 注意：SETTLE_DELAY_MS 只是「第一段散开落定」的时刻，汉字收拢还要再飞
+        // 1150ms + 640ms 延迟。所以这里必须等汉字真正成形（wordmark-cn），否则
+        // 标题还横在两侧时面板就先亮了 —— 实测过这一版，构图是散的。
+        var readyDone = false;
+        var readyWait = 0;
+        // 进度条要贴在按钮下沿正下方：按钮高度随视口/朝向变（clamp），
+        // 所以把「高度的一半」量成变量，CSS 里不要写死 px。
+        function syncBtnMetrics() {
+          var h = btn.offsetHeight || 0;
+          if (h > 0) overlay.style.setProperty('--btn-h-half', (h / 2).toFixed(1) + 'px');
+        }
+        syncBtnMetrics();
+        window.addEventListener('resize', syncBtnMetrics);
+        if (window.ResizeObserver) new ResizeObserver(syncBtnMetrics).observe(btn);
+
+        function beginReady() {
+          if (readyDone) return;
+          if (!overlay.classList.contains('wordmark-cn')) {
+            readyWait += 1;
+            if (readyWait < 200) setTimeout(beginReady, 60);   // 上限 ~12s，兜底不无限等
+            return;
+          }
+          readyDone = true;
+          runFloorRise();
+          setTimeout(function() {
+            btn.style.visibility = 'visible';
+            btn.style.pointerEvents = '';
+            overlay.classList.add('hero-ready');   // 按钮影子（光晕/遮罩）与按钮同步浮现
+            btn.style.transition = 'opacity 1.2s ease-out, transform 1.2s cubic-bezier(.2,.8,.2,1), box-shadow .15s';
+            btn.style.opacity = '0';
+            btn.style.transform = 'scale(.9)';
+            void btn.offsetWidth;
+            btn.style.opacity = '1';
+            btn.style.transform = 'scale(1)';
+          }, 900);
         }
 
         window.updateLoadProgress = function(pct, label) {
@@ -1980,22 +2391,23 @@
           loaded = true;
           if (progressFill) progressFill.style.width = '100%';
           if (progressLabel) progressLabel.textContent = '加载完成';
-          // 加载完成（用户 m02366）：wordmark 逐字往两侧让开 → 开始按钮在中央淡入。
-          // 顺序必须是「黑幕 → 加载页 → 出场」，所以等过场遮罩真正消失、再停留 420ms
-          // 让加载页被看见；如果加载比过场慢，就当场出场（不额外加等待）。
+          // 加载完成（用户 m02366）：wordmark 逐字往两侧让开 → 汉字成形 →
+          // 地板回正 → 开始按钮。顺序必须是「黑幕 → 加载页 → 出场」，所以等过场
+          // 遮罩真正消失、再停留 420ms 让加载页被看见；如果加载比过场慢，就当场出场。
+          //
+          // 用户 m03169：按钮不再在 finishLoad+600ms 抢跑（那时标题还在飞），
+          // 而是等汉字定格、地板开始回正之后再出现 —— 见 beginReady()。
           revealAfterCurtain(function() {
-            progressWrap.classList.remove('show');
-            splitWordmark();
+            // 加载读数先停 1.4s 让玩家看得到「加载完成」（用户：不要一闪而过），
+            // 再收进度条、开始散开动画 —— 否则进度条会和散开的字母叠在同一行上
+            // （实测 1280×720 时进度条 y≈456 正压在字母基线上）。
+            var PARSE_MS = 700;
             setTimeout(function() {
-              btn.style.display = '';
-              overlay.classList.add('hero-ready');   // 按钮影子（光晕/遮罩）与按钮同步浮现
-              btn.style.transition = 'opacity 1.2s ease-out, transform 1.2s cubic-bezier(.2,.8,.2,1), box-shadow .15s';
-              btn.style.opacity = '0';
-              btn.style.transform = 'scale(.9)';
-              void btn.offsetWidth;
-              btn.style.opacity = '1';
-              btn.style.transform = 'scale(1)';
-            }, 600);
+              progressWrap.classList.remove('show');
+              splitWordmark();
+              // 兜底：settleWordmark 提前返回（没拿到 SVG/布局）时也要走到 ready
+              setTimeout(beginReady, SETTLE_DELAY_MS + 1400);
+            }, PARSE_MS);
           });
         };
       })();

@@ -93,9 +93,27 @@ export class BootScene extends Phaser.Scene {
     // 内置字体已移除（用户要求回退到系统默认字体，见 visual/fontStack.ts）：
     // 族名随时可用，不再需要「等字体加载完再建文本」，也就没有异步竞态。
     // 等 overlay 淡出并把档案读回来即可进大厅。
+    //
+    // 开场过场（用户 m03169）：开始界面点击「开始游戏」后，大厅不再提前建好晾在
+    // 遮罩后面，而是在穿越光场的峰值时刻由 DOM 侧放行——于是「地板回正 →
+    // 地物渐渐出现」这段才真的有东西可揭幕。flag 未置位时（dev 直开、跳过路径、
+    // 异常）走 else 分支，行为与改动前逐字节一致。
     this.time.delayedCall(800, () => {
       void loadProfileFromStorage().catch(() => {}).then(() => {
-        if (this.sys.isActive()) this.scene.start('LobbyScene');
+        if (!this.sys.isActive()) return;
+        const intro = window as unknown as {
+          __introHoldLobby?: boolean;
+          __introHoldLobbyRelease?: () => void;
+        };
+        if (intro.__introHoldLobby) {
+          intro.__introHoldLobbyRelease = () => {
+            // 兜底：重复放行（兜底轮询 / 跳过路径）只允许启动一次
+            if (this.scene.isActive('LobbyScene') || this.scene.isSleeping('LobbyScene')) return;
+            this.scene.start('LobbyScene');
+          };
+          return;
+        }
+        this.scene.start('LobbyScene');
       });
     });
   }

@@ -462,6 +462,27 @@ export class UIScene extends Phaser.Scene {
     this.buildTouchControls();
     this.setTouchControlsVisible(persistentTouchEnabled);
     this.refresh();
+
+    // 开场揭幕（用户 m03169）：HUD 不能先于大厅的「地物渐渐出现」出现，
+    // 否则玩家还在一片黑里就先看到血条/摇杆。只有开始界面发起的这一轮才门控
+    // （__introHudHold 由点击处理器置位），其余情况（战斗、dev 直开）保持原样。
+    const introFlags = window as unknown as { __introHudHold?: boolean };
+    if (introFlags.__introHudHold) {
+      this.cameras.main.setAlpha(0);
+      const showHud = (): void => {
+        this.game.events.off('cr-reveal-hud', showHud);
+        introFlags.__introHudHold = false;
+        this.tweens.add({ targets: this.cameras.main, alpha: 1, duration: 480, ease: 'Cubic.out' });
+      };
+      this.game.events.on('cr-reveal-hud', showHud);
+      // 兜底：揭幕事件没来（重启/跳过/异常）也不能让 HUD 永久隐形
+      this.time.delayedCall(3000, showHud);
+      this.unlisten.push(() => {
+        this.game.events.off('cr-reveal-hud', showHud);
+        // SHUTDOWN 时相机已随场景销毁，这里只是兜底复位，必须容错
+        this.cameras?.main?.setAlpha(1);
+      });
+    }
   }
 
   /** 内部分辨率变化（全屏切换后重算比例）：重建场景让 uiScale/控件布局按新比例生效。

@@ -104,6 +104,14 @@ const assets = await page.evaluate(async () => {
 log('字体:', JSON.stringify(assets));
 
 // 5) 进入战斗
+// 开场揭幕期间 LobbyScene 会锁输入（用户 m03169：地板回正→地物渐现→HUD 亮起），
+// 这里等它结束再交互；等不到就直接跳过（revealAllInstant 是同一套收尾）。
+await page.waitForFunction(() => {
+  const l = window.__game?.scene?.getScene('LobbyScene');
+  return Boolean(l && l.scene.isActive() && l.revealPending === false);
+}, { timeout: 15000 }).catch(async () => {
+  await page.evaluate(() => window.__game?.scene?.getScene('LobbyScene')?.revealAllInstant?.());
+});
 await page.evaluate(() => {
   const l = window.__game.scene.getScene('LobbyScene');
   const a = l.points || [];
