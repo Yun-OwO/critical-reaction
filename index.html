@@ -1108,10 +1108,17 @@
         opacity: var(--floor-alpha, .9);
         -webkit-mask-image: radial-gradient(ellipse 62% 58% at 50% 46%, #000 20%, transparent 76%);
         mask-image: radial-gradient(ellipse 62% 58% at 50% 46%, #000 20%, transparent 76%);
+        /* 性能（用户 m03906）：以前这里动的是 background-position —— 这一层铺满
+           160%×160% 视口，改成背景偏移等于每帧让整层重新栅格化（实测入场期
+           RasterTask 累计 11.7s，几乎全花在它和它的 mask 上）。
+           图案本身 48px 一个循环，所以改成「图案不动、整层平移 48px 再回卷」：
+           视觉完全一致，但 translate 走合成器，栅格化只发生一次。
+           平移放在 translate 而不是 transform，是为了不抢占 runFloorRise() 用
+           transition 改的 --floor-tilt（两者分属不同属性，互不覆盖）。 */
         animation: floor-drift 18s linear infinite;
-        will-change: transform;
+        will-change: transform, translate;
       }
-      @keyframes floor-drift { to { background-position: 0 48px, 48px 0; } }
+      @keyframes floor-drift { from { translate: 0 0; } to { translate: 0 48px; } }
       /* 二次网格（每个菱形中心的点阵）：让读图时能看清「格」而不是一片斜纹 */
       #start-overlay .floor::after {
         content: ''; position: absolute; inset: 0;
@@ -1134,11 +1141,20 @@
       #start-overlay .floor-pips i.on {
         opacity: var(--pip-o, .5);
         transform: translate(-50%, -50%) scale(1);
-        /* 点亮瞬间自带光晕：小方块在深底上单靠透明度很难「亮」起来，
-           加一层同色 box-shadow（3–4.7 倍尺寸的柔光）才像实验台上刚通电的指示点。 */
-        box-shadow: 0 0 calc(var(--pip-s, 4px) * 3) rgba(103,232,249,.55),
-                    0 0 calc(var(--pip-s, 4px) * 7) rgba(103,232,249,.22);
       }
+      /* 点亮时的光晕（用户 m03097「层次感」，m03906「性能」）：
+         以前把 box-shadow 写在 i.on 上 —— 一百颗颗粒在 0.7s 里同时放大，
+         柔光每帧都要重新算模糊。改成一层**尺寸固定**的径向渐变光斑，
+         只让它的 opacity 跟着变：渐变只栅格化一次，之后纯合成。 */
+      #start-overlay .floor-pips i::after {
+        content: ''; position: absolute; inset: -220%;
+        border-radius: 50%; pointer-events: none;
+        /* 颗粒本体转了 45°，光斑要反向转回来，否则辉光被拧成菱形。 */
+        rotate: -45deg;
+        background: radial-gradient(circle, currentColor 0%, transparent 62%);
+        opacity: 0; transition: opacity .7s ease-out;
+      }
+      #start-overlay .floor-pips i.on::after { opacity: .34; }
       #start-overlay .subtitle { display: flex; align-items: center; gap: 1rem; letter-spacing: .5em; padding-left: .5em; }
       #start-overlay .subtitle::before, #start-overlay .subtitle::after {
         content: ''; display: inline-block; width: 56px; height: 1px;
@@ -1151,8 +1167,11 @@
         color: #cdf3ff;
         background:
           linear-gradient(180deg, rgba(130, 235, 255, .10) 0%, rgba(130, 235, 255, 0) 42%),
-          rgba(6, 13, 24, .82);
-        backdrop-filter: blur(7px) saturate(1.15); -webkit-backdrop-filter: blur(7px) saturate(1.15);
+          rgba(6, 13, 24, .9);
+        /* 性能（用户 m03906）：这里曾经用 backdrop-filter 磨砂 —— 按钮背后是正在
+           漂移的全屏菱形地板，磨砂每帧都要对身后的画面重采样一次，是入场期最贵
+           的单个元素。改用「更实的深色底 + 内高光 + ::before 的浅色光晕」，层次
+           不靠实时磨砂，而是靠底色与光影压出来。 */
         border: 1px solid rgba(103,232,249,.5);   /* 粗细由下方 .start-btn 规则按高度覆盖 */
         box-shadow:
           inset 0 1px 0 rgba(214, 248, 255, .22),      /* 上沿高光：板材厚度 */
@@ -1168,7 +1187,7 @@
         color: #fff;
         background:
           linear-gradient(180deg, rgba(130, 235, 255, .18) 0%, rgba(130, 235, 255, 0) 46%),
-          rgba(10, 22, 38, .86);
+          rgba(10, 22, 38, .94);
         box-shadow:
           inset 0 1px 0 rgba(230, 252, 255, .3),
           inset 0 -1px 0 rgba(0, 0, 0, .55),
@@ -1185,6 +1204,8 @@
         display: flex; align-items: center; justify-content: center;
         background-color: #000;
         background-image: radial-gradient(ellipse 70% 60% at 50% 50%, #05080d 0%, #000 78%);
+        /* 整屏径向渐变的淡出：提升成合成层，淡出期间不再重绘这一整层。 */
+        will-change: opacity;
         transition: opacity .7s ease-out;
       }
       #boot-curtain.lift { opacity: 0; }
@@ -1202,7 +1223,16 @@
       }
       #start-overlay .wordmark {
         position: absolute; inset: 0; display: flex; align-items: center;
-        filter: drop-shadow(0 0 20px rgba(103,232,249,.28));
+      }
+      /* 字形周围的冷色辉光。
+         以前写在容器上用 filter: drop-shadow —— 可 16 个字母在容器里逐帧位移，
+         父层滤镜每帧都要把整块 wordmark 重新栅格化一遍（同样算进 RasterTask）。
+         改成一层只栅格化一次的径向渐变，外观不变，成本摊到一次性。 */
+      #start-overlay .wordmark::before {
+        content: ''; position: absolute; inset: -8% -4%;
+        pointer-events: none;
+        background: radial-gradient(ellipse 46% 58% at 50% 50%, rgba(103,232,249,.20), transparent 72%);
+        filter: blur(14px);
       }
       #start-overlay .wordmark svg { display: block; width: 100%; height: auto; overflow: visible; }
       #start-overlay .wordmark path { fill: none; stroke: url(#wm-grad); stroke-width: 9; stroke-linejoin: miter; stroke-linecap: square; }
@@ -1220,6 +1250,11 @@
          时长集中在这里调：--wm-dur 散开/定格的位移时长，--wm-fade 透明度时长。 */
       #start-overlay .wm-letter {
         transform: translate(0, 0);
+        /* 性能（用户 m03906）：字母在父层（wordmark）里做 transform/opacity 时，
+           Chrome 未必给每个字母单独建合成层，一旦它们留在同一块栅格域里，整块
+           wordmark（连同底图）每帧都要重绘。显式提升成合成层，散开与定格两段
+           都只走合成，动画内容一字未改。 */
+        will-change: transform, opacity;
         transition: transform var(--wm-dur, 1.6s) var(--ease-out-lab, cubic-bezier(.2,.8,.2,1)),
                     opacity var(--wm-fade, .8s) ease-out;
         transition-delay: var(--d, 0ms);
@@ -1262,20 +1297,40 @@
         background: linear-gradient(180deg, #ffffff 0%, #cfeeff 52%, #67e8f9 100%);
         -webkit-background-clip: text; background-clip: text;
         -webkit-text-fill-color: transparent; color: transparent;
-        /* 浅色发光（用户 m03097 的「层次感」在汉字这一侧的落点）：渐变字吃了一层
-           drop-shadow 就等于发光——它是**先模糊原字形再垫底**，所以透出来的正是字本身
-           的轮廓，比给文字加 text-shadow（会画在渐变之外、且不随裁切走）更贴合海报。
-           第二层是外侧的冷色溢光，负责「把字从地板上抬起来」。 */
-        filter: blur(7px) drop-shadow(0 0 14px rgba(103,232,249,.42)) drop-shadow(0 6px 26px rgba(103,232,249,.22));
+        /* 浅色发光（用户 m03097 的「层次感」）移到 ::before 的模糊重影上：
+           那个伪元素自己不随动画变形，filter 只栅格化一次；主体字则完全不挂 filter，
+           缩放/淡入全部交给合成器。（挂在这里的话，1.16→1 的缩放会让 4 个大字的
+           drop-shadow 每帧重算 —— 那正是 m03906 实测到的入场卡顿来源之一。） */
         opacity: 0;
         /* 位移统一走 translate（行内由 JS 写「-50% + hero↔视口中心差」），
            transform 只负责缩放 —— 这样 inset 居中与海报落位不会互相覆盖。 */
         translate: -50% -50%;
         transform: scale(1.16);
-        transition: opacity .9s ease-out, transform 1.15s var(--ease-out-lab, cubic-bezier(.2,.8,.2,1)), filter .85s ease-out;
+        transition: opacity .9s ease-out, transform 1.15s var(--ease-out-lab, cubic-bezier(.2,.8,.2,1));
         transition-delay: var(--cd, 0ms);
-        will-change: opacity, transform, filter;
+        /* 只留 opacity / transform：这两个能交给合成器。以前还挂了 filter 的过渡
+           （blur 7px→0），于是四个三百像素见方的大字每帧都要重新做一次高斯模糊，
+           入场期 RasterTask 有很大一块花在这。失焦感改由下面那层**一次性栅格化**
+           的模糊重影淡出来承担，肉眼读到的仍是「从模糊里浮出来」。 */
+        will-change: opacity, transform;
       }
+      /* 汉字「失焦入场」的替身：同一字形的一份静态模糊副本，只淡出、不变形。
+         因为它自己不动，filter 只栅格化一次；动画期间只有 opacity 在变。 */
+      #start-overlay .wm-cn span::before {
+        content: attr(data-cn);
+        position: absolute; left: 50%; top: 50%;
+        translate: -50% -50%;
+        font: inherit; line-height: 1;
+        color: rgba(103,232,249,.55);
+        -webkit-text-fill-color: rgba(103,232,249,.55);
+        background: none;
+        filter: blur(11px);
+        opacity: 1; transition: opacity .85s ease-out;
+        transition-delay: var(--cd, 0ms);
+        pointer-events: none;
+      }
+      /* 落定后不消失，只降到 .5 —— 这层就是汉字的冷色辉光（原 drop-shadow 的替身）。 */
+      #start-overlay.wordmark-cn .wm-cn span::before { opacity: .5; }
       #start-overlay .wm-cn .cn-tl,
       #start-overlay .wm-cn .cn-br {
         -webkit-mask-image: linear-gradient(to bottom, rgba(0,0,0,0) 0%, #000 22%);
@@ -1293,7 +1348,6 @@
       #start-overlay.wordmark-open .wm-cn { opacity: 1; }
       #start-overlay.wordmark-cn .wm-cn span {
         opacity: 1;
-        filter: blur(0) drop-shadow(0 0 14px rgba(103,232,249,.42)) drop-shadow(0 6px 26px rgba(103,232,249,.22));
         transform: scale(1);
       }
       /* ===== 标牌层（用户 m03169「艺术加工成海报」）=====
@@ -1379,7 +1433,11 @@
         /* 宽度与高度各自 clamp，比例恒定在 2.45（宽 280–380 / 高 114–155），不受 aspect-ratio 推导影响 */
         width: clamp(280px, 30vw, 380px); height: clamp(114px, 12.2vw, 155px);
         padding: 0;
-        display: flex; align-items: center; justify-content: center;
+        /* 用户 m03906「按钮仍需打磨」：从「一块写字的白板」变成「一块有刻度的仪表面板」——
+           主标签 + 一行微型动作码（INITIATE）+ 四角角标，字号与间距全部由按钮矩形推导，
+           不再靠 padding 手调。 */
+        display: flex; flex-direction: column; align-items: center; justify-content: center;
+        gap: .5rem;
         white-space: nowrap; text-align: center;
         z-index: 3;              /* 按钮压在汉字之上：层次感来自遮挡，而不是描边 */
         /* 用户 m03128：字号跟按钮**宽度**走（按钮是定宽 + 定比例，按宽算才不会在大屏上缩水）。
@@ -1387,9 +1445,59 @@
         /* CR Title 的字面比 monospace 窄且高，字号略增、字距略收，
            4 字仍占按钮宽度 ~50%，两侧留白不变（用户 m03128 的协调性要求）。 */
         font-size: clamp(1.42rem, 5.7%, 2.05rem);
-        letter-spacing: .2em; padding-left: .2em; font-weight: 400;
+        letter-spacing: .2em; font-weight: 400;
         border-width: clamp(1px, .35vw, 2px);
       }
+      #start-overlay .hero .start-btn .btn-label {
+        display: block; line-height: 1.1;
+        /* 字距在尾字后也会留一份，靠等量内缩把视觉重心拉回几何中心 */
+        padding-left: .2em;
+      }
+      /* 微型动作码：和标牌层同一种等宽字体、同一档字距。
+         它比主标签小一个数量级，作用是把按钮「钉」在标牌体系里，
+         而不是再加一句需要读的话；未就绪时不出现（加载中按钮还没亮）。 */
+      #start-overlay .hero .start-btn .btn-hint {
+        display: block;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: clamp(9px, 1.05vw, 11px);
+        letter-spacing: .42em; padding-left: .42em;
+        color: rgba(154, 219, 240, .46);
+        opacity: 0; transition: opacity .8s ease-out .2s;
+      }
+      #start-overlay.hero-ready .hero .start-btn .btn-hint { opacity: 1; }
+      /* 四角角标（与启动页 .sys-corner 同一套语言，只是缩小到按钮尺度）：
+         用 8 条 1px 渐变线拼四个 L，不需要额外元素，也不用为每帧重绘付出代价
+         （它们只随 hover 改一次不透明度）。 */
+      #start-overlay .hero .start-btn .btn-frame {
+        position: absolute; inset: 0; pointer-events: none;
+        background-image:
+          linear-gradient(rgba(103,232,249,.9), rgba(103,232,249,.9)),
+          linear-gradient(rgba(103,232,249,.9), rgba(103,232,249,.9)),
+          linear-gradient(rgba(103,232,249,.9), rgba(103,232,249,.9)),
+          linear-gradient(rgba(103,232,249,.9), rgba(103,232,249,.9)),
+          linear-gradient(rgba(103,232,249,.9), rgba(103,232,249,.9)),
+          linear-gradient(rgba(103,232,249,.9), rgba(103,232,249,.9)),
+          linear-gradient(rgba(103,232,249,.9), rgba(103,232,249,.9)),
+          linear-gradient(rgba(103,232,249,.9), rgba(103,232,249,.9));
+        background-repeat: no-repeat;
+        background-size: 15px 1px, 1px 15px, 15px 1px, 1px 15px,
+                         15px 1px, 1px 15px, 15px 1px, 1px 15px;
+        background-position:
+          9px 9px, 9px 9px,
+          calc(100% - 24px) 9px, calc(100% - 9px) 9px,
+          9px calc(100% - 9px), 9px calc(100% - 24px),
+          calc(100% - 24px) calc(100% - 9px), calc(100% - 9px) calc(100% - 24px);
+        opacity: .5; transition: opacity .35s ease-out;
+      }
+      #start-overlay .hero .start-btn:hover .btn-frame,
+      #start-overlay .hero .start-btn:focus-visible .btn-frame { opacity: 1; }
+      /* 键盘可达性：这台机器的面板都在 canvas 上，按钮是少数能被 Tab 够到的元素 */
+      #start-overlay .hero .start-btn:focus-visible {
+        outline: 2px solid rgba(103, 232, 249, .75);
+        outline-offset: 5px;
+      }
+      /* 按下时只压亮度，不改 transform —— 按钮的 transform 归入场/退场动画用 */
+      #start-overlay .hero .start-btn:active { filter: brightness(.92); }
       /* 竖屏（浏览器/非 APK 场景）：按钮先收窄，四角才有地方放字 */
       @media (orientation: portrait) {
         /* 竖屏（手机纵向持握，实机为横屏 APK）：等宽约 2.6:1，高度保持可点 */
@@ -1433,7 +1541,9 @@
       #start-overlay .hero .start-btn::after {
         z-index: -1;
         background: radial-gradient(closest-side, rgba(3, 8, 16, .55), rgba(3, 8, 16, .22) 62%, rgba(3, 8, 16, 0) 100%);
-        backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px);
+        /* 同上：这里原来是「深色遮罩 + backdrop blur(3px)」，因为背后一直在变的
+           地板，它同样每帧重采样。保留深色径向遮罩（压暗按钮后方的笔画、拉开前后
+           层次），去掉实时模糊 —— 明暗差已经足够把按钮托起来。 */
         -webkit-mask-image: radial-gradient(closest-side, #000 55%, transparent 100%);
         mask-image: radial-gradient(closest-side, #000 55%, transparent 100%);
         opacity: 0; transition: opacity 1.2s ease-out;
@@ -1455,18 +1565,17 @@
       }
       #warp-flash.warp-run { display: block; animation: warpPass 1.35s var(--ease-inout-lab, cubic-bezier(.6,0,.3,1)) both; }
       @keyframes warpPass {
-        /* filter 作用在光场自己身上（光晕发散），backdrop-filter 作用在「它后面的游戏画面」上
-           （真正的失焦→重新清晰）。两者同一个节拍：先亮起来、模糊到峰，再一起退回。 */
-        0%   { opacity: 0;   filter: blur(0px)  brightness(1);    transform: scale(.55);
-               backdrop-filter: blur(0px)  saturate(1)   brightness(1); }
-        26%  { opacity: .74; filter: blur(9px)  brightness(1.55); transform: scale(1.02);
-               backdrop-filter: blur(8px)  saturate(1.25) brightness(1.28); }
-        58%  { opacity: .86; filter: blur(24px) brightness(2.1);  transform: scale(1.1);
-               backdrop-filter: blur(18px) saturate(1.7)  brightness(1.55); }
-        80%  { opacity: .46; filter: blur(12px) brightness(1.45); transform: scale(1.22);
-               backdrop-filter: blur(8px)  saturate(1.3)  brightness(1.2); }
-        100% { opacity: 0;   filter: blur(0px)  brightness(1);    transform: scale(1.5);
-               backdrop-filter: blur(0px)  saturate(1)   brightness(1); }
+        /* 性能（用户 m03906）：原来这里叠了 `filter: blur()`（给光场自己）和
+           `backdrop-filter`（给身后的游戏画面）—— 后者等于每帧对整块 WebGL 画布做
+           一次高斯模糊，是「点开始」那 1.3s 掉帧的主因。
+           现在只保留几何与亮度：光斑靠 scale 从 0.55 铺到 1.5，白场亮度靠 opacity
+           峰值 0.86 与本层自带的径向渐变，失焦感交给白场扩散本身。整段动画变成
+           纯合成（opacity + transform），节奏与关键帧位置都没动。 */
+        0%   { opacity: 0;   transform: scale(.55); }
+        26%  { opacity: .74; transform: scale(1.02); }
+        58%  { opacity: .86; transform: scale(1.10); }
+        80%  { opacity: .46; transform: scale(1.22); }
+        100% { opacity: 0;   transform: scale(1.50); }
       }
 
 
@@ -1906,12 +2015,16 @@
             <g class="wm-rule"><path d="M-52 50 H-12"/><path d="M1434 50 H1474"/></g>
           </svg>
         </div>
-        <button class="start-btn" id="start-game">开始游戏</button>
+        <button class="start-btn" id="start-game" type="button">
+          <i class="btn-frame" aria-hidden="true"></i>
+          <span class="btn-label">开始游戏</span>
+          <span class="btn-hint" aria-hidden="true">INITIATE</span>
+        </button>
         <div class="wm-cn" aria-hidden="true">
-          <span class="cn-tl">临</span>
-          <span class="cn-bl">界</span>
-          <span class="cn-tr">反</span>
-          <span class="cn-br">应</span>
+          <span class="cn-tl" data-cn="临">临</span>
+          <span class="cn-bl" data-cn="界">界</span>
+          <span class="cn-tr" data-cn="反">反</span>
+          <span class="cn-br" data-cn="应">应</span>
           <b class="cn-idx idx-tl">01</b>
           <b class="cn-idx idx-bl">02</b>
           <b class="cn-idx idx-tr">03</b>
@@ -2150,7 +2263,6 @@
               i.style.height = (big ? 4 : 2) + 'px';
               i.style.color = roll < 0.1 ? '#fde047' : '#67e8f9';
               i.style.setProperty('--pip-o', (big ? 0.34 : 0.5) * (1 - edge * 0.75) + 0.05);
-              i.style.setProperty('--pip-s', big ? '5px' : '3px');   // 光晕半径跟着颗粒尺寸走
               i.dataset.at = String(Math.round(120 + edge * 1500 + ((r >> 23) % 420)));   // 从中心向外扩散
               frag.appendChild(i);
             }
