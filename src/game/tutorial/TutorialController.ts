@@ -3,6 +3,7 @@ import { gameState } from '../state/GameState';
 import { profileState, saveProfile } from '../state/ProfileState';
 import { on } from '../events/EventBus';
 import { isTouchDevice } from '../ui/uiScale';
+import { hudPlacement } from '../visual/hudSpace';
 
 /**
  * 新手引导（首次进入游戏后逐步骤解锁，完成/跳过后永久关闭）。
@@ -176,9 +177,12 @@ export class TutorialController {
       return dot;
     });
 
-    this.skipBtn = this.scene.add.text(W - 24 * s, H - 30 * s, this.isTouch ? '跳过教程 ×' : '跳过教程 (Esc)', {
+    // 位置同样要补偿场景相机缩放：大厅相机 ≈1.22 倍，直接写 W-24/H-30 会被
+    // 放大到画面外（用户 m05393：右下角提示被裁切）。战斗场景 zoom≈1，结果不变。
+    const skipHud = hudPlacement(this.scene, W - 24 * s, H - 30 * s);
+    this.skipBtn = this.scene.add.text(skipHud.x, skipHud.y, this.isTouch ? '跳过教程 ×' : '跳过教程 (Esc)', {
       color: '#7FA3B0', fontFamily: 'monospace', fontSize: `${Math.round(13 * s * touch)}px`
-    }).setOrigin(1, 1).setScrollFactor(0).setDepth(9500)
+    }).setOrigin(1, 1).setScale(skipHud.scale).setScrollFactor(0).setDepth(9500)
       .setInteractive({ useHandCursor: true })
       .on('pointerdown', () => this.complete(true));
     this.hudRing = this.scene.add.circle(0, 0, 60, 0x67e8f9, 0)

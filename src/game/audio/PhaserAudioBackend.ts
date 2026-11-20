@@ -38,13 +38,38 @@ export interface PhaserAudioBackendOptions {
 export class PhaserAudioBackend {
   private readonly scene: Phaser.Scene;
   private readonly opts: Required<PhaserAudioBackendOptions>;
-  private readonly timers = new Map<number, Phaser.Time.TimerEvent>();
+  /**
+   * 兜底释放计时器。
+   *
+   * 这里**故意用 window.setTimeout 而不是 scene.time.delayedCall**：
+   * UI 音效可能在大厅/战斗/面板任意时刻触发，而 `renderGate` 会在面板打开时
+   * `game.loop.sleep()`、场景切换时宿主场景也会停走 —— Phaser 的 Clock 靠每帧
+   * delta 累加，循环一睡，所有 delayedCall 都不再推进，声部永远不释放，
+   * 分配器（maxVoices 8）被占满后就再也发不出声音（用户 2026-11-20「移动端没音效」）。
+   */
+  private readonly timers = new Map<number, number>();
   /** voiceId → sound，用于 stop 时精确释放 */
   private readonly playing = new Map<number, Phaser.Sound.BaseSound>();
 
   public constructor(scene: Phaser.Scene, options: PhaserAudioBackendOptions = {}) {
     this.scene = scene;
     this.opts = { timeoutMultiplier: options.timeoutMultiplier ?? 2.5, ...options };
+  }
+
+  /**
+   * 取当前真正可用的场景。
+   *
+   * UI 音效的宿主场景会随进出战斗而停止（大厅 LobbyScene 停下后不再推进），
+   * 若一直用构造时的 scene，声道会被那个「停走的场景」持有。
+   * 规则：优先 UIScene（大厅与战斗都在跑），其次第一个运行中的场景，最后回退。
+   */
+  private sceneNow(): Phaser.Scene {
+    const manager = this.scene.scene.manager;
+    const ui = manager.getScene('UIScene');
+    if (ui && ui.scene.isActive()) return ui;
+    const running = manager.getScenes(true);
+    const active = running.find((s) => s.scene.isActive());
+    return active ?? this.scene;
   }
 
   /** 当前真实在播的声部数（诊断）。 */
@@ -87,11 +112,12 @@ export class PhaserAudioBackend {
    * @returns voiceId；资产未注册/解码失败时返回 0（调用方走诊断，不静默）
    */
   public play(req: PlayRequest, onEnd: (end: VoiceEnd) => void): number {
-    const mgr = this.scene.sound;
+    const scene = this.sceneNow();
+    const mgr = scene.sound;
     // 资产未注册：明确失败，让调用方记录诊断。
     // 走 scene.cache.audio（HTML5 与 WebAudio 后端都往这里写），不用
     // sound manager 上分支不一的 exists()。
-    if (!this.scene.cache.audio.exists(req.soundId)) {
+    if (!scene.cache.audio.exists(req.soundId)) {
       onEnd({ voiceId: req.voiceId, reason: 'error' });
       return 0;
     }
@@ -110,8 +136,8 @@ export class PhaserAudioBackend {
       settled = true;
       this.playing.delete(req.voiceId);
       const timer = this.timers.get(req.voiceId);
-      if (timer) {
-        timer.remove();
+      if (timer !== undefined) {
+        window.clearTimeout(timer);
         this.timers.delete(req.voiceId);
       }
       onEnd({ voiceId: req.voiceId, reason });
@@ -119,10 +145,11 @@ export class PhaserAudioBackend {
 
     sound.once('complete', () => settle('complete'));
     sound.once('stop', () => settle('stop'));
-    // 兜底：complete 在某些浏览器/中断场景不触发，按预计时长强制释放
-    const timer = this.scene.time.delayedCall(
-      Math.max(200, req.durationMs * this.opts.timeoutMultiplier),
-      () => settle('timeout')
+    // 兜底：complete 在某些浏览器/中断场景不触发，按预计时长强制释放。
+    // 用真实时钟（见 timers 字段注释），不随场景暂停/循环休眠而停。
+    const timer = window.setTimeout(
+      () => settle('timeout'),
+      Math.max(200, req.durationMs * this.opts.timeoutMultiplier)
     );
     this.timers.set(req.voiceId, timer);
 
@@ -146,8 +173,8 @@ export class PhaserAudioBackend {
     if (this.playing.has(voiceId)) {
       this.playing.delete(voiceId);
       const timer = this.timers.get(voiceId);
-      if (timer) {
-        timer.remove();
+      if (timer !== undefined) {
+        window.clearTimeout(timer);
         this.timers.delete(voiceId);
       }
     }
@@ -157,6 +184,12 @@ export class PhaserAudioBackend {
   public fadeOutAndStop(voiceId: number, ms: number): void {
     const sound = this.playing.get(voiceId);
     if (!sound) return;
+    const game = this.scene.game;
+    // 循环睡死时 tween 不推进（与 timers 同源问题），此时直接停。
+    if (!game.loop.running) {
+      this.stop(voiceId);
+      return;
+    }
     try {
       this.scene.tweens.add({
         targets: sound,
@@ -172,7 +205,7 @@ export class PhaserAudioBackend {
   /** 清空全部（场景关闭）。 */
   public destroy(): void {
     for (const id of [...this.playing.keys()]) this.stop(id);
-    for (const timer of this.timers.values()) timer.remove();
+    for (const timer of this.timers.values()) window.clearTimeout(timer);
     this.timers.clear();
     this.playing.clear();
   }

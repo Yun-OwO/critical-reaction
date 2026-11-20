@@ -10,6 +10,7 @@ import { computeUiScale, currentViewportMetrics, isTouchDevice } from '../ui/uiS
 import { TutorialController } from '../tutorial/TutorialController';
 import { BgmManager } from '../utils/BgmManager';
 import { FONT_STACK } from '../visual/fontStack';
+import { hudPlacement } from '../visual/hudSpace';
 import { LightPool, PLAYER_LIGHT_POOL, createLightPoolTexture } from '../visual/LightPool';
 import { WorldPostFx } from '../visual/WorldPostFx';
 import { contactShadow } from '../visual/AoBaker';
@@ -173,13 +174,17 @@ export class LobbyScene extends Phaser.Scene {
     this.prompt = this.add.text(this.cx, this.worldHeight - 60, '', {
       color: '#FDE047', fontFamily: FONT_STACK, fontSize: `${Math.round(20 * this.uiScale)}px`
     }).setOrigin(0.5).setDepth(9999);
-    // 大厅左上角场景名与操作说明（与 4271574^ 一致）
-    this.add.text(40 * this.uiScale, 40 * this.uiScale, '反应站 / LOBBY', {
+    // 大厅左上角场景名与操作说明。位置必须过 hudPlacement()：本场景相机是放大的
+    // （cameraZoomFor ≈1.22），scrollFactor(0) 只抵消滚动不抵消缩放，直接按屏幕
+    // 坐标摆会在真机上被推到画面外（用户 m05393：左上角文字被裁掉）。
+    const titleHud = hudPlacement(this, 40 * this.uiScale, 40 * this.uiScale);
+    this.add.text(titleHud.x, titleHud.y, '反应站 / LOBBY', {
       color: '#FFFFFF', fontFamily: FONT_STACK, fontSize: `${Math.round(24 * this.uiScale)}px`
-    }).setDepth(9999).setScrollFactor(0);
-    this.add.text(40 * this.uiScale, 78 * this.uiScale, isTouchDevice() ? '摇杆移动　E 交互' : 'WASD 移动　E 交互', {
+    }).setScale(titleHud.scale).setDepth(9999).setScrollFactor(0);
+    const hintHud = hudPlacement(this, 40 * this.uiScale, 78 * this.uiScale);
+    this.add.text(hintHud.x, hintHud.y, isTouchDevice() ? '摇杆移动　E 交互' : 'WASD 移动　E 交互', {
       color: '#67E8F9', fontFamily: FONT_STACK, fontSize: `${Math.round(16 * this.uiScale)}px`
-    }).setDepth(9999).setScrollFactor(0);
+    }).setScale(hintHud.scale).setDepth(9999).setScrollFactor(0);
     this.worldPostFx = new WorldPostFx(this, () => this.syncLighting());
     if (this.revealPending) {
       // 顺序要紧：WorldPostFx 构造时会立刻 syncLighting()，那一步会按设置写回
@@ -463,61 +468,68 @@ export class LobbyScene extends Phaser.Scene {
     // + 5 条水平雾带（各 4–7 个圆），合计约 60 个常驻对象、每个都挂无限补间。
     // 大堂只剩环境光与灯柱。
 
-    // Light columns
-    for (const xPos of [600, 1800]) {
-      const column = this.add.rectangle(xPos, this.cy, 50, this.worldHeight, 0x06b6d4, 0.03)
-        .setBlendMode(Phaser.BlendModes.ADD);
-      this.tweens.add({
-        targets: column,
-        alpha: { from: 0.02, to: 0.1 },
-        scaleX: { from: 0.7, to: 1.4 },
-        duration: 2800,
-        yoyo: true,
-        repeat: -1,
-        ease: 'Sine.inOut'
-      });
-    }
+    // 灯柱已移除（用户 m05393「大厅两侧约 1/4 处有两条半透明蓝色宽竖线」）。
+    // 那两条是 50px 宽的硬边 ADD 矩形，在等距菱形地板上只会被读成画面脏点；
+    // 大厅的空间感改由地板网格 + 台座投影 + 渐晕承担，不再用垂直色块补光。
   }
 
-  /** 大厅布景：Chemic 玻璃器皿稀疏散布、低视差压在地景之后（更远/背后），原尺寸不缩放。 */
+  /**
+   * 大厅布景：Chemic 玻璃器皿。
+   *
+   * 上一版是 `tex-flask / tex-beaker` 大贴图 + ±5° 摇摆 + 0.35 alpha，在等距地板
+   * 上读起来像「四个灰色画框」（用户 m05393：「粗糙、像贴图出错」）。这里改成
+   * 用 Graphics 画的小玻璃瓶：细颈、液面、高光三条线，尺寸固定、不旋转，
+   * 只在原地轻微上下浮动——它只是背景氛围，不参与玩法。
+   */
   private createChemicDecorations(): void {
-    const decos: { key: string; weight: number }[] = [
-      { key: 'tex-flask', weight: 3 },
-      { key: 'tex-beaker', weight: 2 }
-    ];
-    const totalW = decos.reduce((s, d) => s + d.weight, 0);
-    const count = 4; // 稀疏（相对原 8 -50%）
+    const count = 4;
     const a = this.worldWidth / 2;
     const b = this.worldHeight / 2;
     const decoPts: { x: number; y: number }[] = [];
     for (let i = 0; i < 300 && decoPts.length < count; i += 1) {
-      let r = Math.random() * totalW;
-      let pick = decos[0];
-      for (const d of decos) { r -= d.weight; if (r <= 0) { pick = d; break; } }
       const x = Phaser.Math.Between(240, this.worldWidth - 240);
       const y = Phaser.Math.Between(240, this.worldHeight - 240);
-      // 菱形地图内（|dx|/a+|dy|/b<=0.92）
       if (Math.abs(x - this.cx) / a + Math.abs(y - this.cy) / b > 0.92) continue;
-      // 避开中心出生区
       if (Math.abs(x - this.cx) < 160 && Math.abs(y - this.cy) < 110) continue;
-      // 不与已放置的重叠（最小间距 160，稀疏摆放）
       if (decoPts.some((p) => Phaser.Math.Distance.Between(p.x, p.y, x, y) < 160)) continue;
-      const deco = this.add.image(x, y, pick.key)
-        .setAlpha(0.35)
-        .setScrollFactor(0.45) // 视差：压在地景之后，看起来更远/背后
-        .setDepth(-1.5); // 位于地格之下，作背景
+      decoPts.push({ x, y });
+
+      const tint = i % 2 === 0 ? 0x67e8f9 : 0x5cffb1;
+      const vial = this.add.graphics()
+        .setScrollFactor(0.45)
+        .setDepth(-1.5)
+        .setAlpha(0.5);
+      const bodyW = 26;
+      const bodyH = 54;
+      const neckW = 10;
+      const neckH = 12;
+      // 玻璃壁
+      vial.lineStyle(1.5, tint, 0.5);
+      vial.strokeRoundedRect(-bodyW / 2, -bodyH, bodyW, bodyH, { tl: 5, tr: 5, bl: 9, br: 9 });
+      vial.strokeRect(-neckW / 2, -bodyH - neckH, neckW, neckH + 1);
+      // 液面
+      const liquidTop = -bodyH * 0.52;
+      vial.fillStyle(tint, 0.16);
+      vial.fillRoundedRect(-bodyW / 2 + 3, liquidTop, bodyW - 6, bodyH * 0.52 - 3, { tl: 2, tr: 2, bl: 7, br: 7 });
+      vial.lineStyle(1.5, tint, 0.7);
+      vial.lineBetween(-bodyW / 2 + 3, liquidTop, bodyW / 2 - 3, liquidTop);
+      // 高光
+      vial.lineStyle(1, 0xffffff, 0.35);
+      vial.lineBetween(-bodyW / 2 + 5, -bodyH + 6, -bodyW / 2 + 5, -bodyH * 0.34);
+      // 瓶口的一小段冷光
+      vial.fillStyle(tint, 0.35);
+      vial.fillCircle(0, -bodyH - neckH - 2, 2.5);
+      vial.setPosition(x, y);
       this.tweens.add({
-        targets: deco,
-        y: y + 5,
-        alpha: { from: 0.28, to: 0.45 },
-        angle: { from: -5, to: 5 },
-        duration: Phaser.Math.Between(2600, 4600),
+        targets: vial,
+        y: y - 4,
+        alpha: { from: 0.42, to: 0.56 },
+        duration: Phaser.Math.Between(2600, 4200),
         yoyo: true,
         repeat: -1,
-        delay: i * 200,
+        delay: i * 260,
         ease: 'Sine.inOut'
       });
-      decoPts.push({ x, y });
     }
   }
 
@@ -589,28 +601,63 @@ export class LobbyScene extends Phaser.Scene {
       const station = this.add.graphics().setDepth(depthFromXZ(scr.depth, 1));
       const W = 86;
       const H = 150;
-      // 接地影（扁平合理，作用是让机身不像悬空）
-      station.fillStyle(0x000000, 0.3);
-      station.fillEllipse(scr.x, scr.y + 2, W * 1.35, 26);
-      // 机身：圆角竖立矩形，深色底 + 功能色描边
-      station.fillStyle(0x102f43, 0.95);
-      station.fillRoundedRect(scr.x - W / 2, scr.y - H, W, H, { tl: 10, tr: 10, bl: 5, br: 5 });
-      station.lineStyle(3, color, 0.9);
-      station.strokeRoundedRect(scr.x - W / 2, scr.y - H, W, H, { tl: 10, tr: 10, bl: 5, br: 5 });
-      // 屏幕窗口：内部的亮面，读作「这台机器在工作」
-      station.fillStyle(color, 0.16);
-      station.fillRoundedRect(scr.x - W * 0.34, scr.y - H * 0.88, W * 0.68, H * 0.46, { tl: 6, tr: 6, bl: 3, br: 3 });
+      const baseH = 24;
+      const baseY = scr.y - baseH;
+      // 接地影
+      station.fillStyle(0x000000, 0.32);
+      station.fillEllipse(scr.x, scr.y + 2, W * 1.4, 24);
+      // 底座：一圈外扩的台，带一条亮顶边——先给出「落地」的体量
+      station.fillStyle(0x0a1c2b, 0.98);
+      station.fillRoundedRect(scr.x - W * 0.58, baseY, W * 1.16, baseH, { tl: 4, tr: 4, bl: 6, br: 6 });
       station.lineStyle(1.5, color, 0.55);
-      station.strokeRoundedRect(scr.x - W * 0.34, scr.y - H * 0.88, W * 0.68, H * 0.46, { tl: 6, tr: 6, bl: 3, br: 3 });
-      // 底座横条 + 顶部信号灯
-      station.fillStyle(color, 0.28);
-      station.fillRect(scr.x - W * 0.42, scr.y - 20, W * 0.84, 4);
-      station.fillStyle(color, 0.9);
-      station.fillCircle(scr.x, scr.y - H - 7, 4.5);
+      station.strokeRoundedRect(scr.x - W * 0.58, baseY, W * 1.16, baseH, { tl: 4, tr: 4, bl: 6, br: 6 });
+      station.lineStyle(2, color, 0.9);
+      station.lineBetween(scr.x - W * 0.52, baseY + 1, scr.x + W * 0.52, baseY + 1);
+      // 机身：深色立柜
+      station.fillStyle(0x0c2435, 0.98);
+      station.fillRoundedRect(scr.x - W / 2, scr.y - H, W, H - baseH, { tl: 8, tr: 8, bl: 3, br: 3 });
+      // 右侧面：一条窄的暗面，读作「柜体有厚度」
+      station.fillStyle(0x061521, 0.85);
+      station.fillRect(scr.x + W / 2 - 7, scr.y - H + 8, 7, H - baseH - 10);
+      // 顶盖：亮一档 + 描边，给顶部一条明确的高光
+      station.fillStyle(color, 0.20);
+      station.fillRoundedRect(scr.x - W / 2 - 4, scr.y - H - 7, W + 8, 12, { tl: 6, tr: 6, bl: 2, br: 2 });
+      station.lineStyle(1.5, color, 0.8);
+      station.strokeRoundedRect(scr.x - W / 2 - 4, scr.y - H - 7, W + 8, 12, { tl: 6, tr: 6, bl: 2, br: 2 });
+      // 机身外框
+      station.lineStyle(2.5, color, 0.85);
+      station.strokeRoundedRect(scr.x - W / 2, scr.y - H, W, H - baseH, { tl: 8, tr: 8, bl: 3, br: 3 });
+      // 屏幕：凹面（先深色底，再内描边，再两条扫描线）
+      const sx = scr.x - W * 0.33;
+      const sy = scr.y - H * 0.88;
+      const sw = W * 0.66;
+      const sh = H * 0.42;
+      station.fillStyle(0x041018, 0.95);
+      station.fillRoundedRect(sx, sy, sw, sh, { tl: 5, tr: 5, bl: 3, br: 3 });
+      station.fillStyle(color, 0.12);
+      station.fillRoundedRect(sx + 3, sy + 3, sw - 6, sh - 6, { tl: 4, tr: 4, bl: 2, br: 2 });
+      station.lineStyle(1.5, color, 0.6);
+      station.strokeRoundedRect(sx, sy, sw, sh, { tl: 5, tr: 5, bl: 3, br: 3 });
+      station.lineStyle(1, color, 0.28);
+      station.lineBetween(sx + 4, sy + sh * 0.36, sx + sw - 4, sy + sh * 0.36);
+      station.lineBetween(sx + 4, sy + sh * 0.66, sx + sw - 4, sy + sh * 0.66);
+      // 柜体下方的散热格栅 + 两颗铆钉（细节，但每台都一致）
+      station.lineStyle(1.5, color, 0.35);
+      for (let i = 0; i < 3; i += 1) {
+        station.lineBetween(scr.x - W * 0.26, scr.y - 52 + i * 6, scr.x + W * 0.26, scr.y - 52 + i * 6);
+      }
+      station.fillStyle(color, 0.5);
+      station.fillCircle(scr.x - W * 0.36, scr.y - baseH - 8, 2);
+      station.fillCircle(scr.x + W * 0.36, scr.y - baseH - 8, 2);
+      // 顶部信号灯 + 光晕
+      station.fillStyle(color, 0.16);
+      station.fillCircle(scr.x, scr.y - H - 22, 12);
+      station.fillStyle(color, 0.95);
+      station.fillCircle(scr.x, scr.y - H - 22, 4.5);
 
       // 站点图标：**1:1** 嵌在屏幕里（不再压扁）
       const iconSize = W * 0.62;
-      const stationIcon = this.add.image(scr.x, scr.y - H * 0.64, point.icon)
+      const stationIcon = this.add.image(scr.x, sy + sh / 2, point.icon)
         .setOrigin(0.5)
         .setDisplaySize(iconSize, iconSize)
         .setTint(color)
@@ -618,7 +665,7 @@ export class LobbyScene extends Phaser.Scene {
         .setDepth(depthFromXZ(scr.depth, 2));
       this.tweens.add({
         targets: stationIcon,
-        y: scr.y - H * 0.64 - 4,
+        y: sy + sh / 2 - 3,
         duration: 1800,
         yoyo: true,
         repeat: -1,

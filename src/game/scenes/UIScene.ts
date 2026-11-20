@@ -81,6 +81,8 @@ interface GameSceneRef {
   enemies: { view: { visible: boolean; x: number; y: number } }[];
   boss: { view: { visible: boolean; x: number; y: number }; phase: number; config: { name: string; color: number } } | null;
   roomDoors: { x: number; y: number; target: RoomDef }[];
+  /** 祝福交互点（掉落/祭坛）：屏外时给一支金色小箭头，和出口门同一套指示器。 */
+  boonPickup?: { glow: { visible: boolean; x: number; y: number } } | null;
   scene: Phaser.Scenes.ScenePlugin;
   /** 熔毁倒计时剩余秒数（温度 <95 时恒为满值 15，UI 据此判断是否显示读秒）。 */
   meltdownSecondsLeft?: number;
@@ -964,6 +966,12 @@ export class UIScene extends Phaser.Scene {
     for (const door of gs.roomDoors) {
       const theme = ROOM_THEMES[door.target.type];
       plot(door.x, door.y, theme.boundary, 8, true, 0.85);
+    }
+    // 祝福交互点（用户 m05393）：与出口门同源的屏外指示。
+    // 用金色三角而不是菱形——形状区分「可拾取」与「可离开」，
+    // 颜色沿用祝福卡片的金色（0xfde047），玩家不用读文字也知道往哪走。
+    if (gs.boonPickup && gs.boonPickup.glow.visible) {
+      plot(gs.boonPickup.glow.x, gs.boonPickup.glow.y, 0xfde047, 9, false, 0.92);
     }
   }
 

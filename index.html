@@ -1127,6 +1127,25 @@
           linear-gradient(170deg, var(--card-color, var(--cr-accent)) 0%, transparent 55%, var(--card-color, var(--cr-accent)) 100%) border-box;
       }
       .card-name, .card-desc, .card-rarity { font-variant-numeric: tabular-nums; }
+      /* 祝福卡可读性（v0.2.58）：旧版卡宽 220、正文 12px，在 1280 宽的横屏上
+         三张挤在 720px 里，读起来像脚注。加宽容器、放大正文与名称，并让描述
+         用 1.55 行高——玩家要在 1 秒内比较三张卡的差异。 */
+      #upgrade-cards { width: min(940px, 94vw); gap: 1.125rem; }
+      .upgrade-card {
+        flex: 1 1 260px; max-width: 300px; min-width: 200px;
+        padding: 1.25rem 18px 16px; gap: 0.625rem;
+      }
+      .card-name { font-size: 1.1875rem; letter-spacing: .01em; }
+      .card-desc { font-size: 0.875rem; line-height: 1.55; color: #c3d6e2; }
+      .card-rarity { font-size: 0.6875rem; letter-spacing: .06em; }
+      .card-slot-icon { font-size: 1.375rem; opacity: .75; }
+      @media (orientation: landscape) and (max-height: 520px) {
+        #upgrade-cards { width: min(92vw, 900px); gap: 0.625rem; }
+        .upgrade-card { flex: 1 1 0; max-width: none; min-width: 0; padding: 0.75rem 10px 10px; gap: 0.25rem; }
+        .card-name { font-size: 0.9375rem; }
+        .card-desc { font-size: 0.75rem; line-height: 1.45; }
+      }
+
       /* ===== 启动屏：实验室全息氛围 ===== */
       /* 末层必须是实色：此前写 var(--cr-bg-0)，而该令牌在本文件里是自引用
          （计算后为透明），导致整条 background 简写失效 → 遮罩没有底色。
@@ -2767,6 +2786,7 @@
         gap: var(--cr-sp-3); padding: var(--cr-sp-6) var(--cr-sp-4);
         background: rgba(3,8,14,.86);
       }
+      #upgrade-overlay.show { animation: cr-overlay-in .26s var(--cr-ease-out) both; }
       #upgrade-title {
         display: inline-flex; align-items: center; gap: var(--cr-sp-2);
         font-size: var(--cr-fs-t0); font-weight: 600; letter-spacing: .18em;
@@ -2788,8 +2808,18 @@
         background: linear-gradient(160deg, rgba(12,24,38,.96), rgba(6,13,22,.98));
         cursor: pointer; text-align: left; align-items: flex-start;
         transition: border-color var(--cr-d-press), transform var(--cr-d-press), background var(--cr-d-press);
-        animation: none;
+        /* 用户 m05393「祝福交互弹出动画似乎没有了」：P2 重写时把老 card-in 关掉后忘了补。
+           重新给逐张入场（0.42s，三张错开 40ms），选中态的 card-selected 仍会覆盖它。 */
+        animation: cr-card-in .42s var(--cr-ease-out) both;
       }
+      .upgrade-card:nth-child(1) { animation-delay: 40ms; }
+      .upgrade-card:nth-child(2) { animation-delay: 90ms; }
+      .upgrade-card:nth-child(3) { animation-delay: 140ms; }
+      @keyframes cr-card-in {
+        from { opacity: 0; transform: translateY(16px) scale(.985); }
+        to { opacity: 1; transform: translateY(0) scale(1); }
+      }
+      @keyframes cr-overlay-in { from { opacity: 0; } to { opacity: 1; } }
       .upgrade-card::before {
         content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 2px;
         background: var(--card-color, var(--cr-accent)); opacity: .8;

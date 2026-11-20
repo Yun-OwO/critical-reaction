@@ -732,7 +732,11 @@ export function mountMenuUi(game: Phaser.Game): void {
     uiAudio = new AudioDirector({ scene: host, maxVoices: 8 });
     uiAudio.unlock();
     // 全局 UI 音效：显式按键 + 委托层的兜底（见 src/ui/uiSound.ts）
-    setUiSoundSink(uiAudio);
+    const director = uiAudio;
+    setUiSoundSink({
+      play: (options) => director.play(options),
+      unlock: () => director.unlock()
+    });
     attachUiSoundLayer();
   }
   const mobile = isMobile();

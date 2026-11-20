@@ -18,6 +18,12 @@
 /** 与 AudioDirector 的最小契约（避免把 Phaser 类型带进这个纯 DOM 模块）。 */
 export interface UiSoundSink {
   play(options: { event: string; volume: number; local: boolean }): unknown;
+  /**
+   * 手势解锁（可选）。移动端 WebView 的 AudioContext 只在真实手势里才能
+   * resume；mountMenuUi 构造时的 unlock 发生在页面加载、没有手势上下文，
+   * 之后如果不补一次，整轮 UI 音效都是静音（用户 2026-11-20「移动设备仍未听见音效」）。
+   */
+  unlock?(): void;
 }
 
 const CLICK_MIN_GAP_MS = 45;
@@ -122,6 +128,8 @@ export function attachUiSoundLayer(): void {
     'pointerdown',
     (event) => {
       if (!sink) return;
+      // 每次按下都补一次解锁：已解锁时是 no-op，未解锁时这是唯一的手势机会。
+      sink.unlock?.();
       const el = resolveTarget(event.target);
       if (!el || isSilent(el)) return;
       const tone = classifyUiTarget(el);

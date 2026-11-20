@@ -117,103 +117,181 @@ export function createStation(
   const iconSize = spec.iconSize ?? 34;
   const { x, y } = spec;
 
-  // 1) 地台：等距椭圆，2:1，和地图菱形同源
-  const pad = scene.add.ellipse(x, y + height * 0.46, width * 1.7, height * 0.8, tone.main, 0.1)
+  // 等距台座几何：顶面是 2:1 菱形（与地板同源），侧面有厚度。
+  const halfW = width / 2;
+  const halfH = width / 4;          // 2:1，菱形在等距投影里就是 2:1
+  const bodyH = height * 0.52;      // 侧面厚度
+  const topY = y - height * 0.1;    // 顶面中心
+  const leftShade = shade(tone.main, 0.42);
+  const rightShade = shade(tone.main, 0.66);
+  const topShade = shade(tone.main, 0.90);
+
+  // 1) 落地光 + 接触影：先有「站得住」的证据，再加体积。
+  const pad = scene.add.ellipse(x, topY + halfH + bodyH * 0.55, width * 1.55, width * 0.62, tone.main, 0.09)
     .setBlendMode(Phaser.BlendModes.ADD)
+    .setDepth(3);
+  const shadow = scene.add.ellipse(x, topY + halfH + bodyH * 0.5, width * 0.92, width * 0.34, 0x02060c, 0.55)
     .setDepth(4);
 
-  // 4a) 外圈刻度：四角短线，等于「这是个装置」的括号
+  // 2) 台座本体：一个三面可见的棱柱（顶面菱形 + 左/右两个侧面），不是「一张卡片」。
+  const body = scene.add.graphics().setDepth(6);
+  const drawBody = (used: boolean): void => {
+    const main = used ? 0x64748b : tone.main;
+    const l = used ? 0x1f2a36 : leftShade;
+    const r = used ? 0x27333f : rightShade;
+    const t = used ? 0x33404d : topShade;
+    body.clear();
+    // 左前侧面
+    body.fillStyle(l, used ? 0.5 : 0.62);
+    body.fillPoints([
+      new Phaser.Math.Vector2(x - halfW, topY),
+      new Phaser.Math.Vector2(x, topY + halfH),
+      new Phaser.Math.Vector2(x, topY + halfH + bodyH),
+      new Phaser.Math.Vector2(x - halfW, topY + bodyH),
+    ], true);
+    // 右前侧面
+    body.fillStyle(r, used ? 0.42 : 0.5);
+    body.fillPoints([
+      new Phaser.Math.Vector2(x, topY + halfH),
+      new Phaser.Math.Vector2(x + halfW, topY),
+      new Phaser.Math.Vector2(x + halfW, topY + bodyH),
+      new Phaser.Math.Vector2(x, topY + halfH + bodyH),
+    ], true);
+    // 顶面
+    body.fillStyle(t, used ? 0.10 : 0.16);
+    body.fillPoints([
+      new Phaser.Math.Vector2(x, topY - halfH),
+      new Phaser.Math.Vector2(x + halfW, topY),
+      new Phaser.Math.Vector2(x, topY + halfH),
+      new Phaser.Math.Vector2(x - halfW, topY),
+    ], true);
+    // 描边：外轮廓 + 顶面高光边（一条亮线就能读出「棱」）
+    body.lineStyle(1.5, main, used ? 0.45 : 0.95);
+    body.strokePoints([
+      new Phaser.Math.Vector2(x, topY - halfH),
+      new Phaser.Math.Vector2(x + halfW, topY),
+      new Phaser.Math.Vector2(x + halfW, topY + bodyH),
+      new Phaser.Math.Vector2(x, topY + halfH + bodyH),
+      new Phaser.Math.Vector2(x - halfW, topY + bodyH),
+      new Phaser.Math.Vector2(x - halfW, topY),
+    ], true, true);
+    body.lineStyle(1, used ? 0x64748b : tone.light, used ? 0.25 : 0.8);
+    body.strokePoints([
+      new Phaser.Math.Vector2(x, topY - halfH),
+      new Phaser.Math.Vector2(x + halfW, topY),
+      new Phaser.Math.Vector2(x, topY + halfH),
+      new Phaser.Math.Vector2(x - halfW, topY),
+    ], true, true);
+    // 顶面中缝：把顶面分成两块，进一步提示「这是一个有朝向的台」
+    body.lineStyle(1, main, used ? 0.2 : 0.35);
+    body.lineBetween(x - halfW, topY, x + halfW, topY);
+  };
+  drawBody(false);
+
+  // 3) 四角刻度（交互语义的括号）
   const tickLen = 10;
-  const tickGfx = scene.add.graphics().setDepth(6);
-  tickGfx.lineStyle(2, tone.light, 0.72);
-  const hw = width / 2 + 6;
-  const hh = height / 2 + 6;
+  const tickGfx = scene.add.graphics().setDepth(7);
+  const hw = halfW + 8;
+  const hh = bodyH + halfH + 10;
+  const tickTop = topY - halfH;
   if (spec.ticks !== false) {
+    tickGfx.lineStyle(2, tone.light, 0.62);
+    const pts: Array<[number, number]> = [[-1, -1], [1, -1], [-1, 1], [1, 1]];
     if (spec.shape === 'circle') {
-      // 圆形台座的四角刻度沿 45° 放，保持「括号」语义又不切到圆边
-      const r = width / 2 + 7;
-      const d = Math.SQRT1_2;
-      for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) {
-        const cx = x + sx * r * d;
-        const cy = y + sy * r * d;
-        // 每条刻度垂直于半径方向，读起来像一圈短划线
-        const tx = sx * d, ty = sy * d;
-        tickGfx.lineBetween(cx - tx * tickLen * 0.5 - ty * tickLen * 0.5, cy - ty * tickLen * 0.5 + tx * tickLen * 0.5,
-          cx + tx * tickLen * 0.5 + ty * tickLen * 0.5, cy + ty * tickLen * 0.5 - tx * tickLen * 0.5);
+      const r = Math.max(hw, hh);
+      for (const [sx, sy] of pts) {
+        const cx = x + sx * r * 0.72;
+        const cy = tickTop + hh * 0.55 + sy * r * 0.72;
+        tickGfx.lineBetween(cx - 5, cy - 5, cx + 5, cy + 5);
       }
     } else {
-      for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) {
-        tickGfx.lineBetween(x + sx * hw, y + sy * hh, x + sx * (hw - tickLen), y + sy * hh);
-        tickGfx.lineBetween(x + sx * hw, y + sy * hh, x + sx * hw, y + sy * (hh - tickLen));
+      for (const [sx, sy] of pts) {
+        const cx = x + sx * hw;
+        const cy = tickTop + hh * 0.55 + sy * hh * 0.62;
+        tickGfx.lineBetween(cx, cy, cx - sx * tickLen, cy);
+        tickGfx.lineBetween(cx, cy, cx, cy - sy * tickLen);
       }
     }
   }
 
-  // 2) 台座：外描边（主体色）+ 内描边（提亮色）+ 极低填充
-  const view: StationShapeObject = spec.shape === 'circle'
-    ? scene.add.circle(x, y, width / 2, tone.main, 0.16).setStrokeStyle(3, tone.main, 1).setDepth(6)
-    : scene.add.rectangle(x, y, width, height, tone.main, 0.1).setStrokeStyle(2, tone.main, 0.92).setDepth(6);
-  const inner: StationShapeObject = spec.shape === 'circle'
-    ? scene.add.circle(x, y, width / 2 - 8, tone.light, 0).setStrokeStyle(1, tone.light, 0.42).setDepth(6)
-    : scene.add.rectangle(x, y, width - 16, height - 16, tone.light, 0).setStrokeStyle(1, tone.light, 0.42).setDepth(6);
-
-  // 3) 图标
+  // 4) 图标站在顶面之上（不是贴在卡片里）
+  const iconY = topY - iconSize * 0.34;
   const icon = spec.customIcon
-    ? spec.customIcon(scene, x, y - 2, iconSize, tone.main)
-    : scene.add.image(x, y - 2, iconTextureKey(spec.icon ?? 'core'))
+    ? spec.customIcon(scene, x, iconY, iconSize, tone.main)
+    : scene.add.image(x, iconY, iconTextureKey(spec.icon ?? 'core'))
       .setTint(tone.main)
       .setDisplaySize(iconSize, iconSize)
-      .setDepth(7);
-  if ('setDepth' in icon) (icon as Phaser.GameObjects.Image).setDepth(7);
+      .setDepth(8);
+  if ('setDepth' in icon) (icon as Phaser.GameObjects.Image).setDepth(8);
 
-  // 4b) 状态灯：右上角小点，呼吸
-  const lamp = scene.add.circle(x + hw - 8, y - hh + 8, 3, tone.light, 0.9)
+  // 5) 状态灯：顶面右前角的一颗菱形指示灯 + 光晕
+  const lampX = x + halfW * 0.62;
+  const lampY = topY + halfH * 0.18;
+  const lampGlow = scene.add.circle(lampX, lampY, 7, tone.light, 0.12)
     .setBlendMode(Phaser.BlendModes.ADD)
     .setDepth(7);
+  const lamp = scene.add.rectangle(lampX, lampY, 5, 5, tone.light, 0.95)
+    .setAngle(45)
+    .setDepth(8);
 
-  // 标签以「底边贴住台座上方」定位：两行文字的重心不能落在台座上，否则会压住描边
-  const label = scene.add.text(x, y - height / 2 - 14, spec.subtitle ? `${spec.title}\n${spec.subtitle}` : spec.title, {
+  // 6) 标签：底边贴住刻度顶端，两行（名称 [E] + 说明）
+  const label = scene.add.text(x, tickTop - 10, spec.subtitle ? `${spec.title}\n${spec.subtitle}` : spec.title, {
     color: tone.css,
     fontFamily: FONT_STACK,
     fontSize: '15px',
     align: 'center',
-  }).setOrigin(0.5, 1).setDepth(7);
-  // 地图底色本身有菱形纹理，纯色文字容易被吃掉；加一层同色系暗描边保证可读（不引入新色相）
+  }).setOrigin(0.5, 1).setDepth(9);
   label.setShadow(0, 1, '#03080e', 4, true, true);
 
+  // view 保留给旧调用方（换房清理/距离提示读 x,y），本身不可见
+  const view: StationShapeObject = scene.add.rectangle(x, y, width, height, tone.main, 0)
+    .setDepth(5)
+    .setAlpha(0);
+
   if (animate) {
-    animate.breathe(pad, { alphaFrom: 0.06, alphaTo: 0.2, scaleXFrom: 0.92, scaleXTo: 1.12, durationMs: 1500 });
-    animate.breathe(lamp, { alphaFrom: 0.45, alphaTo: 1, durationMs: 900 });
-    animate.float?.(icon, { distance: 5, durationMs: 1500 });
+    animate.breathe(pad, { alphaFrom: 0.05, alphaTo: 0.16, scaleXFrom: 0.94, scaleXTo: 1.08, durationMs: 1600 });
+    animate.breathe(lampGlow, { alphaFrom: 0.08, alphaTo: 0.22, durationMs: 900 });
+    animate.breathe(lamp, { alphaFrom: 0.55, alphaTo: 1, durationMs: 900 });
+    animate.float?.(icon, { distance: 4, durationMs: 1700 });
   }
 
   let used = false;
+  const setLabelAlpha = (alpha: number): void => { label.setAlpha(alpha); };
+
   return {
     x,
     y,
     view,
     label,
     icon,
-    objects: [pad, tickGfx, view, inner, icon, lamp, label],
+    objects: [pad, shadow, body, tickGfx, view, icon, lampGlow, lamp, label],
     setUsed(next: boolean) {
       used = next;
-      const dim = 0x64748b;
-      if (view instanceof Phaser.GameObjects.Arc) {
-        view.setStrokeStyle(3, used ? dim : tone.main, used ? 0.5 : 1);
-        view.setFillStyle(used ? 0x1e293b : tone.main, used ? 0.22 : 0.16);
-      } else {
-        view.setStrokeStyle(2, used ? dim : tone.main, used ? 0.5 : 0.92);
-        view.setFillStyle(used ? 0x1e293b : tone.main, used ? 0.16 : 0.1);
-      }
-      if ('setTint' in icon) (icon as Phaser.GameObjects.Image).setTint(used ? dim : tone.main);
-      (icon as Phaser.GameObjects.Image & { setAlpha?: (a: number) => unknown }).setAlpha?.(used ? 0.42 : 1);
-      lamp.setFillStyle(used ? 0x475569 : tone.light, used ? 0.5 : 0.9);
-      tickGfx.setAlpha(used ? 0.35 : 1);
+      drawBody(used);
+      if ('setTint' in icon) (icon as Phaser.GameObjects.Image).setTint(used ? 0x64748b : tone.main);
+      (icon as Phaser.GameObjects.Image & { setAlpha?: (a: number) => unknown }).setAlpha?.(used ? 0.45 : 1);
+      lamp.setFillStyle(used ? 0x475569 : tone.light, used ? 0.5 : 0.95);
+      lampGlow.setFillStyle(used ? 0x475569 : tone.light, used ? 0.04 : 0.12);
+      tickGfx.setAlpha(used ? 0.3 : 1);
+      pad.setAlpha(used ? 0.03 : 0.09);
       label.setAlpha(used ? 0.45 : 1);
     },
     setNear(near: boolean) {
       if (used) return;
-      label.setAlpha(near ? 1 : 0.55);
+      setLabelAlpha(near ? 1 : 0.55);
+      tickGfx.setAlpha(near ? 1 : 0.62);
+      body.setAlpha(near ? 1 : 0.86);
+      if ('setScale' in icon && near) {
+        // 靠近时图标微微抬起，给出「可按」的前置反馈（不改尺寸，避免抖动）
+        (icon as Phaser.GameObjects.Image).setScale((icon as Phaser.GameObjects.Image).scaleX);
+      }
     },
   };
+}
+
+function shade(color: number, k: number): number {
+  const r = Math.round(((color >> 16) & 0xff) * k);
+  const g = Math.round(((color >> 8) & 0xff) * k);
+  const b = Math.round((color & 0xff) * k);
+  return (r << 16) | (g << 8) | b;
 }
