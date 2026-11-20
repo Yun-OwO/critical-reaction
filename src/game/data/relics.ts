@@ -96,7 +96,7 @@ export const relicDefs: RelicDef[] = [
   {
     id: 'r01',
     name: '电子心脏',
-    icon: '❤️',
+    icon: 'relicHeart',
     description: '每击败一个敌人，恢复0.5生命',
     rarity: 'common',
     color: 0xff5c7a,
@@ -110,7 +110,7 @@ export const relicDefs: RelicDef[] = [
   {
     id: 'r02',
     name: '共价键手套',
-    icon: '🧤',
+    icon: 'relicGlove',
     description: '攻击速度+15%',
     rarity: 'common',
     color: 0xfbbf24,
@@ -124,7 +124,7 @@ export const relicDefs: RelicDef[] = [
   {
     id: 'r03',
     name: '催化剂碎片',
-    icon: '⚗️',
+    icon: 'relicShard',
     description: '技能冷却-20%',
     rarity: 'common',
     color: 0xa78bfa,
@@ -138,7 +138,7 @@ export const relicDefs: RelicDef[] = [
   {
     id: 'r04',
     name: '轨道稳定器',
-    icon: '🛡️',
+    icon: 'relicOrbit',
     description: '护盾上限+50',
     rarity: 'rare',
     color: 0x67e8f9,
@@ -152,7 +152,7 @@ export const relicDefs: RelicDef[] = [
   {
     id: 'r05',
     name: '电子加速器',
-    icon: '⚡',
+    icon: 'relicBolt',
     description: '移动速度+20%',
     rarity: 'rare',
     color: 0xfde047,
@@ -166,7 +166,7 @@ export const relicDefs: RelicDef[] = [
   {
     id: 'r06',
     name: '氧化催化剂',
-    icon: '🔥',
+    icon: 'relicFlame',
     description: '氧化伤害+30%',
     rarity: 'rare',
     color: 0xef4444,
@@ -180,7 +180,7 @@ export const relicDefs: RelicDef[] = [
   {
     id: 'r07',
     name: '还原稳定器',
-    icon: '❄️',
+    icon: 'relicFrost',
     description: '还原伤害+30%',
     rarity: 'rare',
     color: 0x22c55e,
@@ -194,7 +194,7 @@ export const relicDefs: RelicDef[] = [
   {
     id: 'r08',
     name: '量子共振器',
-    icon: '🌀',
+    icon: 'relicResonance',
     description: '暴击率+10%',
     rarity: 'legendary',
     color: 0xf97316,
@@ -208,7 +208,7 @@ export const relicDefs: RelicDef[] = [
   {
     id: 'r09',
     name: '价电子护盾',
-    icon: '🔰',
+    icon: 'relicShield',
     description: '受到伤害时，30%概率反弹50%伤害',
     rarity: 'legendary',
     color: 0x8b5cf6,
@@ -222,7 +222,7 @@ export const relicDefs: RelicDef[] = [
   {
     id: 'r10',
     name: '反应核心',
-    icon: '💎',
+    icon: 'relicCore',
     description: '价电子上限+2',
     rarity: 'legendary',
     color: 0xfbbf24,
@@ -236,7 +236,7 @@ export const relicDefs: RelicDef[] = [
   {
     id: 'r11',
     name: '活化电极',
-    icon: '🔋',
+    icon: 'relicElectrode',
     description: '自由电子上限+1',
     rarity: 'common',
     color: 0x38bdf8,
@@ -250,7 +250,7 @@ export const relicDefs: RelicDef[] = [
   {
     id: 'r12',
     name: '隔膜电解槽',
-    icon: '🧪',
+    icon: 'relicCell',
     description: '背包容量+2（负载更轻）',
     rarity: 'rare',
     color: 0x2dd4bf,

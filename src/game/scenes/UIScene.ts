@@ -976,10 +976,12 @@ export class UIScene extends Phaser.Scene {
    * 一律只走 pulseHud，不写字——否则一句话会把当前定位覆盖掉。
    */
   private setLocation(text: string): void {
-    const wave = /^⚡\s*(波\s*\d+\/\d+)\s*·/.exec(text);
+    // 波次横幅形如「第 2/3 波 · 还原层」：只取「波」这一段做后缀，层·房间由 refresh() 每帧给出。
+    // 旧写法依赖前缀 ⚡（emoji，用户 m04367 已清掉），改为按「第 N/M 波」解析。
+    const wave = /第\s*(\d+)\/(\d+)\s*波/.exec(text);
     if (wave) {
-      this.locationSuffix = wave[1];
-      return; // 波次只更新后缀，层·房间由 refresh() 每帧给出
+      this.locationSuffix = `波 ${wave[1]}/${wave[2]}`;
+      return;
     }
     if (/通道开启|撤离|通关/.test(text)) return; // 事件类：只脉冲，不覆盖定位
     this.locationSuffix = '';

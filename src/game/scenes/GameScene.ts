@@ -758,7 +758,7 @@ export class GameScene extends Phaser.Scene {
           const def = getGear(g.id);
           if (!def) return '';
           const meta = GEAR_RARITY_META[def.rarity];
-          return `<span class="report-gear${g.lost ? ' lost' : ''}" style="--gc:${meta.color}">${def.icon} ${def.name}${g.lost ? ' ✕' : ''}</span>`;
+          return `<span class="report-gear${g.lost ? ' lost' : ''}" style="--gc:${meta.color}">${iconSvg(resolveIconName(def.icon), 15)} ${def.name}${g.lost ? ' ✕' : ''}</span>`;
         }).join('');
     panel.style.setProperty('--rc', colorHex);
     panel.innerHTML = `
@@ -2781,7 +2781,7 @@ export class GameScene extends Phaser.Scene {
       this.telegraphSpawn(def, pos.x, pos.y, Math.round(def.baseHp * hpScale), def.baseSpeed + speedBonus, cfg.elite ?? false);
     }
     const layerStr = getLayerName(room.layer);
-    this.showRoomBanner(`⚡ 波 ${waveIdx + 1}/${room.waves.length} · ${layerStr}`, '#FDE047');
+    this.showRoomBanner(`第 ${waveIdx + 1}/${room.waves.length} 波 · ${layerStr}`, '#FDE047');
   }
 
   /** 敌人生成预告：红色菱形标记 0.7s 后实体化（最佳实践：危险可预判） */
@@ -2967,13 +2967,13 @@ export class GameScene extends Phaser.Scene {
 
       // 强化预览：同祝福已装备且未满级时，展示强化后的效果数值
       let desc = formatBoonDesc(boon, weaponType);
-      let replaceHtml = equipped ? `<div class="card-replace">⚠ 替换 ${slotName}：${equipped.name}</div>` : '';
+      let replaceHtml = equipped ? `<div class="card-replace">替换 ${slotName}：${equipped.name}</div>` : '';
       if (sameId) {
         if (sameId.level < 2) {
           const nextLevel = sameId.level + 1;
           const nextVal = this.boonRarityValue(boon, nextLevel);
           desc = formatBoonDesc({ ...boon, rarityScale: { ...boon.rarityScale, [boon.rarity]: nextVal } }, weaponType);
-          replaceHtml = `<div class="card-replace" style="color:#5CFFB1">⬆ 强化 ${boon.name} → Lv.${nextLevel + 1}</div>`;
+          replaceHtml = `<div class="card-replace" style="color:#5CFFB1">强化 ${boon.name} → Lv.${nextLevel + 1}</div>`;
         } else {
           replaceHtml = `<div class="card-replace" style="color:#94a3b8">${boon.name} 已满级</div>`;
         }
@@ -3762,7 +3762,7 @@ export class GameScene extends Phaser.Scene {
     }
     if (this.merchant) {
       // 货架：4 个独立可交互展台，走到跟前才亮起来，按 E 买这一格
-      this.merchant.title.setText(`⚗ 诡商 · 持有 ${gameState.coupons} 样本`);
+      this.merchant.title.setText(`诡商 · 持有 ${gameState.coupons} 样本`);
       for (const stand of this.merchant.stands) {
         if (stand.bought) continue;
         const near = Phaser.Math.Distance.Between(this.player.x, this.player.y, stand.view.x, stand.view.y) < 130;
@@ -3914,9 +3914,8 @@ export class GameScene extends Phaser.Scene {
       .setBlendMode(Phaser.BlendModes.ADD).setDepth(5);
     this.roomProps.push(glow);
     this.tweens.add({ targets: glow, alpha: { from: 0.1, to: 0.24 }, scaleX: { from: 0.9, to: 1.18 }, duration: 1400, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
-    const icon = this.add.text(pos.x, pos.y - 4, '▤', {
-      color: '#67E8F9', fontFamily: FONT_STACK, fontSize: '30px'
-    }).setOrigin(0.5).setDepth(7);
+    const icon = this.add.image(pos.x, pos.y - 4, iconTextureKey('terminal'))
+      .setTint(0x67e8f9).setDisplaySize(32, 32).setDepth(7);
     this.roomProps.push(icon);
     const label = this.add.text(pos.x, pos.y - 64, '实验日志 [E]\n未知事件', {
       color: '#67E8F9', fontFamily: FONT_STACK, fontSize: '16px', align: 'center'
@@ -4260,7 +4259,7 @@ export class GameScene extends Phaser.Scene {
       },
       { count: 4, spreadX: 80, distance: 34, durationMs: 1400, staggerMs: 380 }
     );
-    const label = this.add.text(pos.x, pos.y - 56, '🧰 宝箱 [E]', {
+    const label = this.add.text(pos.x, pos.y - 56, '宝箱 [E]', {
       color: '#FDE047', fontFamily: FONT_STACK, fontSize: '18px'
     }).setOrigin(0.5).setDepth(7);
     this.roomProps.push(label);
@@ -4304,7 +4303,7 @@ export class GameScene extends Phaser.Scene {
     this.roomProps.push(beam);
 
     // 提示文字
-    const label = this.add.text(pos.x, pos.y - 60, special ? '✦ 觉醒祝福 [E]' : '祝福 [E]', {
+    const label = this.add.text(pos.x, pos.y - 60, special ? '觉醒祝福 [E]' : '祝福 [E]', {
       color: school.light, fontFamily: FONT_STACK, fontSize: special ? '18px' : '16px'
     }).setOrigin(0.5).setDepth(13).setAlpha(0);
     this.roomProps.push(label);
@@ -4538,12 +4537,11 @@ export class GameScene extends Phaser.Scene {
       .setBlendMode(Phaser.BlendModes.ADD).setDepth(5);
     this.roomProps.push(platform, glow, innerStroke);
     this.fxKit?.motif.breathe(glow, { alphaFrom: 0.1, alphaTo: 0.25, scaleXFrom: 0.9, scaleXTo: 1.2, durationMs: 1500 });
-    const icon = this.add.text(pos.x, pos.y - 4, '⚗', {
-      color: '#D8B4FE', fontFamily: FONT_STACK, fontSize: '30px'
-    }).setOrigin(0.5).setDepth(7);
+    const icon = this.add.image(pos.x, pos.y - 4, iconTextureKey('merchant'))
+      .setTint(0xd8b4fe).setDisplaySize(34, 34).setDepth(7);
     this.roomProps.push(icon);
     this.fxKit?.motif.float(icon, { distance: 8, durationMs: 1200 });
-    const title = this.add.text(pos.x, pos.y - 68, `⚗ 诡商 · 持有 ${gameState.coupons} 样本`, {
+    const title = this.add.text(pos.x, pos.y - 68, `诡商 · 持有 ${gameState.coupons} 样本`, {
       color: '#D8B4FE', fontFamily: FONT_STACK, fontSize: '16px', align: 'center'
     }).setOrigin(0.5).setDepth(7);
     this.roomProps.push(title);
@@ -4692,7 +4690,7 @@ export class GameScene extends Phaser.Scene {
         break;
       }
     }
-    if (this.merchant) this.merchant.title.setText(`⚗ 诡商 · 持有 ${gameState.coupons} 样本`);
+    if (this.merchant) this.merchant.title.setText(`诡商 · 持有 ${gameState.coupons} 样本`);
   }
 
   /** '#RRGGBB' / '#RGB' → 0xRRGGBB；粒子 tint 只接受数字，用于把原先传 CSS 色的调用点接过来。 */

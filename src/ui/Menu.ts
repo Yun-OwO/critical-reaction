@@ -12,6 +12,8 @@ import { gameState } from '../game/state/GameState';
 import { profileState, toggleRelic, equipDyePair, upgradeRelic, getRelicLevel, relicUpgradeCost, getWeaponLevel, getWeaponForm, upgradeWeapon, setWeaponForm, buyGear, getWarehouseCount, toggleGearSlot, unequipGearSlot } from '../game/state/ProfileState';
 import { MAX_WEAPON_LEVEL, weaponUpgradeCost, weapons } from '../game/data/weapons';
 import { GEAR_RARITY_META, GEAR_SLOTS, GEAR_SLOT_META, gearsForSlot, getGear, warehouseCount, type GearSlot } from '../game/data/gear';
+import { iconSvg, resolveIconName } from '../game/visual/iconPaths';
+import { attachRenderGate } from './renderGate';
 
 declare global {
   interface Window { __panelBackdropGate?: boolean }
@@ -377,7 +379,7 @@ function renderDyeWorkbench(): void {
   dyeWheelCleanup = () => { cleanups.forEach((fn) => fn()); dyeWheelCleanup = null; };
 }
 
-/* ── 遗物展示柜（2.5D 网格）────────────────── */
+/* ── 遗物展示柜（编号卡片网格）────────────────── */
 
 let selectedRelicId: string | null = null;
 
@@ -386,21 +388,16 @@ function relicHex(color: number): string {
 }
 
 /**
- * 2.5D 菱形网格坐标：index → 网格槽位。
- * 按 2:1 等距菱形铺开 10 个互不重叠的槽位（上-下-密 1/2/3/3/1），
- * 通过 --gx/--gz 注入，投影公式 left=50%+(Δgx*RX) / top=50%+(Σgx*RY)。
+ * 遗物柜（用户 m04367「布局非常混乱 / 不要 emoji」）：
+ *
+ * 旧实现是 2.5D 菱形磁贴 —— 54px 宽的盒子里塞「还原稳定器」这种五字名，
+ * 只能竖排成「还原/稳定/器」，而且菱形投影步长小，磁贴互相压住。
+ * 这里换成**正常的信息卡网格**：左侧一枚几何 SVG 图标，右侧名称/效果/等级/操作
+ * 各占一行；菱形地板只留作背景纹理（`--relic-floor`），不再承担定位。
+ *
+ * 图标一律走 `iconSvg()`（`assets/icons/*.svg` 同一份路径数据）。
+ * 不再用 Emoji：不同平台会渲染成不同字形，且项目字体子集里根本没有这些码位。
  */
-function relicGridSlot(index: number): { gx: number; gz: number } {
-  const slots = [
-    { gx: 2, gz: 2 },     // 前排尖顶
-    { gx: 0, gz: 2 }, { gx: 2, gz: 0 },   // 前排左/右
-    { gx: -1, gz: 1 }, { gx: 0, gz: 0 }, { gx: 1, gz: -1 }, // 中排左/中/右
-    { gx: -2, gz: 0 }, { gx: -1, gz: -1 }, { gx: 0, gz: -2 }, // 后一排
-    { gx: -2, gz: -2 }  // 后排尖顶
-  ];
-  return slots[((index % 10) + 10) % 10];
-}
-
 function renderRelicPanel(): void {
   const content = element<HTMLElement>('relic-list-content');
   if (!content) return;
@@ -413,9 +410,7 @@ function renderRelicPanel(): void {
   // 但「每一档还剩几个槽」是玩家真正需要的信息）
   html += `<div class="relic-activebar">`;
   for (const r of ['common', 'rare', 'legendary'] as const) {
-    const full = usage[r] >= RELIC_SLOTS[r];
     html += `<span class="relic-active-pill${usage[r] > 0 ? ' on' : ''}">${getRarityLabel(r)} ${usage[r]}/${RELIC_SLOTS[r]}</span>`;
-    void full;
   }
   html += `<span class="relic-active-tip">样本 ${profileState.samples} · 可用样本升级遗物</span>`;
   html += '</div>';
@@ -425,56 +420,49 @@ function renderRelicPanel(): void {
   if (sets.length > 0) {
     html += '<div class="relic-activebar relic-sets">';
     for (const set of sets) {
-      html += `<span class="relic-active-pill on">⚛ ${set.name} · ${set.effect.description}</span>`;
+      html += `<span class="relic-active-pill on">${iconSvg('schoolCat', 14)} ${set.name} · ${set.effect.description}</span>`;
     }
     html += '</div>';
   }
 
-  // 2.5D 网格地面
   html += '<div class="relic-grid">';
-  relicDefs.forEach((def, i) => {
-    const slot = relicGridSlot(i);
+  relicDefs.forEach((def) => {
     const unlocked = isRelicUnlocked(def, progress);
     const isActive = activeIds.includes(def.id);
     const rarityHex = relicHex(getRarityColor(def.rarity));
     const rarityLabel = getRarityLabel(def.rarity);
     const level = getRelicLevel(def.id);
     const effect = getRelicEffect(def, level).description;
-
-    const stateCls = !unlocked ? 'locked' : isActive ? 'active' : 'idle';
+    const stateCls = !unlocked ? ' locked' : isActive ? ' active' : '';
     const selectCls = def.id === selectedRelicId ? ' selected' : '';
+    const canUpgrade = unlocked && level < 2;
 
-    html += `<button class="relic-slot ${stateCls}${selectCls}" data-relic-activate="${def.id}" style="
-      --gx:${slot.gx}; --gz:${slot.gz};
-      --rc:${rarityHex};">`;
-
-    html += `<span class="relic-plinth"></span>`;
-    if (!unlocked) {
-      // 锁定态：剪影 + 解锁进度
-      const pct = progressFor(def, progress);
-      html += `<span class="relic-locked-icon">🔒</span>`;
-      html += `<span class="relic-name">？？？</span>`;
-      html += `<span class="relic-progress"><i style="width:${Math.min(100, pct)}%"></i></span>`;
+    html += `<button class="relic-card${stateCls}${selectCls}${canUpgrade ? ' has-upgrade' : ''}" type="button" data-relic-activate="${def.id}" style="--rc:${rarityHex}">`;
+    html += `<span class="relic-card-icon">${
+      unlocked ? iconSvg(resolveIconName(def.icon), 30) : iconSvg('lock', 26)
+    }</span>`;
+    html += '<span class="relic-card-main">';
+    html += `<span class="relic-card-title"><b>${unlocked ? def.name : '未解锁'}</b>`;
+    if (unlocked) html += `<em class="relic-rarity" style="background:${rarityHex}">${rarityLabel}</em>`;
+    if (isActive) html += '<em class="relic-flag">已激活</em>';
+    html += '</span>';
+    if (unlocked) {
+      html += `<span class="relic-effect">${effect}</span>`;
+      html += `<span class="relic-meta">Lv.${level + 1} / 3${level < 2 ? '' : ' · 已满级'}</span>`;
     } else {
-      html += `<span class="relic-icon">${def.icon}</span>`;
-      html += `<span class="relic-name">${def.name}</span>`;
-      html += `<span class="relic-rarity" style="background:${rarityHex}">${rarityLabel}</span>`;
-      html += `<span class="relic-desc">Lv.${level + 1}/3</span>`;
-      if (isActive) html += '<span class="relic-active-flag">已激活</span>';
-      // 升级（样本消耗，最高 Lv.3）
-      if (level < 2) {
-        const cost = relicUpgradeCost(level);
-        const afford = profileState.samples >= cost;
-        html += `<span class="relic-upgrade${afford ? '' : ' disabled'}" data-relic-upgrade="${def.id}">升级 ${cost}样本</span>`;
-      }
+      const pct = Math.min(100, progressFor(def, progress));
+      html += `<span class="relic-effect">${def.unlock.label}</span>`;
+      html += `<span class="relic-progress"><i style="width:${pct}%"></i></span>`;
+      html += `<span class="relic-meta">解锁进度 ${Math.round(pct)}%</span>`;
     }
-    html += `</button>`;
-    // 选中态：在磁贴下方显示具体效果提示
-    if (def.id === selectedRelicId) {
-      html += `<div class="relic-tip" style="--rc:${rarityHex}; left: calc(50% + ((${slot.gx} - ${slot.gz}) * var(--rx))); top: calc(50% + ((${slot.gx} + ${slot.gz}) * var(--ry)) + 44px);">
-        <b>${def.name}</b> · ${effect}
-      </div>`;
+    html += '</span>';
+    // 升级（样本消耗，最高 Lv.3）：用 span 而不是嵌套 button（button 不能套 button）
+    if (canUpgrade) {
+      const cost = relicUpgradeCost(level);
+      const afford = profileState.samples >= cost;
+      html += `<span class="relic-upgrade${afford ? '' : ' disabled'}" data-relic-upgrade="${def.id}">升级 · ${cost} 样本</span>`;
     }
+    html += '</button>';
   });
   html += '</div>';
   content.innerHTML = html;
@@ -485,21 +473,21 @@ function renderRelicPanel(): void {
       const id = btn.dataset.relicActivate ?? '';
       const def = relicDefs.find((r) => r.id === id);
       if (!def || !isRelicUnlocked(def, profileState.progress)) return;
-      selectedRelicId = id; // 记录当前选中项触发选中动画与效果提示
+      selectedRelicId = id;
       void toggleRelic(id).then((ok) => {
         if (!ok) uiSfx('deny', 0.5); // 槽位已满 / 未解锁
-        renderRelicPanel(); // 保持选中态，让激活动画（relic-select + relic-float）可见
+        renderRelicPanel();
       });
     });
   });
   content.querySelectorAll<HTMLElement>('[data-relic-upgrade]').forEach((btn) => {
     btn.addEventListener('click', (ev) => {
-      ev.stopPropagation(); // 不触发磁贴的激活/放下
+      ev.stopPropagation(); // 不触发卡片的激活/放下
       const id = btn.dataset.relicUpgrade ?? '';
       if (upgradeRelic(id)) {
-        uiSfx('upgrade', 0.8); // 升级成功
+        uiSfx('upgrade', 0.8);
       } else {
-        uiSfx('deny', 0.5); // 样本不足
+        uiSfx('deny', 0.5);
       }
       renderRelicPanel();
     });
@@ -599,7 +587,7 @@ function renderGearPanel(): void {
     const id = profileState.loadout[slot];
     const def = id ? getGear(id) : undefined;
     html += `<div class="gear-slot${def ? ' filled' : ''}">
-      <span class="gear-slot-name">${meta.icon} ${meta.name}</span>
+      <span class="gear-slot-name">${iconSvg(resolveIconName(meta.icon), 14)} ${meta.name}</span>
       <span class="gear-slot-item">${def ? def.name : '空'}</span>
       ${def ? `<button class="ui-button" data-gear-unequip="${slot}">卸下</button>` : ''}
     </div>`;
@@ -609,7 +597,7 @@ function renderGearPanel(): void {
   // 商店 + 仓库：按槽位分组
   for (const slot of GEAR_SLOTS) {
     const meta = GEAR_SLOT_META[slot];
-    html += `<div class="gear-section"><h2>${meta.icon} ${meta.name}</h2>`;
+    html += `<div class="gear-section"><h2>${iconSvg(resolveIconName(meta.icon), 14)} ${meta.name}</h2>`;
     for (const g of gearsForSlot(slot)) {
       const own = getWarehouseCount(g.id);
       const equipped = profileState.loadout[slot] === g.id;
@@ -709,6 +697,7 @@ export function attachPanelBackdropGate(): void {
 
 export function mountMenuUi(game: Phaser.Game): void {
   attachPanelBackdropGate();
+  attachRenderGate(game);
   uiGame = game;
   // 音频宿主用当前活跃场景（大厅），随 mountMenuUi 生命周期存在
   const host = game.scene.getScenes(true)[0];
