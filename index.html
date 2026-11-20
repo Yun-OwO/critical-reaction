@@ -38,22 +38,29 @@
         --cr-font-display: monospace;
         /* ---- 设计令牌（2026-11-09，参照 Stronghold-Protocol 的分层色板）。
            目的：同一屏里不再出现五个近似灰；换主题只改这一处。 ---- */
-        --cr-bg-0: var(--cr-bg-0);        /* 页面底 */
-        --cr-bg-1: #0b1420;        /* 面板底 */
-        --cr-bg-2: var(--cr-bg-2);        /* 更深：标题条/操作条 */
+        /* 注意：这一组必须是**字面色值**。
+           曾经写成 `--cr-gold: var(--cr-gold)` 这种自引用（想表达「同名主题色」），
+           但自定义属性一旦自引用就是 cyclic dependency → invalid at computed-value time，
+           于是 `color: var(--cr-gold)` 整条声明被丢弃，且 var() 的 fallback 也不会生效
+           （fallback 只处理「未定义」，不处理「无效」）。表现是：旗标没有文字色、
+           部分按钮没有底色、面板层级发灰 —— 排查时极易误判成对比度没调好。
+           改色只改这里；不要再写回 var(--cr-*) 形式。 */
+        --cr-bg-0: #0e1524;       /* 页面底 */
+        --cr-bg-1: #0b1420;       /* 面板底 */
+        --cr-bg-2: #06111d;       /* 更深：标题条/操作条 */
         --cr-bg-glass: rgba(6, 17, 29, .92);
         --cr-line-1: rgba(103, 232, 249, .18);
         --cr-line-2: rgba(103, 232, 249, .35);
-        --cr-accent: var(--cr-accent);      /* 主色（青） */
+        --cr-accent: #67e8f9;     /* 主色（青） */
         --cr-accent-dim: rgba(103, 232, 249, .6);
-        --cr-mint: var(--cr-mint);        /* 正向/就绪 */
-        --cr-gold: var(--cr-gold);        /* 警告/温度 */
-        --cr-danger: var(--cr-danger);      /* 危险 */
-        --cr-violet: var(--cr-violet);      /* 事件/异质 */
-        --cr-text-hi: var(--cr-text-hi);
+        --cr-mint: #6ee7b7;       /* 正向/就绪 */
+        --cr-gold: #fde047;       /* 警告/温度 */
+        --cr-danger: #fb7185;     /* 危险 */
+        --cr-violet: #c084fc;     /* 事件/异质 */
+        --cr-text-hi: #e8f4fb;
         --cr-text-md: #cbd5e1;
-        --cr-text-lo: var(--cr-text-lo);
-        --cr-text-dim: var(--cr-text-dim);
+        --cr-text-lo: #9adbec;
+        --cr-text-dim: #64748b;
         --safe-top: env(safe-area-inset-top, 0px);
         --safe-right: env(safe-area-inset-right, 0px);
         --safe-bottom: env(safe-area-inset-bottom, 0px);
@@ -69,6 +76,10 @@
          393px 宽的竖屏与 1920px 宽的桌面，而字号下限是「物理 2.0mm」
          （src/game/ui/uiScale.ts 的 MIN_READABLE_MM），随视口缩会直接击穿下限。
          所以字/间距用固定 rem，布局锚点（面板宽、图片尺寸）仍用 px。 */
+      /* 主题色兜底：早期这里有一批自引用令牌（`--cr-gold: var(--cr-gold)`），
+         自引用 = cyclic dependency，会把所有 `var(--cr-*)` 声明变成无效，
+         且 var() fallback 对「无效」不生效。现已改成字面色值（见 :root），
+         这条注释保留是为了防止有人「为了方便」再写回自引用形式。 */
       html { color-scheme: dark; font-size: 1rem; }
       html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: var(--cr-bg-0); overscroll-behavior: none; -webkit-tap-highlight-color: transparent; }
       #game-root { width: 100%; height: 100%; touch-action: none; }
@@ -79,8 +90,8 @@
       #start-overlay.fade-out { opacity: 0; pointer-events: none; }
       #start-overlay .subtitle { color: var(--cr-accent); font-family: var(--cr-font-body); font-size: 1.125rem; margin: 0 0 48px; opacity: .6; letter-spacing: .08em; }
       #start-overlay .start-btn { position: relative; padding: 1.125rem 64px; color: var(--cr-bg-2); background: var(--cr-accent); border: none; font: inherit; font-size: 1.375rem; cursor: pointer; letter-spacing: .08em; transition: opacity .5s ease-out, transform .2s, box-shadow .15s; overflow: hidden; }
-      #start-overlay .start-btn::after { content: ''; position: absolute; inset: -2px; background: linear-gradient(90deg, transparent, var(--cr-accent)44, transparent); animation: btn-shimmer 2s linear infinite; }
-      #start-overlay .start-btn:hover { transform: scale(1.06); box-shadow: 0 0 50px var(--cr-accent)55; }
+      #start-overlay .start-btn::after { content: ''; position: absolute; inset: -2px; background: linear-gradient(90deg, transparent, rgba(103, 232, 249, .27), transparent); animation: btn-shimmer 2s linear infinite; }
+      #start-overlay .start-btn:hover { transform: scale(1.06); box-shadow: 0 0 50px rgba(103, 232, 249, .33); }
       #start-overlay .start-btn:active { transform: scale(.95); }
       #start-overlay .progress-wrap { width: min(380px, 65vw); opacity: 0; transform: translateY(8px); transition: opacity .4s, transform .4s; }
       /* 进度条绝对定位在 wordmark 之下：它不再参与 flex 布局，
@@ -121,7 +132,7 @@
   color: var(--school-color, var(--cr-gold));
   font-family: var(--cr-font-body); font-size: 1.5rem;
   letter-spacing: .1em; margin-bottom: 0.375rem;
-  text-shadow: 0 0 30px var(--school-glow, var(--cr-gold)44);
+  text-shadow: 0 0 30px var(--school-glow, rgba(253, 224, 71, .27));
   animation: upgrade-title-in .5s ease-out;
 }
 #upgrade-subtitle {
@@ -229,7 +240,7 @@
 }
 .upgrade-card:hover {
   transform: translateY(-6px);
-  box-shadow: 0 0 30px var(--card-glow, var(--cr-accent)44), inset 0 0 26px var(--card-glow, var(--cr-accent)11);
+  box-shadow: 0 0 30px var(--card-glow, rgba(103, 232, 249, .27)), inset 0 0 26px var(--card-glow, rgba(103, 232, 249, .07));
   border-color: #fff;
 }
 .upgrade-card:hover::before { opacity: .12; }
@@ -238,7 +249,7 @@
 /* 顶部：学派大符号 */
 .card-icon-top {
   font-size: 2.5rem; line-height: 1; color: var(--card-color, var(--cr-accent));
-  text-shadow: 0 0 24px var(--card-glow, var(--cr-accent)44);
+  text-shadow: 0 0 24px var(--card-glow, rgba(103, 232, 249, .27));
 }
 
 /* 名称 */
