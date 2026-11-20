@@ -763,9 +763,17 @@ export class GameScene extends Phaser.Scene {
           return `<span class="report-gear${g.lost ? ' lost' : ''}" style="--gc:${meta.color}">${iconSvg(resolveIconName(def.icon), 15)} ${def.name}${g.lost ? ' ✕' : ''}</span>`;
         }).join('');
     panel.style.setProperty('--rc', colorHex);
+    // 结算的节奏（参考 Hades/杀戮尖塔的结算页）：先给一个「这一局最重要的一句话」，
+    // 再给明细。原来 5 行同权重的 key-value 平铺，玩家要先读完全部才知道结果好坏。
+    const totalRow = rows.find((r) => r.total);
+    const detailRows = rows.filter((r) => r !== totalRow);
+    const heroHtml = totalRow
+      ? `<div class="report-hero"><b>${totalRow.value}</b><span>${totalRow.label}</span></div>`
+      : '';
     panel.innerHTML = `
       <div class="report-title">${title}</div>
-      <div class="report-rows">${rows.map((r) => `<div class="report-row${r.total ? ' total' : ''}"><span>${r.label}</span><b>${r.value}</b></div>`).join('')}</div>
+      ${heroHtml}
+      <div class="report-rows">${detailRows.map((r) => `<div class="report-row"><span>${r.label}</span><b>${r.value}</b></div>`).join('')}</div>
       <div class="report-gears">${gearHtml}</div>
       <div class="report-foot">${foot}</div>
       <button id="report-continue" type="button">继 续</button>`;
@@ -860,7 +868,10 @@ export class GameScene extends Phaser.Scene {
     const cdRed = Math.min(80, Math.round(this.boonCdReduction + this.relicCdReduction + this.gearCdReduction * 100 + st.cdReduction));
     const critPct = Math.round((this.boonCritChanceVal + this.relicCritChance / 100) * 100);
     const row = (label: string, value: string): string => `<div class="report-row"><span>${label}</span><b>${value}</b></div>`;
-    const stat = (label: string, value: string): string => `<div class="inv-stat"><span>${label}</span><b>${value}</b></div>`;
+    // 三档信息层级：主数值（大、白、等宽数字）/ 标签（小、灰）/ 单位（跟随标签）。
+    // 之前 11 行读数全是同一字号同一颜色，玩家要逐行读完才知道哪个是「我该看的」。
+    const primary = (label: string, value: string, tone: string): string =>
+      `<div class="inv-primary-cell" data-tone="${tone}"><b>${value}</b><span>${label}</span></div>`;
     const damageMult = (st.damageMult * this.evolutionStats.damageMult * this.gearDamageMult * this.weaponMods.damageMult).toFixed(2);
 
     // 四个装备槽：顺序与旧版一致（armor 左上 / core 右上 / bag 左下 / boots 右下）。
@@ -903,14 +914,20 @@ export class GameScene extends Phaser.Scene {
             ${slots[2]}
             ${slots[3]}
           </div>
+          <div class="inv-primary">
+            ${primary('伤害倍率', `×${damageMult}`, 'attack')}
+            ${primary('暴击率', `${(critPct + this.evolutionStats.critRateBonus * 100).toFixed(0)}%`, 'crit')}
+            ${primary('移速', `+${moveBonus}%`, 'move')}
+          </div>
           <div class="inv-attrs">
-            ${row('电子', `${gameState.valence} / 上限 ${gameState.maxValence}`)}
+            ${row('电子', `${gameState.valence} / ${gameState.maxValence}`)}
             ${row('电荷', `${Math.ceil(gameState.charge)} / ${gameState.chargeCapacity}`)}
             ${row('护盾电子', `${gameState.shieldElectrons}`)}
-            ${row('伤害倍率', `×${damageMult}`)}
-            ${row('移速加成', `+${moveBonus}%`)}
             ${row('冲刺冷却', `-${cdRed}%`)}
             ${row('背包容量', `${gameState.bagCapacity}`)}
+            ${row('氧化态', `${gameState.oxidationState}`)}
+            ${row('伤害压制', `×${pressure.toFixed(2)}`)}
+            ${row('催化层数', `${gameState.reactionLayers}/${BALANCE.reaction.layerCap}`)}
           </div>
         </section>
         <section class="inv-right">
@@ -918,17 +935,12 @@ export class GameScene extends Phaser.Scene {
           <div class="inv-grid">${cellsHtml}</div>
           <div class="inv-detail" id="inv-detail">点击装备槽或物品查看说明</div>
           <div class="inv-sep"></div>
-          <h2>状态</h2>
-          <div class="inv-stats">
-            ${stat('氧化态', `${gameState.oxidationState}`)}
-            ${stat('伤害压制', `×${pressure.toFixed(2)}`)}
-            ${stat('催化层数', `${gameState.reactionLayers}/${BALANCE.reaction.layerCap}`)}
-            ${stat('暴击率', `${(critPct + this.evolutionStats.critRateBonus * 100).toFixed(0)}%`)}
-          </div>
           <h2>祝福（${gameState.equippedBoons.length}/4）</h2>
           <div class="status-boons">${boonHtml}</div>
-          ${row('本局禁用', gameState.disabledBoons.map((id) => getBoonDef(id)?.name ?? id).join('、') || '无')}
-          ${row('已搜刮装备', `${gameState.carriedGear.length} 件（撤离入库 / 死亡丢失）`)}
+          <div class="status-notes">
+            <span><em>本局禁用</em>${gameState.disabledBoons.map((id) => getBoonDef(id)?.name ?? id).join('、') || '无'}</span>
+            <span><em>携带装备</em>${gameState.carriedGear.length} 件 · 撤离入库 / 死亡丢失</span>
+          </div>
         </section>
       </div>`;
 

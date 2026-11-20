@@ -444,7 +444,8 @@ function renderRelicPanel(): void {
     }</span>`;
     html += '<span class="relic-card-main">';
     html += `<span class="relic-card-title"><b>${unlocked ? def.name : '未解锁'}</b>`;
-    if (unlocked) html += `<em class="relic-rarity" style="background:${rarityHex}">${rarityLabel}</em>`;
+    // 颜色由卡片上的 --rc 继承，标签本身只做描边（色带才是主编码）
+    if (unlocked) html += `<em class="relic-rarity">${rarityLabel}</em>`;
     if (isActive) html += '<em class="relic-flag">已激活</em>';
     html += '</span>';
     if (unlocked) {
