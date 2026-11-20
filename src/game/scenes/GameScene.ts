@@ -116,6 +116,8 @@ import { EphemeralSweep } from '../fx/EphemeralSweep';
 import { WorldLayer, bakeWorldAtlas, ENEMY_ATLAS_KEYS, WL_TEX, MemberSprite, DISC_FRAME_PX, DISC_CONTENT_R, type EnemyViewLike } from '../fx/WorldLayer';
 import { ShapeBatch } from '../fx/ShapeBatch';
 import { iconTextureKey } from '../visual/IconBaker';
+import { createStation } from '../visual/Stations';
+import type { StationView } from '../visual/Stations';
 import { planIdleSway } from '../fx/presentation';
 import { LoadMonitor } from '../utils/Quality';
 import { generateTerrain } from '../world/biomes';
@@ -566,10 +568,10 @@ export class GameScene extends Phaser.Scene {
   private extractionPressureTimer = 0;
   private chest: { view: Phaser.GameObjects.Rectangle; label: Phaser.GameObjects.Text; reward: RoomReward; gearDrop: string | null; opened: boolean } | null = null;
   private merchant: MerchantStall | null = null;
-  private instrument: { view: Phaser.GameObjects.Rectangle; label: Phaser.GameObjects.Text; offer: InstrumentOffer; used: boolean } | null = null;
-  private eventTerminal: { view: Phaser.GameObjects.Rectangle; label: Phaser.GameObjects.Text; used: boolean } | null = null;
+  private instrument: { view: StationView['view']; label: Phaser.GameObjects.Text; offer: InstrumentOffer; used: boolean; station: StationView } | null = null;
+  private eventTerminal: { view: StationView['view']; label: Phaser.GameObjects.Text; used: boolean; station: StationView } | null = null;
   /** 染料房：染料罐 / 调色盘装置（每个 station 提供一个可吸收的染料 id） */
-  private dyeStations: { x: number; y: number; dyeId: string; view: Phaser.GameObjects.Arc; halo: Phaser.GameObjects.Arc; label: Phaser.GameObjects.Text }[] = [];
+  private dyeStations: { x: number; y: number; dyeId: string; view: StationView['view']; label: Phaser.GameObjects.Text; station: StationView }[] = [];
   /** 染料房形态：'vat' 染缸 3 选 1（填副槽/底槽），'palette' 调色盘（主+副混色填底槽） */
   /** 染料房写入的目标槽位（1 副槽 / 2 底槽） */
   /** 房间内辅助视觉对象（宝箱/商人/撤离区光效等），换房时统一销毁。 */
@@ -769,6 +771,7 @@ export class GameScene extends Phaser.Scene {
       <button id="report-continue" type="button">继 续</button>`;
     overlay.classList.add('show');
     overlay.classList.remove('fade-out');
+    this.playSfx('alert', 0.55);
     document.getElementById('report-continue')?.addEventListener('click', (e) => {
       e.stopPropagation();
       this.reportContinueHandler?.();
@@ -782,6 +785,7 @@ export class GameScene extends Phaser.Scene {
   private hideRunReport(): void {
     const overlay = document.getElementById('report-overlay');
     if (!overlay) return;
+    this.playSfx('release', 0.45);
     overlay.classList.add('fade-out');
     window.setTimeout(() => overlay.classList.remove('show', 'fade-out'), 600);
   }
@@ -825,6 +829,7 @@ export class GameScene extends Phaser.Scene {
     // 遮罩/关闭按钮的关闭走 closeStatusPanel（恢复场景），否则永久 pause = 卡死
     this.statusPanelOpen = true;
     this.tutorial?.notifyStatusPanel();
+    this.playSfx('panel-open', 0.55);
     this.scene.pause();
   }
 
@@ -832,6 +837,7 @@ export class GameScene extends Phaser.Scene {
     if (!this.statusPanelOpen) return;
     document.getElementById('status-overlay')?.classList.remove('show');
     this.statusPanelOpen = false;
+    this.playSfx('collapse', 0.45);
     this.scene.resume();
   }
 
@@ -2998,6 +3004,7 @@ export class GameScene extends Phaser.Scene {
 
     overlay.classList.add('show');
     overlay.classList.remove('fade-out');
+    this.playSfx('panel-open', 0.6);
 
     // 数字键 1/2/3 直选、Esc 跳过（PC 端高频操作，此前只能点卡片）
     this.removeBoonKeyHandler();
@@ -3023,6 +3030,7 @@ export class GameScene extends Phaser.Scene {
     this.upgradeSelectionActive = false;
     this.removeBoonKeyHandler();
 
+    this.playSfx('release', 0.45);
     const overlay = document.getElementById('upgrade-overlay');
     const epoch = this.boonOverlayEpoch;
     const getEl = document.getElementById('upgrade-get');
@@ -3787,7 +3795,7 @@ export class GameScene extends Phaser.Scene {
     }
     if (this.instrument && !this.instrument.used) {
       const near = Phaser.Math.Distance.Between(this.player.x, this.player.y, this.instrument.view.x, this.instrument.view.y) < 150;
-      this.instrument.label.setAlpha(near ? 1 : 0.6);
+      this.instrument.station.setNear(near);
       if (near && interactPressed) {
         resetQueuedActions();
         this.useInstrument();
@@ -3795,7 +3803,7 @@ export class GameScene extends Phaser.Scene {
     }
     if (this.eventTerminal && !this.eventTerminal.used) {
       const near = Phaser.Math.Distance.Between(this.player.x, this.player.y, this.eventTerminal.view.x, this.eventTerminal.view.y) < 150;
-      this.eventTerminal.label.setAlpha(near ? 1 : 0.6);
+      this.eventTerminal.station.setNear(near);
       if (near && interactPressed) {
         resetQueuedActions();
         this.openEventOverlay();
@@ -3803,7 +3811,7 @@ export class GameScene extends Phaser.Scene {
     }
     for (const station of this.dyeStations) {
       const near = Phaser.Math.Distance.Between(this.player.x, this.player.y, station.x, station.y) < 150;
-      station.label.setAlpha(near ? 1 : 0.55);
+      station.station.setNear(near);
       if (near && interactPressed) {
         resetQueuedActions();
         this.absorbDye(station.dyeId);
@@ -3828,17 +3836,26 @@ export class GameScene extends Phaser.Scene {
       if (!dye) return;
       const hex = parseInt(dye.color.replace('#', ''), 16);
       const pos = this.clampToPlayArea(this.diamondCx + (i - (n - 1) / 2) * 340, baseY);
-      const halo = this.add.circle(pos.x, pos.y, 46, hex, 0.16)
-        .setBlendMode(Phaser.BlendModes.ADD).setDepth(5);
-      this.tweens.add({ targets: halo, scale: { from: 0.9, to: 1.3 }, alpha: { from: 0.1, to: 0.26 }, duration: 1400, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
-      const view = this.add.circle(pos.x, pos.y, 30, hex, 0.42)
-        .setStrokeStyle(3, hex, 1).setBlendMode(Phaser.BlendModes.ADD).setDepth(6);
       const lvl = gameState.dyeEvolution[dyeId] ?? 0;
-      const label = this.add.text(pos.x, pos.y - 74,
-        dye.name + ' 染料 [E]\n' + dye.effect + '\n进化 Lv.' + lvl + ' → ' + (lvl + 1), {
-          color: dye.color, fontFamily: FONT_STACK, fontSize: '16px', align: 'center'
-        }).setOrigin(0.5).setDepth(7);
-      this.dyeStations.push({ x: pos.x, y: pos.y, dyeId, view, halo, label });
+      // 染料罐：圆形台座 + 装置图标（液体面），颜色跟染料走，骨架与终端/仪器一致。
+      const station = createStation(this, {
+        x: pos.x, y: pos.y, shape: 'circle', color: hex,
+        title: `${dye.name} 染料 [E]`,
+        subtitle: `${dye.effect} · 进化 Lv.${lvl}→${lvl + 1}`,
+        width: 84, height: 84, iconSize: 34,
+        customIcon: (scene, x, y, size, color) => {
+          const g = scene.add.graphics().setDepth(7);
+          g.fillStyle(color, 0.5);
+          g.fillEllipse(x, y + size * 0.16, size * 0.86, size * 0.42);
+          g.lineStyle(2, 0xffffff, 0.62);
+          g.strokeEllipse(x, y + size * 0.16, size * 0.86, size * 0.42);
+          g.fillStyle(0xffffff, 0.75);
+          g.fillCircle(x - size * 0.18, y - size * 0.12, 2.4);
+          return g;
+        },
+      }, this.fxKit?.motif ?? null);
+      this.roomProps.push(...station.objects);
+      this.dyeStations.push({ x: pos.x, y: pos.y, dyeId, view: station.view, label: station.label, station });
     });
   }
 
@@ -3865,9 +3882,7 @@ export class GameScene extends Phaser.Scene {
     this.playSfx('pickup', 0.9);
     this.playTone(880, 0.14, 'sine', 0.06);
     for (const station of this.dyeStations) {
-      station.view.destroy();
-      station.halo.destroy();
-      station.label.destroy();
+      station.station.objects.forEach((o) => o.destroy());
     }
     this.dyeStations = [];
   }
@@ -3908,20 +3923,13 @@ export class GameScene extends Phaser.Scene {
     // 先看这一局还有没有能抽到的事件；没有就不放终端，避免摆一个点不动的摆设
     if (availableEvents(this.eventContext()).length === 0) return;
     const pos = this.clampToPlayArea(this.diamondCx + 460, this.diamondCy - 220);
-    const view = this.add.rectangle(pos.x, pos.y, 96, 96, 0x67e8f9, 0.1)
-      .setStrokeStyle(3, 0x67e8f9, 0.95).setDepth(6);
-    const glow = this.add.ellipse(pos.x, pos.y + 34, 126, 54, 0x67e8f9, 0.14)
-      .setBlendMode(Phaser.BlendModes.ADD).setDepth(5);
-    this.roomProps.push(glow);
-    this.tweens.add({ targets: glow, alpha: { from: 0.1, to: 0.24 }, scaleX: { from: 0.9, to: 1.18 }, duration: 1400, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
-    const icon = this.add.image(pos.x, pos.y - 4, iconTextureKey('terminal'))
-      .setTint(0x67e8f9).setDisplaySize(32, 32).setDepth(7);
-    this.roomProps.push(icon);
-    const label = this.add.text(pos.x, pos.y - 64, '实验日志 [E]\n未知事件', {
-      color: '#67E8F9', fontFamily: FONT_STACK, fontSize: '16px', align: 'center'
-    }).setOrigin(0.5).setDepth(7);
-    this.roomProps.push(label);
-    this.eventTerminal = { view, label, used: false };
+    // 统一装置语言：台座 + 四角刻度 + 图标 + 状态灯（见 src/game/visual/Stations.ts）
+    const station = createStation(this, {
+      x: pos.x, y: pos.y, icon: 'terminal', tone: 'cyan',
+      title: '实验日志 [E]', subtitle: '未知事件', width: 96, height: 96, iconSize: 32,
+    }, this.fxKit?.motif ?? null);
+    this.roomProps.push(...station.objects);
+    this.eventTerminal = { view: station.view, label: station.label, used: false, station };
   }
 
   /** 抽取一个当前局况可出现的事件并打开面板。 */
@@ -3975,6 +3983,7 @@ export class GameScene extends Phaser.Scene {
 
     overlay.classList.add('show');
     overlay.classList.remove('fade-out');
+    this.playSfx('panel-open', 0.6);
 
     // 数字键选择：与祝福面板共用肌肉记忆
     this.eventKeyHandler = (ev: KeyboardEvent) => {
@@ -4085,6 +4094,7 @@ export class GameScene extends Phaser.Scene {
     }
     const closeBtn = document.getElementById('event-close');
     if (closeBtn) closeBtn.onclick = null;
+    this.playSfx('release', 0.45);
     const overlay = document.getElementById('event-overlay');
     if (overlay) {
       overlay.classList.add('fade-out');
@@ -4096,22 +4106,22 @@ export class GameScene extends Phaser.Scene {
   private finishEventTerminal(): void {
     if (!this.eventTerminal || this.eventTerminal.used) return;
     this.eventTerminal.used = true;
-    const { view, label } = this.eventTerminal;
+    const { station } = this.eventTerminal;
+    const view = station.view;
     // 用掉即销毁：只把 label 改成「已阅」会让终端留在场上成一个点不动的框，
     // 玩家读作「按了没反应」（用户 2026-11-01 截图里那个停住的仪器）。
     this.feedbackPop(view.x, view.y, 0x67e8f9, 1);
     this.pulseHud('sample');
     this.playSfx('pickup', 0.7);
-    this.ephemeralFx(view, 320 + 200);
-    this.ephemeralFx(label, 320 + 200);
+    const dying = station.objects;
+    dying.forEach((o) => this.ephemeralFx(o as Phaser.GameObjects.GameObject & { active: boolean; destroy: () => unknown }, 320 + 200));
     this.tweens.add({
-      targets: [view, label],
+      targets: dying,
       alpha: 0,
       scale: 0.86,
       duration: 320,
       onComplete: () => {
-        view.destroy();
-        label.destroy();
+        dying.forEach((o) => o.destroy());
       }
     });
     this.eventTerminal = null;
@@ -4121,26 +4131,25 @@ export class GameScene extends Phaser.Scene {
     const offer = this.roomDef.instrument;
     if (!offer) return;
     const pos = this.clampToPlayArea(this.diamondCx, this.diamondCy - 500);
-    const view = this.add.rectangle(pos.x, pos.y, 110, 82, 0xe879f9, 0.12)
-      .setStrokeStyle(3, 0xe879f9, 0.95).setDepth(6);
-    const glow = this.add.ellipse(pos.x, pos.y + 34, 130, 54, 0xe879f9, 0.15)
-      .setBlendMode(Phaser.BlendModes.ADD).setDepth(5);
-    this.tweens.add({ targets: glow, alpha: { from: 0.1, to: 0.26 }, scaleX: { from: 0.9, to: 1.2 }, duration: 1500, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
-    this.roomProps.push(glow);
-    // `offer.icon` 是图标 id（burner/still/electrolytic…）。使用 Graphics 矢量绘图（SVG 风格），
-    // 不使用 emoji，也不依赖外部贴图文件。
+    // `offer.icon` 是图标 id（burner/still/electrolytic…）。仪器图标沿用本类里的
+    // Graphics 矢量绘制（见 drawInstrumentIcon），装置骨架交给 Stations 统一。
     const iconColor = offer.icon === 'burner' ? 0xff6b35
       : offer.icon === 'icebath' ? 0x4ecdc4
       : offer.icon === 'still' ? 0xc084fc
       : offer.icon === 'electrolytic' ? 0xfde047
       : 0x5cffb1;
-    const icon = this.add.graphics().setDepth(7).setPosition(pos.x, pos.y - 8);
-    this.drawInstrumentIcon(icon, offer.icon, iconColor);
-    this.roomProps.push(icon);
-    const label = this.add.text(pos.x, pos.y - 62, `${offer.name} [E]\n${offer.desc}`, {
-      color: '#E879F9', fontFamily: FONT_STACK, fontSize: '16px', align: 'center'
-    }).setOrigin(0.5).setDepth(7);
-    this.instrument = { view, label, offer, used: false };
+    const station = createStation(this, {
+      x: pos.x, y: pos.y, tone: 'rose', color: iconColor,
+      title: `${offer.name} [E]`, subtitle: offer.desc,
+      width: 110, height: 82, iconSize: INSTRUMENT_ICON_SIZE,
+      customIcon: (scene, x, y, _size, color) => {
+        const g = scene.add.graphics().setDepth(7).setPosition(x, y);
+        this.drawInstrumentIcon(g, offer.icon, color);
+        return g;
+      },
+    }, this.fxKit?.motif ?? null);
+    this.roomProps.push(...station.objects);
+    this.instrument = { view: station.view, label: station.label, offer, used: false, station };
   }
 
   /** 绘制仪器图标（SVG 风格矢量图形，不使用 emoji）。 */
@@ -4202,6 +4211,7 @@ export class GameScene extends Phaser.Scene {
     if (!this.instrument || this.instrument.used) return;
     const { offer } = this.instrument;
     this.instrument.used = true;
+    this.instrument.station.setUsed(true);
     if (offer.temperature !== 0) {
       gameState.temperature = Phaser.Math.Clamp(gameState.temperature + offer.temperature, 0, 100);
       this.feedbackPop(this.player.x, this.player.y - 96, offer.temperature > 0 ? 0xFF8A4C : 0x67E8F9, 1);
@@ -4765,20 +4775,16 @@ export class GameScene extends Phaser.Scene {
       this.merchant = null;
     }
     if (this.instrument) {
-      this.instrument.view.destroy();
-      this.instrument.label.destroy();
+      this.instrument.station.objects.forEach((o) => o.destroy());
       this.instrument = null;
     }
     if (this.eventTerminal) {
-      this.eventTerminal.view.destroy();
-      this.eventTerminal.label.destroy();
+      this.eventTerminal.station.objects.forEach((o) => o.destroy());
       this.eventTerminal = null;
     }
     this.closeEventOverlay();
     this.dyeStations.forEach((s) => {
-      s.view.destroy();
-      s.halo.destroy();
-      s.label.destroy();
+      s.station.objects.forEach((o) => o.destroy());
     });
     this.dyeStations = [];
     if (this.boonPickup) {
@@ -5475,13 +5481,33 @@ export class GameScene extends Phaser.Scene {
       r: 5, bodyColor: 0xfde047, strokeW: 3, strokeColor: 0xffffff
     });
 
+    // 开火瞬间的「一口气」：枪口焰 + 定向喷溅 + 冲击环 + 尘埃，四层都在同一帧起势，
+    // 之后才交给弹体飞行。只加视觉不加时长——普攻节奏不能被打击感拖慢。
+    this.muzzleFlash(px, py, angle, color);
     // 普攻命中定格：远程普攻与近战一致，每次攻击只产生一次、与命中数量无关
     this.applyHitStop(LIGHT_HIT_STOP);
-    this.cameraShake(55, 0.0004);
+    this.cameraShake(70, 0.0011);
     this.playSfx('cast', 0.9);
     // 炮（远程）没有前冲，改为反向后坐力（m17673）：开火瞬间把玩家沿开火反方向推开。
-    // 距离 4 → peak 440px/s、约 31px 后坐；近战仍是向前 lungePlayer(angle, 10)。
-    this.lungePlayer(angle + Math.PI, 4);
+    // 距离 6 → peak 660px/s、约 47px 后坐；近战仍是向前 lungePlayer(angle, 10)。
+    this.lungePlayer(angle + Math.PI, 6);
+  }
+
+  /**
+   * 枪口焰（用户 m04687「炮普攻发射瞬间打击感需要增强」）。
+   *
+   * 只做“发射”这一瞬：白核爆点 → 扇形碎屑沿射向抛射 → 冲击环扩散 → 一小团后坐尘埃。
+   * 强度刻意压在一个普攻之内：碎屑 10 粒、环 160ms，连续开火时不会糊成一片白。
+   */
+  private muzzleFlash(x: number, y: number, angle: number, color: number): void {
+    const glint = this.fxKit?.glint;
+    const parts = this.fxKit?.particles;
+    if (!glint || !parts) return;
+    glint.pop(x, y, 0xffffff, 24, 'G1', { alpha: 0.92, durationMs: 90, scaleTo: 1.7, depth: 9, ease: 'Expo.out' });
+    glint.pop(x, y, color, 30, 'G1', { alpha: 0.5, durationMs: 150, scaleTo: 2.4, depth: 8, ease: 'Expo.out' });
+    glint.ring(x, y, 5, 34, color, { durationMs: 160, alpha: 0.6, lineWidth: 2, depth: 8 });
+    parts.debrisCone(x, y, angle, 0.42, 10, color, { size: 74, speed: 4.4, life: 0.18 });
+    parts.dust(x - Math.cos(angle) * 6, y - Math.sin(angle) * 6, 4, color, { size: 54, speed: 0.7, life: 0.45 });
   }
 
   /** 炮特殊攻击：持续激光束，由细到粗（最宽约 50px），持续伤害并短距击退敌人。
