@@ -356,9 +356,10 @@
         display: none; align-items: center; justify-content: center;
         background: radial-gradient(ellipse at center, rgba(0,0,0,.6) 0%, rgba(0,0,0,.9) 100%);
         pointer-events: auto;
-        /* 只在打开时渲染：3px 以内。全屏大面积 blur(6px) 会把画面糊成雾团且极耗帧 */
-        -webkit-backdrop-filter: blur(3px);
-        backdrop-filter: blur(3px);
+        /* 不要给覆盖层加 backdrop-filter：它铺满整个视口，打开动画（opacity 0→1）
+           期间每帧都要对整张战斗画面重跑一次模糊 —— 实测 1280×720 下 p50 从 16.7ms
+           掉到 50ms。这层的背景已经是 60%→90% 的黑色径向渐变，模糊在视觉上几乎不可见，
+           成本却全额支付。需要「透出场景」的面板一律用半透明底色，不用实时模糊。 */
       }
       #status-overlay.show { display: flex; animation: status-overlay-in .18s ease-out; }
       @keyframes status-overlay-in { from { opacity: 0; } to { opacity: 1; } }
@@ -879,6 +880,19 @@
       }
       .relic-upgrade.disabled::after { opacity: .3; }
 
+      /* 移动端：两列 + 压掉一圈冗余（12 张卡一屏放下，省掉滚动） */
+      @media (max-width: 600px) {
+        .relic-grid { grid-template-columns: repeat(2, minmax(0,1fr)); gap: 5px; }
+        .relic-card { padding: 6px 8px; gap: 8px; }
+        .relic-card-icon { width: 30px; height: 30px; }
+        .relic-card-title b { font-size: 0.875rem; }
+        .relic-effect {
+          display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+          overflow: hidden; line-height: 1.35;
+        }
+        .relic-activebar { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 2px; }
+        .relic-activebar .relic-active-tip { display: none; }
+      }
       /* ===== 染色工作台：左右滚轮 + 中央大色块 ===== */
       .dye-bench { display: flex; flex-direction: column; gap: 0.5rem; }
       .dye-presets {
@@ -2148,6 +2162,410 @@
         letter-spacing: 0.04em;
       }
 
+
+      /* =====================================================================
+         UI 设计系统 v2（cr-*）—— 2026-11-20 大改版
+         ---------------------------------------------------------------------
+         为什么要另起一层而不是继续改老规则：老 CSS 里有 8 档字号、1/1.5/2px 三种
+         描边、20+ 种阴影写法，逐条修只会修一处漂一处。这里给出**唯一一套**组件语言，
+         老规则作为兼容层保留到 P5 清理。
+         硬规则（review 时逐条可查）：
+           · 一屏最多 3 档字号：t0 18 / t1 14 / t2 11
+           · 一种描边宽度：1px；两个强度：soft / hard
+           · 间距只用 4/8/12/16/24
+           · 阴影只用 3 档
+           · 动效只有 120/180/260/420ms 四档，禁止散写 keyframes
+         参考语汇：明日方舟式的战术标牌（编号 + 代号 + 细线 + 极低饱和信息行）。
+         ===================================================================== */
+      :root {
+        --cr-fs-t0: 1.125rem;
+        --cr-fs-t1: 0.875rem;
+        --cr-fs-t2: 0.6875rem;
+        --cr-sp-1: 4px;  --cr-sp-2: 8px;  --cr-sp-3: 12px;
+        --cr-sp-4: 16px; --cr-sp-6: 24px;
+        --cr-r-s: 6px;   --cr-r-m: 12px;
+        --cr-bw: 1px;
+        --cr-bd-soft: var(--cr-bw) solid var(--cr-line-1);
+        --cr-bd-hard: var(--cr-bw) solid var(--cr-line-2);
+        --cr-elev-1: inset 0 1px 0 rgba(255,255,255,.05);
+        --cr-elev-2: 0 4px 16px rgba(0,0,0,.45);
+        --cr-elev-3: 0 0 24px rgba(103,232,249,.22);
+        --cr-d-press: 120ms; --cr-d-exit: 180ms;
+        --cr-d-enter: 260ms; --cr-d-page: 420ms;
+        --cr-ease-out: cubic-bezier(.22,.61,.36,1);
+        --cr-ease-in: cubic-bezier(.55,0,.55,.2);
+        --cr-touch: 48px;
+        --cr-touch-h: 44px;
+      }
+
+      /* ---------- 面板：全屏抽屉，三段式（头 / 体 / 底） ---------- */
+      .cr-panel {
+        position: fixed; inset: 0; z-index: 70;
+        display: flex; flex-direction: column;
+        background: linear-gradient(180deg, #08111d 0%, #050b14 100%);
+        color: var(--cr-text-hi);
+        font-family: var(--cr-font-body);
+        font-size: var(--cr-fs-t1);
+        animation: cr-panel-in var(--cr-d-enter) var(--cr-ease-out) both;
+      }
+      .cr-panel[hidden], .cr-panel[hidden] * { display: none !important; }
+      .cr-panel.is-exiting { animation: cr-panel-out var(--cr-d-exit) var(--cr-ease-in) both; }
+      @keyframes cr-panel-in {
+        from { opacity: 0; transform: translateY(10px); }
+        to { opacity: 1; transform: none; }
+      }
+      @keyframes cr-panel-out {
+        from { opacity: 1; transform: none; }
+        to { opacity: 0; transform: translateY(6px); }
+      }
+
+      .cr-panel-head {
+        flex: none; display: flex; align-items: center; gap: var(--cr-sp-3);
+        min-height: 56px; padding: 0 var(--cr-sp-4);
+        padding-top: env(safe-area-inset-top);
+        border-bottom: var(--cr-bd-soft);
+        background: rgba(6,13,22,.92);
+      }
+      .cr-panel-idx {
+        font-size: var(--cr-fs-t2); letter-spacing: .16em;
+        color: var(--cr-text-dim);
+      }
+      .cr-panel-head h1 {
+        margin: 0; font-size: var(--cr-fs-t0); font-weight: 600;
+        letter-spacing: .1em; color: var(--cr-text-hi);
+      }
+      .cr-panel-code {
+        margin-left: auto; font-size: var(--cr-fs-t2);
+        letter-spacing: .22em; color: rgba(154,219,240,.32);
+        white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      }
+      @media (max-width: 600px) { .cr-panel-code { display: none; } }
+
+      .cr-panel-body {
+        flex: 1 1 auto; min-height: 0; overflow: hidden;
+        padding: var(--cr-sp-4);
+        display: flex; flex-direction: column; gap: var(--cr-sp-3);
+      }
+      .cr-panel-body.cr-scroll { overflow-y: auto; overscroll-behavior: contain; }
+
+      .cr-actionbar {
+        flex: none; display: flex; align-items: center; gap: var(--cr-sp-2);
+        padding: var(--cr-sp-3) var(--cr-sp-4);
+        padding-bottom: calc(var(--cr-sp-3) + env(safe-area-inset-bottom));
+        border-top: var(--cr-bd-soft);
+        background: rgba(6,13,22,.92);
+      }
+      .cr-actionbar .cr-spacer { flex: 1 1 auto; }
+
+      /* ---------- 按钮：唯一的按钮语言 ---------- */
+      .cr-btn, .ui-button {
+        display: inline-flex; align-items: center; justify-content: center; gap: var(--cr-sp-2);
+        min-height: var(--cr-touch-h); min-width: 88px;
+        padding: 0 var(--cr-sp-4);
+        border: var(--cr-bd-soft); border-radius: var(--cr-r-s);
+        background: rgba(10,20,32,.72); color: var(--cr-text-hi);
+        font: inherit; font-size: var(--cr-fs-t1); letter-spacing: .06em;
+        cursor: pointer; touch-action: manipulation;
+        transition: background var(--cr-d-press) var(--cr-ease-out),
+                    border-color var(--cr-d-press) var(--cr-ease-out),
+                    transform var(--cr-d-press) var(--cr-ease-out);
+        -webkit-tap-highlight-color: transparent;
+      }
+      .cr-btn:hover, .ui-button:hover { background: rgba(20,38,56,.9); border-color: var(--cr-line-2); }
+      .cr-btn:active, .ui-button:active { transform: scale(.97); background: rgba(26,48,68,.95); }
+      .cr-btn:focus-visible, .ui-button:focus-visible {
+        outline: 2px solid var(--cr-accent); outline-offset: 2px;
+      }
+      .cr-btn[data-variant="primary"] {
+        color: #04121c; background: var(--cr-accent);
+        border-color: var(--cr-accent); font-weight: 600;
+      }
+      .cr-btn[data-variant="primary"]:hover { background: #8ff2ff; border-color: #8ff2ff; }
+      .cr-btn[data-variant="ghost"] { background: transparent; border-color: rgba(103,232,249,.24); color: var(--cr-text-lo); }
+      .cr-btn[data-variant="danger"] { color: #ffd9df; border-color: rgba(251,113,133,.5); }
+      .cr-btn:disabled, .cr-btn[aria-disabled="true"], .ui-button.disabled {
+        opacity: .38; pointer-events: none;
+      }
+      .cr-btn[data-size="sm"] { min-height: var(--cr-touch-h); min-width: 64px; font-size: var(--cr-fs-t2); padding: 0 var(--cr-sp-3); }
+      @media (max-width: 900px) { .cr-btn[data-size="sm"] { min-height: var(--cr-touch-h); } }
+
+      /* 图标按钮：关闭/返回这类单符号目标 */
+      .cr-icon-btn {
+        display: inline-flex; align-items: center; justify-content: center;
+        width: var(--cr-touch-h); height: var(--cr-touch-h); flex: none;
+        border: var(--cr-bd-soft); border-radius: var(--cr-r-s);
+        background: transparent; color: var(--cr-text-lo);
+        cursor: pointer; transition: background var(--cr-d-press), color var(--cr-d-press);
+      }
+      .cr-icon-btn:hover { background: rgba(103,232,249,.08); color: var(--cr-text-hi); }
+      .cr-icon-btn:active { transform: scale(.95); }
+      .cr-icon-btn:focus-visible { outline: 2px solid var(--cr-accent); outline-offset: 2px; }
+
+      /* ---------- 行：设置项/信息项的唯一形态 ---------- */
+      .cr-row, .setting-row {
+        display: flex; align-items: center; gap: var(--cr-sp-3);
+        min-height: var(--cr-touch); padding: 0 var(--cr-sp-3);
+        border: var(--cr-bd-soft); border-radius: var(--cr-r-s);
+        background: rgba(9,18,30,.6);
+        transition: background var(--cr-d-press), border-color var(--cr-d-press);
+      }
+      .cr-row:hover, .setting-row:hover { background: rgba(14,28,44,.85); border-color: var(--cr-line-2); }
+      .cr-row-label, .setting-label {
+        flex: 1 1 auto; min-width: 0; font-size: var(--cr-fs-t1);
+        color: var(--cr-text-md); letter-spacing: .02em;
+      }
+      .cr-row-value, .setting-value {
+        flex: 0 0 auto; display: inline-flex; align-items: center; gap: var(--cr-sp-2);
+        min-height: 32px; padding: 0 var(--cr-sp-2);
+        border: 1px solid transparent; border-radius: var(--cr-r-s);
+        background: transparent; color: var(--cr-accent);
+        font: inherit; font-size: var(--cr-fs-t1); font-variant-numeric: tabular-nums;
+        cursor: pointer;
+      }
+      .setting-value:hover { background: rgba(103,232,249,.08); border-color: var(--cr-line-1); }
+      .setting-value:active { transform: scale(.97); }
+      .setting-chevron { color: var(--cr-text-dim); font-size: var(--cr-fs-t2); }
+
+      /* ---------- 分区标题 ---------- */
+      .cr-section { display: flex; flex-direction: column; gap: var(--cr-sp-2); min-height: 0; }
+      .cr-section-title, #status-panel-body .inv h2, .wp-section > h2, .gear-section > h2 {
+        display: flex; align-items: center; gap: var(--cr-sp-2);
+        margin: 0; font-size: var(--cr-fs-t2); font-weight: 600;
+        letter-spacing: .2em; color: rgba(154,219,240,.55);
+        text-transform: uppercase;
+      }
+      .cr-section-title::after {
+        content: ''; flex: 1 1 auto; height: 1px;
+        background: linear-gradient(90deg, rgba(103,232,249,.22), transparent);
+      }
+
+      /* ---------- 标签 / 芯片 ---------- */
+      .cr-chip {
+        display: inline-flex; align-items: center; gap: var(--cr-sp-1);
+        height: 24px; padding: 0 var(--cr-sp-2);
+        border: var(--cr-bd-soft); border-radius: 999px;
+        font-size: var(--cr-fs-t2); letter-spacing: .08em;
+        color: var(--cr-text-lo); background: rgba(103,232,249,.05);
+      }
+      .cr-chip[data-tone="gold"] { color: var(--cr-gold); border-color: rgba(253,224,71,.32); background: rgba(253,224,71,.06); }
+      .cr-chip[data-tone="mint"] { color: var(--cr-mint); border-color: rgba(110,231,183,.32); background: rgba(110,231,183,.06); }
+      .cr-chip[data-tone="violet"] { color: var(--cr-violet); border-color: rgba(192,132,252,.32); background: rgba(192,132,252,.06); }
+      .cr-chip[data-tone="dim"] { color: var(--cr-text-dim); }
+
+      /* ---------- 空状态 ---------- */
+      .cr-empty {
+        display: flex; flex-direction: column; align-items: center; justify-content: center;
+        gap: var(--cr-sp-2); min-height: 120px;
+        border: 1px dashed rgba(103,232,249,.16); border-radius: var(--cr-r-m);
+        color: var(--cr-text-dim); font-size: var(--cr-fs-t2); letter-spacing: .1em;
+      }
+
+      /* ---------- 两列网格：桌面/横屏把长列表摊开，消除滚动 ---------- */
+      .cr-grid {
+        display: grid; gap: var(--cr-sp-2);
+        grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+        align-content: start;
+      }
+
+      /* ---------- 兼容层：老面板壳直接获得新语言 ---------- */
+      .ui-panel { background: linear-gradient(180deg, #08111d 0%, #050b14 100%); align-items: stretch; }
+      .ui-panel > h1, .status-head {
+        display: flex; align-items: center; gap: var(--cr-sp-3);
+        min-height: 56px; margin: 0; padding: 0 var(--cr-sp-4);
+        padding-top: env(safe-area-inset-top);
+        font-size: var(--cr-fs-t0); letter-spacing: .1em;
+        color: var(--cr-text-hi);
+        border-bottom: var(--cr-bd-soft);
+        background: rgba(6,13,22,.92);
+        text-shadow: none;
+      }
+      .ui-panel > h1::before {
+        content: attr(data-idx);
+        font-size: var(--cr-fs-t2); letter-spacing: .16em;
+        color: var(--cr-text-dim); text-shadow: none;
+      }
+      .ui-panel > h1::after {
+        content: attr(data-code);
+        margin: 0 0 0 auto;
+        font-size: var(--cr-fs-t2); letter-spacing: .22em;
+        color: rgba(154,219,240,.32); text-shadow: none;
+      }
+      @media (max-width: 600px) { .ui-panel > h1::after { display: none; } }
+
+      .ui-panel .ui-panel-scroll, .ui-panel #settings-content, #status-panel-body {
+        flex: 1 1 auto; min-height: 0; overflow: hidden;
+        padding: var(--cr-sp-4);
+        box-sizing: border-box;
+      }
+      .ui-panel .ui-panel-scroll { overflow-y: auto; overscroll-behavior: contain; }
+      .ui-panel .ui-actions {
+        flex: none; align-self: stretch; display: flex; gap: var(--cr-sp-2); justify-content: flex-end;
+        padding: var(--cr-sp-3) var(--cr-sp-4);
+        padding-bottom: calc(var(--cr-sp-3) + env(safe-area-inset-bottom));
+        border-top: var(--cr-bd-soft);
+        background: rgba(6,13,22,.92);
+      }
+      .ui-panel > p, .ui-panel .ui-hint { display: none; }
+
+      .ui-panel .ui-actions .ui-button,
+      .ui-panel .ui-actions .cr-btn { width: auto; min-width: 128px; flex: 0 0 auto; }
+
+      /* tab 组：等宽分段控制，取代一排边框按钮 */
+      .ui-tabs {
+        display: flex; gap: var(--cr-sp-1); flex: none;
+        padding: var(--cr-sp-1); border: var(--cr-bd-soft); border-radius: var(--cr-r-s);
+        background: rgba(6,13,22,.6);
+      }
+      .ui-tabs .ui-button, .ui-tabs .cr-seg {
+        flex: 1 1 0; min-width: 0; min-height: 36px; min-width: auto;
+        border: 0; border-radius: calc(var(--cr-r-s) - 1px);
+        background: transparent; color: var(--cr-text-lo);
+        font-size: var(--cr-fs-t1); letter-spacing: .04em; padding: 0 var(--cr-sp-2);
+      }
+      .ui-tabs .ui-button.active {
+        background: rgba(103,232,249,.12); color: var(--cr-text-hi);
+        box-shadow: var(--cr-elev-1);
+      }
+
+      /* 设置行列表：桌面两列 */
+      #settings-content { display: grid; gap: var(--cr-sp-2); grid-template-columns: repeat(2, minmax(0,1fr)); align-content: start; }
+      @media (max-width: 900px) { #settings-content { grid-template-columns: 1fr; } }
+
+      /* 染色台、装备库等老内容块：去掉各自的面板感，统一到 token */
+      .wp-section, .gear-section {
+        border: var(--cr-bd-soft); border-radius: var(--cr-r-s);
+        background: rgba(9,18,30,.55); padding: var(--cr-sp-3);
+      }
+      .wp-section > h2, .gear-section > h2 {
+        min-height: 24px; margin-bottom: var(--cr-sp-2);
+        color: rgba(154,219,240,.55);
+      }
+      .wp-section > h2::after, .gear-section > h2::after { display: none; }
+
+      /* ---------- 装备库（P1）：一行携带槽 + 卡片网格 ---------- */
+      .gear-summary {
+        flex: none; display: flex; align-items: center; gap: var(--cr-sp-3);
+        min-height: 40px; padding: 0 var(--cr-sp-3);
+        border: var(--cr-bd-soft); border-radius: var(--cr-r-s);
+        background: rgba(9,18,30,.55);
+      }
+      .gear-loadout {
+        flex: none; display: grid; gap: var(--cr-sp-2);
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+      }
+      .gear-slot {
+        display: flex; flex-direction: row; align-items: center; justify-content: flex-start; gap: var(--cr-sp-2);
+        min-height: var(--cr-touch); padding: 0 var(--cr-sp-2) 0 var(--cr-sp-3);
+        border: var(--cr-bd-soft); border-radius: var(--cr-r-s);
+        background: rgba(9,18,30,.55);
+      }
+      .gear-slot.filled { border-color: rgba(103,232,249,.3); background: rgba(103,232,249,.05); }
+      .gear-slot-name {
+        display: inline-flex; align-items: center; gap: 4px; flex: none;
+        font-size: var(--cr-fs-t2); letter-spacing: .08em; color: var(--cr-text-dim);
+      }
+      .gear-slot-item {
+        flex: 0 1 auto; min-width: 0; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+        font-size: var(--cr-fs-t1); font-weight: 500; color: var(--cr-text-hi);
+      }
+
+      .gear-filter { flex: none; display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; }
+      .gear-filter .cr-chip { cursor: pointer; min-height: 36px; padding: 0 12px; background: transparent; }
+      .gear-filter .cr-chip.on { color: var(--cr-accent); border-color: rgba(103,232,249,.45); background: rgba(103,232,249,.1); }
+
+      .gear-grid {
+        flex: 1 1 auto; min-height: 0; display: grid; gap: 6px;
+        grid-template-columns: repeat(auto-fill, minmax(238px, 1fr));
+        align-content: start; overflow: visible;
+      }
+      .gear-card {
+        display: flex; flex-direction: column; gap: var(--cr-sp-1);
+        padding: 10px var(--cr-sp-3);
+        border: var(--cr-bd-soft); border-radius: var(--cr-r-s);
+        background: rgba(9,18,30,.62);
+      }
+      .gear-card.equipped { border-color: rgba(103,232,249,.42); background: rgba(103,232,249,.06); }
+      .gear-card-head { display: flex; align-items: center; gap: var(--cr-sp-2); }
+      .gear-card-icon { display: inline-flex; color: var(--cr-accent); flex: none; }
+      .gear-card-name { flex: 1 1 auto; min-width: 0; font-size: var(--cr-fs-t1); font-weight: 600; color: var(--cr-text-hi); }
+      .gear-card-desc {
+        margin: 0; display: flex; align-items: baseline; gap: var(--cr-sp-2);
+        font-size: var(--cr-fs-t2); line-height: 1.45; color: var(--cr-text-lo);
+        min-width: 0;
+      }
+      .gear-card-desc > span:first-child {
+        min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+      }
+      .gear-card-own { margin-left: auto; flex: none; color: var(--cr-text-dim); font-variant-numeric: tabular-nums; white-space: nowrap; }
+      .gear-card-actions { display: flex; gap: var(--cr-sp-2); }
+      .gear-card-actions .cr-btn { flex: 1 1 0; min-width: 0; }
+      @media (max-width: 900px) {
+        .gear-loadout { grid-template-columns: repeat(2, minmax(0,1fr)); }
+      }
+
+      @media (max-width: 600px) {
+        .gear-filter .cr-chip { min-height: var(--cr-touch-h); }
+        .gear-grid { grid-template-columns: repeat(2, minmax(0,1fr)); }
+        .gear-card { padding: 8px; }
+        .gear-card-desc { font-size: 0.625rem; }
+        .gear-card-desc > span:first-child { -webkit-line-clamp: 1; display: -webkit-box; -webkit-box-orient: vertical; }
+        .gear-card-head .cr-chip { display: none; }
+        .gear-card-actions .cr-btn { padding: 0 6px; font-size: 0.625rem; letter-spacing: 0; }
+      }
+
+      /* 触控目标补足：所有可点元素 ≥44px（数值按钮 32→40，行高 48） */
+      .setting-value { min-height: var(--cr-touch-h); padding: 0 var(--cr-sp-3); }
+      .wp-section .ui-button, .gear-section .ui-button { min-height: var(--cr-touch-h); }
+      .ui-tabs .ui-button, .ui-tabs .cr-seg { min-height: var(--cr-touch-h); }
+
+      /* ---------- 武器架（P1）：头部一行 + 分段形态 + 单条说明 ---------- */
+      #weapon-list-content { display: flex; flex-direction: column; gap: var(--cr-sp-3); }
+      .wp-head { display: flex; align-items: center; gap: var(--cr-sp-2); margin-bottom: var(--cr-sp-2); }
+      .wp-head h2 { margin: 0; flex: 1 1 auto; font-size: var(--cr-fs-t1); font-weight: 600; letter-spacing: .08em; color: var(--cr-text-hi); }
+      .wp-head .cr-btn { flex: none; }
+      .wp-stat { margin: 0 0 var(--cr-sp-2); font-size: var(--cr-fs-t2); letter-spacing: .04em; color: var(--cr-text-lo); }
+      .wp-note { margin: var(--cr-sp-2) 0 0; font-size: var(--cr-fs-t2); line-height: 1.5; color: var(--cr-text-dim); }
+      #weapon-list-content .ui-tabs { flex-wrap: nowrap; }
+      #weapon-list-content .ui-tabs .ui-button { min-width: 0; }
+
+      /* ---------- 横屏手机（游戏的主场景）：把纵向列表摊成横向网格 ---------- */
+      @media (orientation: landscape) and (max-height: 520px) {
+        .cr-panel-head, .ui-panel > h1, .status-head { min-height: 44px; }
+        .ui-panel .ui-panel-scroll, .ui-panel #settings-content, #status-panel-body, .cr-panel-body { padding: 10px 14px; }
+        .ui-panel .ui-actions, .cr-actionbar { padding: 6px 14px; }
+        .ui-panel .ui-actions .ui-button, .ui-panel .ui-actions .cr-btn { min-height: 40px; min-width: 104px; }
+
+        #settings-content { grid-template-columns: repeat(3, minmax(0,1fr)); gap: 6px; }
+        .setting-row { min-height: 40px; }
+        .setting-value { min-height: 40px; }
+        .ui-tabs .ui-button, .ui-tabs .cr-seg { min-height: 40px; }
+
+        .relic-grid { grid-template-columns: repeat(6, minmax(0,1fr)); gap: 5px; }
+        .relic-card { padding: 6px 8px; gap: 7px; }
+        .relic-card-icon { width: 28px; height: 28px; }
+        .relic-card-title b { font-size: 0.8125rem; }
+        .relic-effect {
+          display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical;
+          overflow: hidden; line-height: 1.3;
+        }
+        .relic-activebar { flex-wrap: nowrap; overflow-x: auto; }
+
+        .gear-summary { min-height: 28px; }
+        .gear-filter { padding-bottom: 0; }
+        .gear-loadout { grid-template-columns: repeat(4, minmax(0,1fr)); }
+        .gear-slot { min-height: 40px; }
+        .gear-filter { gap: 4px; }
+        .gear-filter .cr-chip { min-height: 40px; padding: 0 10px; }
+        #weapon-list-content { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); align-items: start; }
+        #weapon-list-content > .gear-summary { grid-column: 1 / -1; }
+        .gear-grid { grid-template-columns: repeat(6, minmax(0,1fr)); gap: 4px; }
+        .gear-card { padding: 6px 8px; }
+        .gear-card-desc { display: none; }
+        .gear-card-actions .cr-btn { min-height: 40px; padding: 0 4px; font-size: 0.5625rem; letter-spacing: 0; }
+        .gear-card-head .cr-chip { display: none; }
+        .wp-section { padding: 8px 10px; }
+        .wp-stat { margin-bottom: 4px; }
+      }
     </style>
   </head>
   <body>

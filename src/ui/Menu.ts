@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { AudioDirector } from '../game/audio/AudioDirector';
+import { attachUiSoundLayer, setUiSoundSink, uiSfx } from './uiSound';
 import { getVisualQuality, setVisualQuality, visualEffectsSummary, visualQualityLabel } from '../game/visual/quality';
 import { applyAdaptiveResolution, getSettings, toggleSetting, resolutionTierLabel, frameCapLabel, FRAME_CAPS, type AspectRatio, type ResolutionTier } from '../game/state/SettingsState';
 import { dyes, resolveMix, getMixPreview } from '../game/data/dyes';
@@ -502,30 +503,29 @@ function renderWeaponPanel(): void {
   const content = element<HTMLElement>('weapon-list-content');
   if (!content) return;
   content.innerHTML = '';
-  const samplesLine = `<div class="relic-active-tip" style="margin-bottom:8px">当前样本：${profileState.samples}</div>`;
-  content.insertAdjacentHTML('beforeend', samplesLine);
+  // 顶部只留一行摘要（原来是居中飘着的一行小字，既不是标题也不像数据）
+  content.insertAdjacentHTML(
+    'beforeend',
+    `<div class="gear-summary"><span class="cr-chip" data-tone="gold">样本 ${profileState.samples}</span><span class="cr-row-label">升级消耗样本 · 形态在满级解锁</span></div>`,
+  );
 
   for (const weapon of weapons) {
     const level = getWeaponLevel(weapon.id);
     const cost = weaponUpgradeCost(level);
     const activeForm = getWeaponForm(weapon.id);
-    const section = document.createElement('div');
+    const section = document.createElement('section');
     section.className = 'wp-section';
     const costLabel = cost === null ? '已满级' : `${cost} 样本升级`;
     section.innerHTML = `
-      <h2>${weapon.name}　Lv.${level}/${MAX_WEAPON_LEVEL}</h2>
-      <div class="setting-row">
-        <span class="setting-label">${weapon.type === 'melee' ? '近战' : '远程'} · 基础伤害 ${weapon.baseDamage} · 间隔 ${weapon.cooldown.toFixed(2)}s</span>
-        <button class="ui-button${cost === null ? ' disabled' : ''}" data-weapon-upgrade="${weapon.id}" ${cost === null ? 'disabled' : ''}>${costLabel}</button>
-      </div>
-      <div class="setting-row">
-        <span class="setting-label">${level >= MAX_WEAPON_LEVEL ? '选择形态' : `形态在 Lv.${MAX_WEAPON_LEVEL} 解锁`}</span>
-        <span class="setting-value">${activeForm ? (weapon.forms.find((f) => f.id === activeForm)?.name ?? '无') : '无'}</span>
-      </div>
+      <header class="wp-head">
+        <h2>${weapon.name}</h2>
+        <span class="cr-chip" data-tone="dim">Lv.${level}/${MAX_WEAPON_LEVEL}</span>
+        <button class="cr-btn" data-size="sm" data-weapon-upgrade="${weapon.id}" ${cost === null ? 'disabled' : ''}>${costLabel}</button>
+      </header>
+      <p class="wp-stat">${weapon.type === 'melee' ? '近战' : '远程'} · 基础伤害 ${weapon.baseDamage} · 间隔 ${weapon.cooldown.toFixed(2)}s</p>
     `;
     const formList = document.createElement('div');
     formList.className = 'ui-tabs';
-    formList.style.flexWrap = 'wrap';
     for (const form of weapon.forms) {
       const btn = document.createElement('button');
       btn.className = `ui-button${activeForm === form.id ? ' active' : ''}`;
@@ -541,14 +541,16 @@ function renderWeaponPanel(): void {
       formList.appendChild(btn);
     }
     section.appendChild(formList);
-    // 形态说明直接列出，避免只能靠 hover 才能读到关键数值
-    for (const form of weapon.forms) {
-      const line = document.createElement('div');
-      line.className = 'relic-active-tip';
-      line.style.textAlign = 'left';
-      line.textContent = `${form.name}：${form.desc}`;
-      section.appendChild(line);
-    }
+    // 只展示「当前形态」的说明：四行小字并排堆叠是阅读成本最高的一种排版
+    const selected = weapon.forms.find((f) => f.id === activeForm);
+    const note = document.createElement('p');
+    note.className = 'wp-note';
+    note.textContent = level < MAX_WEAPON_LEVEL
+      ? `形态在 Lv.${MAX_WEAPON_LEVEL} 解锁：${weapon.forms.map((f) => f.name).join(' / ')}`
+      : selected
+        ? `${selected.name}：${selected.desc}`
+        : `未选择形态：${weapon.forms.map((f) => f.name).join(' / ')}`;
+    section.appendChild(note);
     content.appendChild(section);
   }
 
@@ -570,54 +572,81 @@ function renderWeaponPanel(): void {
  * 上半部分是携带槽（出击生效、死亡丢失），下半部分按槽位列出可购买/可携带的装备。
  * 购买与携带分开成两个按钮，避免"点一下就既买了又带上了"的误操作。
  */
+/** 装备库槽位筛选：移动端默认只看一个槽位（12 件一屏放不下，分层披露比滚动更接近游戏）。 */
+let gearSlotFilter: GearSlot | 'all' | null = null;
+
 function renderGearPanel(): void {
   const content = element<HTMLElement>('gear-list-content');
   if (!content) return;
 
+  // 结构说明（P1）：原来「每个槽位一个 section + 每件两行」在 591px 体高里必须滚动，
+  // 而滚动正是「像网页」的主因。改成「携带槽一行 + 全部装备一张卡片网格」：
+  // 12 件 × 3 列 = 4 行，一屏放得下；槽位信息收进卡片头部的小芯片里。
   let html = '';
-  html += '<div class="relic-activebar">';
-  html += `<span class="relic-active-pill on">样本 ${profileState.samples}</span>`;
-  html += `<span class="relic-active-tip">仓库 ${warehouseCount(profileState.warehouse)} 件 · 撤离带出 · 死亡丢失</span>`;
+  html += '<div class="gear-summary">';
+  html += `<span class="cr-chip" data-tone="gold">样本 ${profileState.samples}</span>`;
+  html += `<span class="cr-row-label">仓库 ${warehouseCount(profileState.warehouse)} 件 · 撤离带出 · 死亡丢失</span>`;
   html += '</div>';
 
-  // 携带槽：当前出击配置
-  html += '<div class="gear-section"><h2>携带槽（出击生效 · 死亡丢失）</h2><div class="gear-loadout">';
+  html += '<div class="gear-loadout">';
   for (const slot of GEAR_SLOTS) {
     const meta = GEAR_SLOT_META[slot];
     const id = profileState.loadout[slot];
     const def = id ? getGear(id) : undefined;
     html += `<div class="gear-slot${def ? ' filled' : ''}">
-      <span class="gear-slot-name">${iconSvg(resolveIconName(meta.icon), 14)} ${meta.name}</span>
-      <span class="gear-slot-item">${def ? def.name : '空'}</span>
-      ${def ? `<button class="ui-button" data-gear-unequip="${slot}">卸下</button>` : ''}
+      <span class="gear-slot-name">${iconSvg(resolveIconName(meta.icon), 13)} ${meta.name}</span>
+      <b class="gear-slot-item">${def ? def.name : '空'}</b>
+      ${def ? `<button class="cr-btn" data-size="sm" data-gear-unequip="${slot}">卸下</button>` : ''}
     </div>`;
   }
-  html += '</div></div>';
+  html += '</div>';
 
-  // 商店 + 仓库：按槽位分组
+  if (gearSlotFilter === null) {
+    gearSlotFilter = window.matchMedia?.('(max-width: 600px)').matches ? 'armor' : 'all';
+  }
+  html += '<div class="gear-filter">';
+  const filters: Array<{ id: GearSlot | 'all'; label: string }> = [
+    { id: 'all', label: '全部' },
+    ...GEAR_SLOTS.map((s) => ({ id: s, label: GEAR_SLOT_META[s].name })),
+  ];
+  for (const f of filters) {
+    html += `<button class="cr-chip${gearSlotFilter === f.id ? ' on' : ''}" data-gear-filter="${f.id}" aria-pressed="${gearSlotFilter === f.id}">${f.label}</button>`;
+  }
+  html += '</div>';
+
+  html += '<div class="gear-grid">';
   for (const slot of GEAR_SLOTS) {
     const meta = GEAR_SLOT_META[slot];
-    html += `<div class="gear-section"><h2>${iconSvg(resolveIconName(meta.icon), 14)} ${meta.name}</h2>`;
+    if (gearSlotFilter !== 'all' && gearSlotFilter !== slot) continue;
     for (const g of gearsForSlot(slot)) {
       const own = getWarehouseCount(g.id);
       const equipped = profileState.loadout[slot] === g.id;
       const affordable = profileState.samples >= g.price;
       const rarity = GEAR_RARITY_META[g.rarity];
-      html += `<div class="setting-row gear-row${equipped ? ' equipped' : ''}">
-        <span class="setting-label">
-          <b style="color:${rarity.color}">${g.icon} ${g.name}</b><em class="gear-rarity" style="color:${rarity.color}">${rarity.name}</em><br>
-          <span class="gear-desc">${g.desc} · 持有 ${own}</span>
-        </span>
-        <span class="gear-actions">
-          <button class="ui-button" data-gear-buy="${g.id}" ${affordable ? '' : 'disabled'}>购买 ${g.price}样本</button>
-          <button class="ui-button${equipped ? ' active' : ''}" data-gear-equip="${slot}|${g.id}" ${own > 0 ? '' : 'disabled'}>${equipped ? '卸下' : '携带'}</button>
-        </span>
-      </div>`;
+      html += `<article class="gear-card${equipped ? ' equipped' : ''}">
+        <header class="gear-card-head">
+          <span class="gear-card-icon">${iconSvg(resolveIconName(g.icon), 16)}</span>
+          <b class="gear-card-name">${g.name}</b>
+          <span class="cr-chip" data-tone="dim" style="color:${rarity.color};border-color:${rarity.color}44">${meta.name}</span>
+        </header>
+        <p class="gear-card-desc" title="${g.desc}"><span>${g.desc}</span><span class="gear-card-own">持有 ${own}</span></p>
+        <footer class="gear-card-actions">
+          <button class="cr-btn" data-size="sm" data-gear-buy="${g.id}" ${affordable ? '' : 'disabled'}>购买 ${g.price}</button>
+          <button class="cr-btn" data-size="sm"${equipped ? ' data-variant="primary"' : ''} data-gear-equip="${slot}|${g.id}" ${own > 0 ? '' : 'disabled'}>${equipped ? '卸下' : '携带'}</button>
+        </footer>
+      </article>`;
     }
-    html += '</div>';
   }
+  html += '</div>';
   content.innerHTML = html;
 
+  content.querySelectorAll<HTMLButtonElement>('[data-gear-filter]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      gearSlotFilter = (btn.dataset.gearFilter as GearSlot | 'all') ?? 'all';
+      uiSfx('panel-open', 0.6);
+      renderGearPanel();
+    });
+  });
   content.querySelectorAll<HTMLButtonElement>('[data-gear-buy]').forEach((btn) => {
     btn.addEventListener('click', () => {
       if (buyGear(btn.dataset.gearBuy ?? '')) uiSfx('confirm', 0.8);
@@ -658,16 +687,14 @@ function progressFor(def: { unlock: { kind: UnlockKind; target: number } }, p: R
 /**
  * UI 音效 —— 与战斗音共用同一个 AudioDirector。
  *
- * 旧实现是裸 `uiGame.sound.play(key)`：既不走语义目录（所以还在用 sfx-ka 这类
- * 旧 key），也不受声部预算与设置影响。现在挂到 director 上，
- * 语义 key 与旧拼音 key 都能解析（迁移期内由 LEGACY_SFX_ALIASES 兼容）。
+ * 具体实现已收敛到 src/ui/uiSound.ts：那边除了 `uiSfx(key, volume)`，
+ * 还挂了一层 document 级事件委托（`attachUiSoundLayer`），
+ * 任何 `button` / `.ui-button` / `.setting-row` / `.relic-card` 等可交互元素
+ * 即使没手写音效也会发声 —— 目的是让「新增按钮忘了配音」不再可能发生。
+ * 这里保留 `uiAudio` 只是为了让 director 的生命周期跟 mountMenuUi 绑定。
  */
 let uiGame: Phaser.Game | null = null;
 let uiAudio: AudioDirector | null = null;
-function uiSfx(key: string, volume = 0.7): void {
-  if (!uiAudio) return;
-  uiAudio.play({ event: key, volume, local: true });
-}
 
 /**
  * 面板动画期的 backdrop 门控（用户 2026-10-25「HTML UI 动画卡顿」）：
@@ -704,6 +731,9 @@ export function mountMenuUi(game: Phaser.Game): void {
   if (host) {
     uiAudio = new AudioDirector({ scene: host, maxVoices: 8 });
     uiAudio.unlock();
+    // 全局 UI 音效：显式按键 + 委托层的兜底（见 src/ui/uiSound.ts）
+    setUiSoundSink(uiAudio);
+    attachUiSoundLayer();
   }
   const mobile = isMobile();
   updateHints();
