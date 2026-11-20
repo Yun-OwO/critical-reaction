@@ -2860,12 +2860,28 @@
         #upgrade-subtitle { font-size: 0.625rem; }
         #upgrade-skip { min-height: 44px; width: min(280px, 100%); }
       }
+      /* 游戏是固定横屏：手机的真实首屏就是这条（约 873×393 ~ 1000×450）。
+         卡片压到 ~130px，一屏内三张并排 + 跳过按钮都看得见，不用拖动。 */
       @media (orientation: landscape) and (max-height: 520px) {
         #upgrade-overlay { gap: 8px; padding: 10px 14px; }
-        #upgrade-cards { width: min(900px, 100%); gap: 8px; }
-        .upgrade-card { padding: 8px 10px; gap: 4px; }
-        .upgrade-card .card-icon-top { width: 30px; height: 30px; }
-        .upgrade-card .card-desc { font-size: 0.6875rem; line-height: 1.45; }
+        #upgrade-cards {
+          width: min(900px, 100%); gap: 8px;
+          max-height: calc(100dvh - 128px); overflow-y: auto;
+        }
+        .upgrade-card { padding: 8px 10px 7px 12px; gap: 3px; }
+        .upgrade-card .card-icon-top { width: 26px; height: 26px; border-radius: 5px; }
+        .upgrade-card .card-icon-top svg { width: 16px; height: 16px; }
+        .upgrade-card .card-name { font-size: 0.9375rem; letter-spacing: .02em; }
+        .upgrade-card .card-rarity { height: 16px; line-height: 16px; padding: 0 6px; font-size: 0.5625rem; }
+        .upgrade-card .card-desc {
+          font-size: 0.6875rem; line-height: 1.45;
+          display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+        }
+        .upgrade-card .card-replace { font-size: 0.5625rem; }
+        .upgrade-card .card-slot-icon { padding-top: 3px; gap: 4px; font-size: 0.5625rem; }
+        .upgrade-card .card-slot-icon svg { width: 11px; height: 11px; }
+        #upgrade-title { font-size: 1rem; }
+        #upgrade-subtitle { font-size: 0.625rem; }
         #upgrade-skip { min-height: 40px; }
       }
 
