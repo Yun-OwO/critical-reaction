@@ -61,7 +61,8 @@ export const BALANCE = {
     motionSeconds: 0.18,
     /**
      * 二段冲刺（窗口内第二次）：v0.2.41 初版 1700/2200/0.26（用户「二段冲刺速度、距离太短」），
-     * v0.2.42 微调（用户「secondMotionSeconds 减到 0.22，secondVelocity 加 20%」）。
+     * v0.2.55 再调（用户「二段冲刺时长从 0.22s 减到 0.15s」）：时长压到比一段还短，
+     * 靠 2040 的初速把位移顶到 ~277px（一段 ~160px），读起来是「一下窜出去」而不是「滑行」。
      * 二段本来就是「把攒下的一次机会打出去」，用它换和一段一样的位移等于白攒；
      * 同时二段已经付了整段冷却（doDash 里 gameState.dashCd = 冷却），代价足够。
      * 同样按 位移 = v·t − ½·drag·t²（drag = player.stopDrag 2600）：
@@ -72,7 +73,7 @@ export const BALANCE = {
      */
     secondVelocity: 2040,
     secondMaxVelocity: 2500,
-    secondMotionSeconds: 0.22,
+    secondMotionSeconds: 0.15,
     /** 二段冲刺窗口：在此时限内可再冲一次 */
     windowSeconds: 0.45,
     /** 两次冲刺之间的最小间隔 */

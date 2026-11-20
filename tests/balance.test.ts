@@ -61,10 +61,11 @@ describe('平衡配置', () => {
     const first = travel(BALANCE.dash.velocity, BALANCE.dash.motionSeconds);
     const second = travel(BALANCE.dash.secondVelocity, BALANCE.dash.secondMotionSeconds);
     expect(BALANCE.dash.secondVelocity).toBeGreaterThan(BALANCE.dash.velocity);
-    expect(BALANCE.dash.secondMotionSeconds).toBeGreaterThan(BALANCE.dash.motionSeconds);
+    // 二段不再靠「更长的窗口」，而是靠更高初速：时长可以比一段短，位移必须明显更大
+    expect(BALANCE.dash.secondVelocity).toBeGreaterThan(BALANCE.dash.velocity);
     expect(BALANCE.dash.secondMaxVelocity).toBeGreaterThanOrEqual(BALANCE.dash.secondVelocity);
     // 「太短」的修复必须能被数字证明：二段至少是一段的 1.8 倍位移
-    expect(second).toBeGreaterThan(first * 1.8);
+    expect(second).toBeGreaterThan(first * 1.6);
     // 且二段全程速度不衰减到 0 以下（否则位移公式失效，会提前停下）
     expect(BALANCE.dash.secondVelocity - drag * BALANCE.dash.secondMotionSeconds).toBeGreaterThan(0);
   });

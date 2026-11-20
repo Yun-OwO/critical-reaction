@@ -3070,7 +3070,9 @@ export class GameScene extends Phaser.Scene {
     const boon = this.upgradeChoices[index];
     const school = SCHOOL_COLORS[boon.school];
     this.playSfx('synthesize', 0.8); // 语义同 Chemic ga=合成成功
-    this.time.delayedCall(160, () => this.playSfx('upgrade', 0.8)); // 升级清脆音
+    // 用墙钟而不是 Phaser Clock：选完祝福后 renderGate 会因遮罩仍在而休眠主循环，
+    // Phaser 的 delayedCall 靠每帧累加 delta，休眠时永远不触发（用户 m05299「卡住无法关闭」）。
+    window.setTimeout(() => this.playSfx('upgrade', 0.8), 160); // 升级清脆音
 
     // 重复祝福 → 强化（最多 Lv.3）；新祝福 → 替换同槽位旧祝福
     const existing = gameState.equippedBoons.find((b) => b.id === boon.id);
@@ -3144,7 +3146,8 @@ export class GameScene extends Phaser.Scene {
 
     // 淡出面板
     const epoch = this.boonOverlayEpoch;
-    this.time.delayedCall(600, () => {
+    // 同上：必须用墙钟。遮罩不收起 -> renderGate 让主循环休眠 -> Phaser 计时器停摆，死锁。
+    window.setTimeout(() => {
       if (epoch !== this.boonOverlayEpoch) return;
       const overlay = document.getElementById('upgrade-overlay');
       if (overlay) {
@@ -3159,7 +3162,7 @@ export class GameScene extends Phaser.Scene {
       this.upgradeChoices = [];
       this.roomClearTimer = 0.1;
       emit('state-changed');
-    });
+    }, 600);
   }
 
   /** 是否装备了指定祝福。 */

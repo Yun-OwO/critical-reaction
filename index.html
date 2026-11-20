@@ -2833,6 +2833,33 @@
         .upgrade-card { padding: var(--cr-sp-2) var(--cr-sp-3); }
         .upgrade-card .card-name { font-size: var(--cr-fs-t1); }
       }
+      /* 竖屏手机（用户 m05299「卡片太大」）：三张竖卡会占满一屏、还得滚动，
+         这里压成紧凑行卡——图标 32、正文两行截断、元信息并到一行，整组约 300px。 */
+      @media (max-width: 600px) and (orientation: portrait) {
+        #upgrade-overlay { gap: 10px; padding: 14px 12px; }
+        #upgrade-cards {
+          width: 100%; gap: 8px; grid-template-columns: 1fr;
+          max-height: calc(100dvh - 180px); overflow-y: auto; padding-right: 2px;
+        }
+        .upgrade-card {
+          padding: 9px 11px 9px 13px; gap: 3px;
+          border-radius: var(--cr-r-s);
+        }
+        .upgrade-card .card-icon-top { width: 30px; height: 30px; border-radius: 6px; }
+        .upgrade-card .card-icon-top svg { width: 18px; height: 18px; }
+        .upgrade-card .card-name { font-size: 0.9375rem; letter-spacing: .02em; }
+        .upgrade-card .card-rarity { height: 17px; line-height: 17px; padding: 0 6px; font-size: 0.625rem; }
+        .upgrade-card .card-desc {
+          font-size: 0.75rem; line-height: 1.4;
+          display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+        }
+        .upgrade-card .card-replace { font-size: 0.625rem; }
+        .upgrade-card .card-slot-icon { padding-top: 5px; gap: 4px; font-size: 0.625rem; }
+        .upgrade-card .card-slot-icon svg { width: 12px; height: 12px; }
+        #upgrade-title { font-size: 1rem; }
+        #upgrade-subtitle { font-size: 0.625rem; }
+        #upgrade-skip { min-height: 44px; width: min(280px, 100%); }
+      }
       @media (orientation: landscape) and (max-height: 520px) {
         #upgrade-overlay { gap: 8px; padding: 10px 14px; }
         #upgrade-cards { width: min(900px, 100%); gap: 8px; }
