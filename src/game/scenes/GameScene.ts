@@ -572,6 +572,11 @@ export class GameScene extends Phaser.Scene {
   private eventTerminal: { view: StationView['view']; label: Phaser.GameObjects.Text; used: boolean; station: StationView } | null = null;
   /** 染料房：染料罐 / 调色盘装置（每个 station 提供一个可吸收的染料 id） */
   private dyeStations: { x: number; y: number; dyeId: string; view: StationView['view']; label: Phaser.GameObjects.Text; station: StationView }[] = [];
+  /**
+   * 本房间所有装置（染料罐/事件终端/仪器），用于每帧刷新 2.5D 深度带。
+   * 与 `dyeStations` 等业务表并存：业务表管交互，这张表只管遮挡排序。
+   */
+  private roomStations: StationView[] = [];
   /** 染料房形态：'vat' 染缸 3 选 1（填副槽/底槽），'palette' 调色盘（主+副混色填底槽） */
   /** 染料房写入的目标槽位（1 副槽 / 2 底槽） */
   /** 房间内辅助视觉对象（宝箱/商人/撤离区光效等），换房时统一销毁。 */
@@ -1719,7 +1724,29 @@ export class GameScene extends Phaser.Scene {
     }
     this.updateOrbitSystem(dt);
     this.updateLighting(dt);
+    this.updateStationDepth();
     this.cullOffscreen();
+  }
+
+  /**
+   * 2.5D 遮挡：每台装置作为一个整体深度带，按「落脚点是否在玩家前方」切换。
+   * 玩家 y 更小 = 站在装置上方（装置在玩家背后）→ 装置退到背后带；反之挡在玩家前面。
+   * `setDepthBand` 对同一个值不重复操作，所以每帧调用不会让显示列表反复标脏。
+   */
+  private updateStationDepth(): void {
+    if (this.roomStations.length === 0) return;
+    const edge = this.player.y + 20;
+    const px = this.player.x;
+    const py = this.player.y;
+    for (const s of this.roomStations) {
+      const front = s.sortY > edge;
+      s.setDepthBand(front);
+      // 装置在玩家前面、且屏幕上正好压住玩家时淡化它——否则玩家会「消失」在装置后面。
+      // 包围盒只缩进一点（玩家视觉 92px，脚底在 py+46），所以「盖住」按身体中心判断。
+      const b = s.bounds;
+      const covers = px > b.left - 24 && px < b.right + 24 && py > b.top - 10 && py < b.bottom + 46;
+      s.setGhosted(front && covers);
+    }
   }
 
   /** 离屏裁剪：视差装饰出视野后直接隐藏，跳过渲染提交（移动端有效减负）。 */
@@ -2664,6 +2691,7 @@ export class GameScene extends Phaser.Scene {
     this.closeEventOverlay();
     this.instrument = null;
     this.dyeStations = [];
+    this.roomStations = [];
     this.player.setPosition(this.diamondCx, this.diamondCy);
     this.playerBody.reset(this.diamondCx, this.diamondCy);
     if (room.type === 'treasure') this.spawnChest();
@@ -3836,6 +3864,27 @@ export class GameScene extends Phaser.Scene {
   }
 
   /**
+   * 装置接入 2.5D：登记遮挡排序表，并按底座足迹注册静态碰撞体。
+   *
+   * 碰撞体加进 `terrainObstacles`（地形棱柱组）——那条碰撞器在 create() 里就挂好了，
+   * 运行期往组里加成员会自动生效；换房时随 roomProps 一起销毁，组会自己摘除。
+   */
+  private registerStation(station: StationView): void {
+    this.roomStations.push(station);
+    const foot = station.obstacle;
+    if (!foot || !this.terrainObstacles) return;
+    const body = this.terrainObstacles.create(foot.x, foot.y, 'biome-tloor');
+    body.setVisible(false);
+    body.setDisplaySize(foot.width, foot.height);
+    body.refreshBody();
+    this.roomProps.push(body);
+    // 同时挂进 station.objects：吸收染料后装置是**单独**被销毁的（不走
+    // tearDownRoomEntities），碰撞体若只挂在 roomProps 里，换房前会留下一块
+    // 看不见的墙——玩家吸收完染料却撞在空气上。
+    station.objects.push(body);
+  }
+
+  /**
    * 染料房（设计文档 §10.4）：
    * - 副槽/底槽有空位 → 染缸，摆放 3 个染料罐供 3 选 1
    * - 两槽已满 → 调色盘，把主槽 + 副槽混色写入底槽
@@ -3870,6 +3919,7 @@ export class GameScene extends Phaser.Scene {
         },
       }, this.fxKit?.motif ?? null);
       this.roomProps.push(...station.objects);
+      this.registerStation(station);
       this.dyeStations.push({ x: pos.x, y: pos.y, dyeId, view: station.view, label: station.label, station });
     });
   }
@@ -3896,6 +3946,8 @@ export class GameScene extends Phaser.Scene {
     emit('dye', { name: dye.name + '（进化 Lv.' + lvl + '）' });
     this.playSfx('pickup', 0.9);
     this.playTone(880, 0.14, 'sine', 0.06);
+    const picked = new Set(this.dyeStations.map((s) => s.station));
+    this.roomStations = this.roomStations.filter((s) => !picked.has(s));
     for (const station of this.dyeStations) {
       station.station.objects.forEach((o) => o.destroy());
     }
@@ -3944,6 +3996,7 @@ export class GameScene extends Phaser.Scene {
       title: '实验日志 [E]', subtitle: '未知事件', width: 96, height: 96, iconSize: 32,
     }, this.fxKit?.motif ?? null);
     this.roomProps.push(...station.objects);
+    this.registerStation(station);
     this.eventTerminal = { view: station.view, label: station.label, used: false, station };
   }
 
@@ -4164,6 +4217,7 @@ export class GameScene extends Phaser.Scene {
       },
     }, this.fxKit?.motif ?? null);
     this.roomProps.push(...station.objects);
+    this.registerStation(station);
     this.instrument = { view: station.view, label: station.label, offer, used: false, station };
   }
 
@@ -4212,9 +4266,25 @@ export class GameScene extends Phaser.Scene {
       g.lineStyle(2, color, 0.85);
       g.strokeCircle(0, 0, r * 0.62);
       g.strokeCircle(0, 0, r * 0.9);
-      // 椭圆轨道：倾斜 30 度和 -30 度
-      g.strokeEllipse(0, 0, r * 1.24, r * 0.42, 30 * Math.PI / 180);
-      g.strokeEllipse(0, 0, r * 1.24, r * 0.42, -30 * Math.PI / 180);
+      // 椭圆轨道：倾斜 ±30°。
+      // 注意：Phaser 的 `strokeEllipse(x, y, width, height, smoothness)` 第 5 个参数是
+      // **采样点数**，不是旋转角。此前误把角度传进去——负角度会让 GetPoints 循环
+      // 一次都不执行、返回空数组，`strokePoints` 读 `points[0].x` 直接抛 TypeError。
+      // 这个异常发生在 `update()` 里，会打断 Phaser 的 RAF 链，整个游戏卡死
+      // （用户 m05864「进入事件房卡死」：只有抽到「核反应堆」这台仪器时触发）。
+      // 所以轨道点自己算：把椭圆参数点按角度旋转后交给 strokePoints。
+      for (const tilt of [Math.PI / 6, -Math.PI / 6]) {
+        const cos = Math.cos(tilt);
+        const sin = Math.sin(tilt);
+        const orbit: Phaser.Math.Vector2[] = [];
+        for (let i = 0; i < 32; i += 1) {
+          const a = (i / 32) * Math.PI * 2;
+          const px = Math.cos(a) * r * 0.62;
+          const py = Math.sin(a) * r * 0.21;
+          orbit.push(new Phaser.Math.Vector2(px * cos - py * sin, px * sin + py * cos));
+        }
+        g.strokePoints(orbit, true, true);
+      }
     }
     // 边框描边增强辨识度
     g.lineStyle(1.5, dark, 0.35);
@@ -4802,6 +4872,7 @@ export class GameScene extends Phaser.Scene {
       s.station.objects.forEach((o) => o.destroy());
     });
     this.dyeStations = [];
+    this.roomStations = [];
     if (this.boonPickup) {
       this.boonPickup.glow.destroy();
       this.boonPickup.ring.destroy();
