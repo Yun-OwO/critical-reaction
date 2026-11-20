@@ -1127,6 +1127,37 @@
           linear-gradient(170deg, var(--card-color, var(--cr-accent)) 0%, transparent 55%, var(--card-color, var(--cr-accent)) 100%) border-box;
       }
       .card-name, .card-desc, .card-rarity { font-variant-numeric: tabular-nums; }
+      /* 版面均匀（用户 m05648：「不要某处特别空、某处特别密」）。
+         现状：各面板都是「贴顶排列 + 底部留一大片空」（实测设置 252px、遗物 221px、
+         染色 157px、武器 87px、装备 33px 的底部空档），同一套 UI 在不同面板里
+         节奏完全不一致。这里把内容块在可用高度里等距分布，并把行/卡片间距
+         交给 flex 分配，面板之间不再靠「运气」凑满。
+         只在高度足够时启用：横屏 393px 高的场景本来就该滚动，等距分布会让
+         首尾被裁掉，所以用 min-height 门槛把它挡在外面。 */
+      .ui-panel-scroll { display: flex; flex-direction: column; }
+      #settings-panel .ui-panel-scroll > div,
+      #dye-panel .ui-panel-scroll > div,
+      #relic-panel .ui-panel-scroll > div,
+      #weapon-panel .ui-panel-scroll > div,
+      #gear-panel .ui-panel-scroll > div {
+        flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column;
+      }
+      @media (min-height: 560px) {
+        #settings-panel .ui-panel-scroll > div,
+        #dye-panel .ui-panel-scroll > div,
+        #relic-panel .ui-panel-scroll > div,
+        #weapon-panel .ui-panel-scroll > div,
+        #gear-panel .ui-panel-scroll > div { justify-content: space-evenly; }
+        #settings-content { flex: 1 1 auto; align-content: space-evenly; }
+        #dye-workbench-content, #weapon-list-content { justify-content: space-evenly; height: 100%; }
+        /* 遗物/装备是「摘要 + 网格」两段：摘要贴顶、网格把余量吃掉，
+           否则 space-evenly 会在摘要上方也留一条空带。 */
+        #relic-list-content, #gear-list-content { height: 100%; gap: var(--cr-sp-3); }
+        #relic-list-content .relic-grid, #gear-list-content .gear-grid {
+          flex: 1 1 auto; align-content: space-evenly;
+        }
+      }
+
       /* 祝福卡可读性（v0.2.58）：旧版卡宽 220、正文 12px，在 1280 宽的横屏上
          三张挤在 720px 里，读起来像脚注。加宽容器、放大正文与名称，并让描述
          用 1.55 行高——玩家要在 1 秒内比较三张卡的差异。 */

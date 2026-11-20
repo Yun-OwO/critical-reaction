@@ -101,10 +101,15 @@ export class PhaserAudioBackend {
 
   /** 后台挂起 / 前台恢复。返回是否需要在下次手势重新解锁。 */
   public setSuspended(suspended: boolean): void {
-    try {
-      if (suspended) this.scene.sound.pauseAll();
-      else this.scene.sound.resumeAll();
-    } catch { /* noop */ }
+    // 声部可能被挂在任意「运行中场景」的 SoundManager 上（见 sceneNow()），
+    // 只暂停构造时那个场景会漏掉一部分；这里对全部运行中场景统一处理。
+    const scenes = this.scene.scene.manager.getScenes(true);
+    for (const sc of [...scenes, this.scene]) {
+      try {
+        if (suspended) sc.sound.pauseAll();
+        else sc.sound.resumeAll();
+      } catch { /* noop */ }
+    }
   }
 
   /**
@@ -191,7 +196,8 @@ export class PhaserAudioBackend {
       return;
     }
     try {
-      this.scene.tweens.add({
+      // 补间挂在当前运行中的场景上：构造时那个场景可能已经停止（大厅 → 战斗）。
+      this.sceneNow().tweens.add({
         targets: sound,
         volume: 0,
         duration: Math.max(10, ms),
