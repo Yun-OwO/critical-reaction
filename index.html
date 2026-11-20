@@ -1165,36 +1165,55 @@
         /* 用户 m03023 / m03097：按钮压在汉字上，必须自己立得住 ——
            深色近实底 + 轻微磨砂隔离背后笔画，再用三层阴影拉开层次。 */
         color: #cdf3ff;
+        /* 用户 m04160：底子再透一点，层次交给「边缘」而不是「底色」。
+           四层叠出来：① 顶部冷光渐变（板材受光）② 中央压暗（保证字在透底上仍可读）
+           ③ 极淡的斜向扫描纹（工业面板的细噪点感）④ 半透明深底。
+           透底的前提是背后有地板与汉字，所以不能没有 ②——它把字正后方压到 -35% 亮度。 */
         background:
-          linear-gradient(180deg, rgba(130, 235, 255, .10) 0%, rgba(130, 235, 255, 0) 42%),
-          rgba(6, 13, 24, .9);
+          linear-gradient(180deg, rgba(130, 235, 255, .16) 0%, rgba(130, 235, 255, .01) 44%),
+          radial-gradient(ellipse 62% 74% at 50% 52%, rgba(3, 10, 18, .62), rgba(3, 10, 18, .18) 78%),
+          linear-gradient(102deg, rgba(103, 232, 249, 0) 0 46%, rgba(103, 232, 249, .05) 50%, rgba(103, 232, 249, 0) 54%),
+          rgba(6, 14, 26, .52);
         /* 性能（用户 m03906）：这里曾经用 backdrop-filter 磨砂 —— 按钮背后是正在
            漂移的全屏菱形地板，磨砂每帧都要对身后的画面重采样一次，是入场期最贵
-           的单个元素。改用「更实的深色底 + 内高光 + ::before 的浅色光晕」，层次
-           不靠实时磨砂，而是靠底色与光影压出来。 */
-        border: 1px solid rgba(103,232,249,.5);   /* 粗细由下方 .start-btn 规则按高度覆盖 */
+           的单个元素。改用「半透深底 + 中央压暗 + 边缘高光」，层次不靠实时模糊。 */
+        border: 1px solid rgba(103,232,249,.42);   /* 粗细由下方 .start-btn 规则按高度覆盖 */
+        /* 用户 m04160「加些边缘高亮」：
+           上沿与左上角最亮（受光面）、右侧一条更细的冷光（侧壁反射）、下沿压暗，
+           外侧再多一圈贴边青光——四条内阴影 + 两条外阴影拼出「一块有厚度的玻璃板」。
+           全部是静态阴影，不参与动画，没有额外每帧成本。 */
         box-shadow:
-          inset 0 1px 0 rgba(214, 248, 255, .22),      /* 上沿高光：板材厚度 */
-          inset 0 -1px 0 rgba(0, 0, 0, .55),           /* 下沿暗边 */
-          0 2px 6px rgba(0, 0, 0, .55),                /* 贴身硬影：离开纸面 */
-          0 10px 24px rgba(0, 0, 0, .45),              /* 中距离：体量 */
-          0 0 34px rgba(103, 232, 249, .22),           /* 青色扩散：环境光 */
-          0 0 72px rgba(103, 232, 249, .14);           /* 更远的雾状光晕 */
+          inset 0 1px 0 rgba(226, 252, 255, .46),      /* 上沿高光 */
+          inset 1px 0 0 rgba(214, 248, 255, .16),      /* 左侧壁 */
+          inset -1px 0 0 rgba(103, 232, 249, .22),     /* 右侧壁：冷光 */
+          inset 0 -1px 0 rgba(0, 0, 0, .5),            /* 下沿暗边 */
+          0 0 0 1px rgba(103, 232, 249, .10),          /* 贴边一圈极淡青光 */
+          0 2px 6px rgba(0, 0, 0, .5),                 /* 贴身硬影 */
+          0 12px 30px rgba(0, 0, 0, .42),              /* 中距离体量 */
+          0 0 38px rgba(103, 232, 249, .26),           /* 环境光 */
+          0 0 84px rgba(103, 232, 249, .16);           /* 远端雾光 */
+        text-shadow: 0 1px 10px rgba(3, 8, 16, .85);   /* 透底之后字的可读性兜底 */
         letter-spacing: .42em; padding-left: calc(64px + .42em);
         clip-path: polygon(14px 0, 100% 0, 100% calc(100% - 14px), calc(100% - 14px) 100%, 0 100%, 0 14px);
       }
       #start-overlay .start-btn:hover {
         color: #fff;
+        /* 悬停只是「再亮一层」：底色略抬、边缘青光加粗，不做尺寸/位移变化 */
         background:
-          linear-gradient(180deg, rgba(130, 235, 255, .18) 0%, rgba(130, 235, 255, 0) 46%),
-          rgba(10, 22, 38, .94);
+          linear-gradient(180deg, rgba(130, 235, 255, .24) 0%, rgba(130, 235, 255, .03) 48%),
+          radial-gradient(ellipse 62% 74% at 50% 52%, rgba(3, 10, 18, .58), rgba(3, 10, 18, .14) 78%),
+          linear-gradient(102deg, rgba(103, 232, 249, 0) 0 44%, rgba(103, 232, 249, .1) 50%, rgba(103, 232, 249, 0) 56%),
+          rgba(8, 18, 32, .58);
         box-shadow:
-          inset 0 1px 0 rgba(230, 252, 255, .3),
-          inset 0 -1px 0 rgba(0, 0, 0, .55),
-          0 2px 6px rgba(0, 0, 0, .55),
-          0 12px 30px rgba(0, 0, 0, .48),
-          0 0 44px rgba(103, 232, 249, .34),
-          0 0 96px rgba(103, 232, 249, .22);
+          inset 0 1px 0 rgba(238, 253, 255, .6),
+          inset 1px 0 0 rgba(226, 252, 255, .22),
+          inset -1px 0 0 rgba(103, 232, 249, .34),
+          inset 0 -1px 0 rgba(0, 0, 0, .5),
+          0 0 0 1px rgba(103, 232, 249, .22),
+          0 2px 6px rgba(0, 0, 0, .5),
+          0 14px 34px rgba(0, 0, 0, .45),
+          0 0 52px rgba(103, 232, 249, .38),
+          0 0 104px rgba(103, 232, 249, .24);
       }
 
       /* ===== 启动过场：厂商黑幕（用户 m02366）===== */
@@ -1941,6 +1960,156 @@
         #upgrade-cards { max-height: calc(100vh - 190px); overflow-y: auto; }
       }
 
+      /* =====================================================================
+         面板仪表化（用户 m04160「根据平面设计教学资源改进游戏内 HTML」）
+         ---------------------------------------------------------------------
+         取 ignoredone 空间两套教程的版式语法（只取结构，不复制画面）：
+           2955 封面排雷手册 —— 色块标题条 + 编号徽章 + 内层内容盘 + 边角圆点
+           4981 点阵/瓷砖    —— 顶部 chrome 条（色块 + 标题 + 微型英文说明）、
+                                细线框 + 四角刻度、底部一行极小署名
+         落到本作的五条规则（都在全屏抽屉布局之上做，不动它的尺寸/字号）：
+           1. 标题条改成 flex：左 2px 色条 + 编号 + 中文标题 + 右端英文代号；
+           2. 面板四角加 1px 刻度线（trim marks），纯装饰、不拦指针；
+           3. 分区标题（设置分组 / 装备分组）左侧短划 + 右侧渐隐延长线；
+           4. 设置行悬停加一条从左侧起亮的地平线，数值走 tabular-nums；
+           5. 数值/代号统一走等宽族，字距略放大 —— 读数类信息不参与正文韵律。
+
+         为什么只做到这一步：面板是**读数界面**，不是海报。教程里那些大色块、
+         倾斜标题、贴纸质感都是「封面」语法，搬进全屏抽屉会把列表压成装饰画；
+         真正可迁移的是**信息分档**（编号 / 代号 / 标题 / 内容）与**刻度感**。
+         ===================================================================== */
+      /* 抽屉里的滚动区也是 content-box：width:100% 再加上左右 18px 内边距，
+         在 393px 竖屏上量出 429px（右侧 36px 被 overflow:hidden 裁掉，
+         「自动 ›」「开启」都被切了一半）。统一 border-box。 */
+      .ui-panel-scroll,
+      #status-panel-body,
+      .event-options {
+        box-sizing: border-box;
+      }
+      /* 抽屉布局把 margin 归零后，带 ID 宽度的面板（如 #gear-panel 720px）会贴在
+         左边；这里补回水平居中（垂直方向由 flex 列撑满，不需要 auto）。 */
+      .ui-panel {
+        margin-inline: auto;
+      }
+      .ui-panel > h1 {
+        display: flex;
+        align-items: baseline;
+        gap: 0.5rem;
+        width: 100%;
+        /* 抽屉布局给标题条的是 content-box（左右各 100px 内边距），
+           width:100% 会变成 1280+200=1480 宽，被父级 align-items:center 一居中
+           就左溢到 -101px。border-box 让宽度含内边距。 */
+        box-sizing: border-box;
+        text-align: left;
+        border-left: 2px solid rgba(103, 232, 249, 0.45);
+      }
+      .ui-panel > h1::before {
+        content: attr(data-idx);
+        flex: 0 0 auto;
+        font-family: ui-monospace, "SFMono-Regular", Consolas, monospace;
+        font-size: 0.625rem;
+        letter-spacing: 0.16em;
+        color: rgba(103, 232, 249, 0.62);
+        transform: translateY(-0.12em);
+      }
+      .ui-panel > h1::after {
+        content: attr(data-code);
+        flex: 0 0 auto;
+        /* 旧的装饰线规则写的是 margin: .5625rem auto 0 —— 左右两个 auto 会把
+           自动外边距对半分，代号停在标题条中间（实测 464px ≈ 可用空间的一半）。
+           这里必须把四个方向一次写全。 */
+        margin: 0 0 0 auto;
+        width: auto;
+        height: auto;
+        background: none;
+        font-family: ui-monospace, "SFMono-Regular", Consolas, monospace;
+        font-size: 0.5625rem;
+        letter-spacing: 0.2em;
+        color: rgba(154, 219, 240, 0.4);
+        white-space: nowrap;
+        transform: translateY(-0.1em);
+      }
+      /* 状态面板标题同源（它有自己的关闭按钮，只补编号/代号两段） */
+      .status-head h1 {
+        display: flex;
+        align-items: baseline;
+        gap: 0.5rem;
+      }
+      .status-head h1::before {
+        content: attr(data-idx);
+        font-family: ui-monospace, "SFMono-Regular", Consolas, monospace;
+        font-size: 0.625rem;
+        letter-spacing: 0.16em;
+        color: rgba(103, 232, 249, 0.62);
+      }
+      .status-head h1::after {
+        content: attr(data-code);
+        width: auto;
+        background: none;
+        margin: 0 0 0 0.125rem;
+        font-family: ui-monospace, "SFMono-Regular", Consolas, monospace;
+        font-size: 0.5625rem;
+        letter-spacing: 0.18em;
+        color: rgba(154, 219, 240, 0.38);
+      }
+      /* 四角刻度：8 条 1px 亮线，下方两条略暗（视线从上往下读） */
+      .ui-panel::before,
+      .status-panel::before,
+      .event-panel::before,
+      .report-panel::before {
+        content: "";
+        position: absolute;
+        inset: 7px;
+        pointer-events: none;
+        z-index: 1;
+        background:
+          linear-gradient(rgba(103, 232, 249, 0.3), rgba(103, 232, 249, 0.3)) left top / 13px 1px no-repeat,
+          linear-gradient(rgba(103, 232, 249, 0.3), rgba(103, 232, 249, 0.3)) left top / 1px 13px no-repeat,
+          linear-gradient(rgba(103, 232, 249, 0.3), rgba(103, 232, 249, 0.3)) right top / 13px 1px no-repeat,
+          linear-gradient(rgba(103, 232, 249, 0.3), rgba(103, 232, 249, 0.3)) right top / 1px 13px no-repeat,
+          linear-gradient(rgba(103, 232, 249, 0.16), rgba(103, 232, 249, 0.16)) left bottom / 13px 1px no-repeat,
+          linear-gradient(rgba(103, 232, 249, 0.16), rgba(103, 232, 249, 0.16)) left bottom / 1px 13px no-repeat,
+          linear-gradient(rgba(103, 232, 249, 0.16), rgba(103, 232, 249, 0.16)) right bottom / 13px 1px no-repeat,
+          linear-gradient(rgba(103, 232, 249, 0.16), rgba(103, 232, 249, 0.16)) right bottom / 1px 13px no-repeat;
+      }
+      /* 分区标题：左短划 + 标题 + 右侧渐隐延长线（对应教程的内层内容盘标题） */
+      .wp-section > h2,
+      .gear-section > h2 {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        letter-spacing: 0.18em;
+      }
+      .wp-section > h2::before,
+      .gear-section > h2::before {
+        content: "";
+        flex: 0 0 12px;
+        height: 1px;
+        background: currentColor;
+        opacity: 0.6;
+      }
+      .wp-section > h2::after,
+      .gear-section > h2::after {
+        content: "";
+        flex: 1 1 auto;
+        height: 1px;
+        background: linear-gradient(90deg, currentColor, transparent);
+        opacity: 0.18;
+      }
+      /* 设置行：悬停/聚焦时从左侧起亮的地平线；数值等宽对齐 */
+      .setting-row {
+        border-bottom-color: rgba(103, 232, 249, 0.1);
+        transition: background 0.18s var(--ease-out-lab, ease-out);
+      }
+      .setting-row:hover,
+      .setting-row:focus-within {
+        background: linear-gradient(90deg, rgba(103, 232, 249, 0.055), transparent 72%);
+      }
+      .setting-value {
+        font-variant-numeric: tabular-nums;
+        letter-spacing: 0.04em;
+      }
+
     </style>
   </head>
   <body>
@@ -2061,14 +2230,14 @@
       <div id="status-overlay">
         <div class="status-panel">
           <div class="status-head">
-            <h1>状态面板</h1>
+            <h1 data-idx="06" data-code="STATUS.READOUT">状态面板</h1>
             <button type="button" class="status-close" id="status-close" aria-label="关闭状态面板">关闭 ✕</button>
           </div>
           <div id="status-panel-body"></div>
         </div>
       </div>
       <section id="settings-panel" class="ui-panel" aria-label="设置" hidden>
-        <h1>设置</h1>
+        <h1 data-idx="01" data-code="SYS.SETTINGS">设置</h1>
         <div class="ui-panel-scroll">
           <div class="ui-tabs"><button class="ui-button active" data-tab="画面">画面</button><button class="ui-button" data-tab="声音">声音</button><button class="ui-button" data-tab="操作">操作</button><button class="ui-button" data-tab="游戏性">游戏性</button><button class="ui-button" data-tab="开发者">开发者</button></div>
           <pre id="settings-content"></pre>
@@ -2077,25 +2246,25 @@
         <div class="ui-hint" id="settings-hint">点击右侧数值修改</div>
       </section>
       <section id="dye-panel" class="ui-panel" aria-label="染色工作台" hidden>
-        <h1>染色工作台</h1>
+        <h1 data-idx="02" data-code="DYE.WORKBENCH">染色工作台</h1>
         <p>选择主染料和副染料进行混色</p>
         <div class="ui-panel-scroll"><div id="dye-workbench-content"></div></div>
         <div class="ui-actions"><button id="dye-back" class="ui-button">返回　›</button></div>
       </section>
       <section id="relic-panel" class="ui-panel" aria-label="遗物展示柜" hidden>
-        <h1>遗物展示柜</h1>
+        <h1 data-idx="03" data-code="RELIC.ARCHIVE">遗物展示柜</h1>
         <p>同时只能携带 1 个遗物 · 完成特定条件即可解锁</p>
         <div class="ui-panel-scroll"><div id="relic-list-content"></div></div>
         <div class="ui-actions"><button id="relic-back" class="ui-button">返回　›</button></div>
       </section>
       <section id="weapon-panel" class="ui-panel" aria-label="武器架" hidden>
-        <h1>武器架</h1>
+        <h1 data-idx="04" data-code="WEAPON.RACK">武器架</h1>
         <p>用样本升级武器 · 每级 +5% 伤害 +3% 攻速 · 满级解锁形态（3 选 1）</p>
         <div class="ui-panel-scroll"><div id="weapon-list-content"></div></div>
         <div class="ui-actions"><button id="weapon-back" class="ui-button">返回　›</button></div>
       </section>
       <section id="gear-panel" class="ui-panel" aria-label="装备库" hidden>
-        <h1>装备库</h1>
+        <h1 data-idx="05" data-code="GEAR.LOADOUT">装备库</h1>
         <p>用样本购买装备 · 出击携带 · 撤离带出 · 死亡丢失</p>
         <div class="ui-panel-scroll"><div id="gear-list-content"></div></div>
         <div class="ui-actions"><button id="gear-back" class="ui-button">返回　›</button></div>
