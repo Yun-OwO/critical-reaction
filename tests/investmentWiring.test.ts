@@ -65,7 +65,9 @@ describe('T14 投资系统已接线（不再是死代码）', () => {
   });
 
   it('投资台随房间一起清理，不残留到下一间', () => {
-    expect(game).toMatch(/investStand\?\.view\.destroy\(\)/);
+    // 投资台从「一个矩形 + 一个文本」换成了 2.5D 构件（用户 m07910），
+    // 可销毁对象收在 `station.objects` 里，所以断言跟着换成构件口径。
+    expect(game).toMatch(/investStand\?\.station\.objects/);
   });
 });
 

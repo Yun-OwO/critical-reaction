@@ -35,8 +35,15 @@ let sleptByGate = false;
 let observer: MutationObserver | null = null;
 
 function isOpen(el: HTMLElement): boolean {
-  if ((PANEL_IDS as readonly string[]).includes(el.id)) return !el.hasAttribute('hidden');
-  if ((OVERLAY_IDS as readonly string[]).includes(el.id)) return el.classList.contains('show');
+  const c = el.classList;
+  if ((PANEL_IDS as readonly string[]).includes(el.id)) {
+    // `is-exiting` 也算「已关」：退场动画一开始就唤醒循环，
+    // 那一帧的整世界重建被仍在屏幕上淡出的面板盖住（用户 m07910「祝福关闭时卡一下」）。
+    return !el.hasAttribute('hidden') && !c.contains('is-exiting');
+  }
+  if ((OVERLAY_IDS as readonly string[]).includes(el.id)) {
+    return c.contains('show') && !c.contains('fade-out');
+  }
   return false;
 }
 

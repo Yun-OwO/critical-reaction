@@ -125,21 +125,21 @@
   pointer-events: auto;
 }
 #upgrade-overlay.show { display: flex; }
-#upgrade-overlay.fade-out { animation: overlay-fade-out .4s ease-in forwards; }
-@keyframes overlay-fade-out { to { opacity: 0; pointer-events: none; } }
+#upgrade-overlay.fade-out { animation: cr-fade-out var(--cr-d-exit) var(--cr-ease-in) both; }
+
 
 #upgrade-title {
   color: var(--school-color, var(--cr-gold));
   font-family: var(--cr-font-body); font-size: 1.5rem;
   letter-spacing: .1em; margin-bottom: 0.375rem;
   text-shadow: 0 0 30px var(--school-glow, rgba(253, 224, 71, .27));
-  animation: upgrade-title-in .5s ease-out;
+  animation: cr-rise-in var(--cr-d-enter) var(--cr-ease-out) both;
 }
 #upgrade-subtitle {
   color: var(--cr-text-lo); font-family: var(--cr-font-body); font-size: 0.8125rem;
   letter-spacing: .06em; margin-bottom: 1.5rem; opacity: .7;
 }
-@keyframes upgrade-title-in { from { opacity: 0; transform: translateY(-20px) scale(.9); } to { opacity: 1; transform: translateY(0) scale(1); } }
+
 
 /* ---- 事件面板（集成战略「不期而遇」：选项即抉择，代价写在脸上）---- */
 #event-overlay {
@@ -149,7 +149,7 @@
   pointer-events: auto;
 }
 #event-overlay.show { display: flex; }
-#event-overlay.fade-out { animation: overlay-fade-out .35s ease-in forwards; }
+#event-overlay.fade-out { animation: cr-fade-out var(--cr-d-exit) var(--cr-ease-in) both; }
 
 /* 尺寸 = 原设计的 75%（用户 2026-10-30：面板缩放太大）。
    正文/按钮字号不跟着缩，理由同 .ui-panel：物理可读下限是硬约束。 */
@@ -159,7 +159,7 @@
   background: linear-gradient(165deg, rgba(26,14,44,.97) 0%, rgba(10,6,20,.99) 100%);
   border: 2px solid #e879f9; border-radius: 0.875rem;
   box-shadow: 0 0 46px rgba(232,121,249,.28);
-  animation: card-in .32s ease-out;
+  animation: cr-pop-in var(--cr-d-enter) var(--cr-ease-out) both;
 }
 .event-title {
   margin: 0 0 5px; color: var(--cr-violet); font-family: var(--cr-font-body);
@@ -226,12 +226,13 @@
   border-radius: 0.75rem;
   cursor: pointer; position: relative; overflow: hidden;
   transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease;
-  animation: card-in .4s ease-out backwards;
+  animation: cr-pop-in var(--cr-d-page) var(--cr-ease-out) backwards;
 }
-.upgrade-card:nth-child(1) { animation-delay: .06s; }
-.upgrade-card:nth-child(2) { animation-delay: .14s; }
-.upgrade-card:nth-child(3) { animation-delay: .22s; }
-@keyframes card-in { from { opacity: 0; transform: translateY(-18px); } to { opacity: 1; transform: translateY(0); } }
+/* 错峰只用一档步长（60ms），三张卡最多 120ms —— 与 src/ui/motion.ts playInList 同口径 */
+.upgrade-card:nth-child(1) { animation-delay: 0ms; }
+.upgrade-card:nth-child(2) { animation-delay: 60ms; }
+.upgrade-card:nth-child(3) { animation-delay: 120ms; }
+
 
 .upgrade-card::before {
   content: ''; position: absolute; inset: 0;
@@ -319,7 +320,7 @@
         pointer-events: none;
       }
       #report-overlay.show { display: flex; pointer-events: auto; }
-      #report-overlay.fade-out { opacity: 0; transition: opacity .5s ease-in; }
+      #report-overlay.fade-out { animation: cr-fade-out var(--cr-d-exit) var(--cr-ease-in) both; }
       .report-panel {
         /* 原设计的 75%（用户 2026-10-30）；文字保持可读字号 */
         width: min(325px, calc(100vw - 32px));
@@ -328,9 +329,9 @@
         background: linear-gradient(160deg, rgba(10,18,30,.96) 0%, rgba(6,13,22,.98) 100%);
         border: 1.5px solid var(--rc, var(--cr-accent)); border-radius: 0.875rem;
         box-shadow: 0 0 44px color-mix(in srgb, var(--rc, var(--cr-accent)) 26%, transparent), inset 0 1px 0 rgba(255,255,255,.05);
-        animation: report-in .42s cubic-bezier(.2,.8,.25,1);
+        animation: cr-pop-in var(--cr-d-page) var(--cr-ease-out) both;
       }
-      @keyframes report-in { from { opacity: 0; transform: translateY(18px) scale(.94); } to { opacity: 1; transform: none; } }
+
       .report-title { font-size: 1.125rem; letter-spacing: .14em; font-weight: bold; color: var(--rc, var(--cr-accent)); text-shadow: 0 0 26px color-mix(in srgb, var(--rc, var(--cr-accent)) 55%, transparent); margin-bottom: 0.25rem; }
       .report-subtitle { font-size: 0.6875rem; letter-spacing: .1em; color: rgba(145,168,184,.7); margin-bottom: 0.875rem; }
       .report-rows { border-top: 1px solid rgba(103,232,249,.12); border-bottom: 1px solid rgba(103,232,249,.12); padding: 0.5rem 2px; margin-bottom: 0.75rem; }
@@ -361,8 +362,8 @@
            掉到 50ms。这层的背景已经是 60%→90% 的黑色径向渐变，模糊在视觉上几乎不可见，
            成本却全额支付。需要「透出场景」的面板一律用半透明底色，不用实时模糊。 */
       }
-      #status-overlay.show { display: flex; animation: status-overlay-in .18s ease-out; }
-      @keyframes status-overlay-in { from { opacity: 0; } to { opacity: 1; } }
+      #status-overlay.show { display: flex; animation: cr-fade-in var(--cr-d-exit) var(--cr-ease-out) both; }
+      
       .status-panel {
         /* 竖屏余量只需留给切角（18px 下内边距）与阴影；横屏 393px 高时旧的 -112px
            只给到 281px，一屏只能读 5 行（真机 2026-10-31 反馈）。改为 -24px。
@@ -376,7 +377,7 @@
         background: linear-gradient(160deg, rgba(10,18,30,.97) 0%, rgba(6,13,22,.98) 100%);
         border: 1.5px solid rgba(103,232,249,.4); border-radius: 0.875rem;
         box-shadow: 0 0 44px rgba(103,232,249,.14), inset 0 1px 0 rgba(255,255,255,.05);
-        animation: report-in .3s cubic-bezier(.2,.8,.25,1);
+        animation: cr-pop-in var(--cr-d-enter) var(--cr-ease-out) both;
       }
       .status-head { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; margin-bottom: 0.625rem; }
       .status-head h1 { margin: 0; font-size: 1.0625rem; letter-spacing: .14em; color: var(--cr-accent); text-shadow: 0 0 24px rgba(103,232,249,.4); }
@@ -411,10 +412,10 @@
       .status-col { min-width: 0; }
       @media (max-width: 700px) { .status-grid { grid-template-columns: 1fr; } }
       /* 两列入场错峰：60ms / 130ms（body 每次打开都重建 innerHTML，动画自然重放） */
-      .status-col { animation: status-col-in .34s cubic-bezier(.2,.8,.25,1) both; }
-      .status-col:nth-child(1) { animation-delay: 60ms; }
-      .status-col:nth-child(2) { animation-delay: 130ms; }
-      @keyframes status-col-in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+      .status-col { animation: cr-rise-in var(--cr-d-enter) var(--cr-ease-out) both; }
+      .status-col:nth-child(1) { animation-delay: 0ms; }
+      .status-col:nth-child(2) { animation-delay: 60ms; }
+
       .status-col h2 {
         margin: 0.625rem 0 6px; font-size: 0.8125rem; line-height: 1.45; letter-spacing: .1em; color: var(--cr-accent);
         opacity: .85; border-bottom: 1px solid rgba(103,232,249,.14); padding-bottom: 0.25rem;
@@ -437,12 +438,12 @@
         padding: 0.1875rem 9px; border-radius: 0.4375rem; font-size: 0.8125rem;
         color: var(--cr-text-hi); background: rgba(167,139,250,.1);
         border: 1px solid rgba(167,139,250,.4);
-        animation: status-boon-in .26s cubic-bezier(.2,.8,.25,1) both;
+        animation: cr-pop-in var(--cr-d-enter) var(--cr-ease-out) both;
       }
       /* 图标尺寸写死 14px 且不参与 flex 收缩：此前 svg 按 22px 自带属性显示，撑破芯片与文字重叠 */
       .status-boon svg { width: 14px; height: 14px; flex: 0 0 auto; }
       .status-boon em { font-style: normal; color: var(--cr-mint); font-size: 0.8125rem; }
-      @keyframes status-boon-in { from { opacity: 0; transform: scale(.88); } to { opacity: 1; transform: none; } }
+
       .status-gear { display: flex; flex-wrap: wrap; gap: 0.3125rem; padding: 0.25rem 0 8px; }
       /* 装备槽位芯片与祝福芯片同形；空槽虚线。之前用行内 style 拼字符串导致引号错位，
          真机上把后面的文字一起吞进了属性里。 */
@@ -556,14 +557,10 @@
       }
 
       /* ---- 选择动画 ---- */
-      @keyframes card-selected {
-        0% { transform: scale(1); }
-        30% { transform: scale(1.03) translateX(8px); }
-        100% { transform: scale(.96) translateX(50px); opacity: 0; }
-      }
-      .upgrade-card.selected { animation: card-selected .35s ease-in forwards; pointer-events: none; }
-      .upgrade-card.not-selected { animation: card-not-selected .25s ease-in forwards; pointer-events: none; }
-      @keyframes card-not-selected { to { opacity: 0; transform: translateX(-30px); } }
+      /* 选中/未选中都只走「退场」这一族：命中的那张缩着消失，其余直接淡出。
+         原来两条各自 350/250ms、各自 translateX，是「一个面板一个动画」的典型样本。 */
+      .upgrade-card.selected { animation: cr-pop-out var(--cr-d-exit) var(--cr-ease-in) both; pointer-events: none; }
+      .upgrade-card.not-selected { animation: cr-fade-out var(--cr-d-exit) var(--cr-ease-in) both; pointer-events: none; }
 
       /* ---- 升级获得提示 ---- */
       #upgrade-get {
@@ -573,13 +570,8 @@
         text-shadow: 0 0 30px var(--get-color, var(--cr-accent));
         opacity: 0; pointer-events: none;
       }
-      #upgrade-get.show { animation: upgrade-get-in 1.2s ease-out forwards; }
-      @keyframes upgrade-get-in {
-        0% { opacity: 0; transform: translate(-50%, -50%) scale(.7); }
-        15% { opacity: 1; transform: translate(-50%, -50%) scale(1.1); }
-        40% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
-        100% { opacity: 0; transform: translate(-50%, calc(-50% - 30px)) scale(.95); }
-      }
+      #upgrade-get.show { animation: cr-toast var(--cr-d-toast) var(--cr-ease-out) both; }
+      /* toast 族唯一一条 keyframe（进场→停留→离场三段），#upgrade-get 与以后的提示共用 */
 
       /* 面板不做「画布比例」的二次缩放（用户 2026-10-30 上报不居中 + 缩放尺寸不对）：
          canvas 用 FIT 把 1920 内部分辨率缩到视口；而 DOM 面板本身就用 CSS px +
@@ -621,12 +613,12 @@
         backdrop-filter: blur(20px);
         font-family: var(--cr-font-body); text-align: center;
         pointer-events: auto;
-        animation: panel-in 220ms ease-out;
+        animation: cr-rise-in var(--cr-d-enter) var(--cr-ease-out) both;
         -webkit-overflow-scrolling: touch;
       }
       .ui-panel.is-anim { backdrop-filter: none; -webkit-backdrop-filter: none; }
       .ui-panel[hidden] { display: none; }
-      .ui-panel.is-exiting { animation: panel-out 180ms ease-in forwards; pointer-events: none; }
+        .ui-panel.is-exiting { animation: cr-rise-out var(--cr-d-exit) var(--cr-ease-in) both; pointer-events: none; }
       .ui-panel h1 {
         margin: 0 0 5px;
         color: #fff; font-size: 1.375rem;
@@ -677,8 +669,7 @@
       /* 面板动画只做纵向位移：.ui-panel 的居中已交给 inset:0/margin:auto，
          遮罩内的 .event-panel/.report-panel/.status-panel 则是 flex 居中——
          任何 translate(-50%,-50%) 写进 keyframes 都会让它们动画期间偏半个身位。 */
-      @keyframes panel-in { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
-      @keyframes panel-out { from { opacity: 1; transform: translateY(0); } to { opacity: 0; transform: translateY(-10px); } }
+      /* 面板入场统一走 rise 族（见上方动效系统块），这里不再另起 keyframe */
 
       /* ===== 面板内容分区滚动：缩小 UI 面积，移动端更紧凑 ===== */
       .ui-panel { display: flex; flex-direction: column; align-items: center; overflow: hidden; }
@@ -812,10 +803,7 @@
       }
       .relic-card.locked { opacity: .62; cursor: default; }
       .relic-card.locked:hover { border-color: rgba(255,255,255,.1); }
-      .relic-card.selected { animation: relic-select .28s ease-out; }
-      @keyframes relic-select {
-        0% { transform: scale(1); } 40% { transform: scale(1.015); } 100% { transform: scale(1); }
-      }
+      .relic-card.selected { --press-peak: 1.015; animation: cr-press var(--cr-d-press) var(--cr-ease-out) both; }
 
       /* 图标框：固定 44px 方框 + 身份色细边，和装备槽同一套语言 */
       .relic-card-icon {
@@ -1023,8 +1011,8 @@
         transform: scale(1.45);
         box-shadow: 0 0 0 2px #eafcff, 0 0 16px var(--dc, var(--cr-accent));
       }
-      .dye-node.pop .dye-node-dot { animation: dye-node-pop .32s ease-out; }
-      @keyframes dye-node-pop { 0% { transform: scale(1.45); } 45% { transform: scale(1.9); } 100% { transform: scale(1.45); } }
+      .dye-node.pop .dye-node-dot { --press-from: 1.45; --press-peak: 1.9; animation: cr-press var(--cr-d-exit) var(--cr-ease-out) both; }
+
 
       /* 结果条：色 + 名 + 效果（去掉「· 特殊配方」这类尾巴，改成一枚角标） */
       .dye-mix {
@@ -1193,16 +1181,13 @@
         border-radius: 0.125rem;
         clip-path: polygon(16px 0, 100% 0, 100% calc(100% - 16px), calc(100% - 16px) 100%, 0 100%, 0 16px);
         backdrop-filter: blur(14px) saturate(1.25);
-        animation: lab-reveal .34s cubic-bezier(.2,.9,.25,1);
+        animation: cr-rise-in var(--cr-d-enter) var(--cr-ease-out) both;
       }
       /* 只补间 opacity 与位移：面板是 100vw×100vh 的全屏元素，
          补间 clip-path 会让合成器每帧重算整块裁剪路径，再叠加背景模糊，
          于是弹出瞬间卡几帧（用户 m06529）。切角是静态形态，本来就不必动。 */
-      @keyframes lab-reveal {
-        from { opacity: 0; translate: 0 6px; }
-        to { opacity: 1; translate: 0 0; }
-      }
-      .report-panel { animation-name: report-in; }
+      /* lab-reveal 已并入 rise 族：不再补间 clip-path（全屏元素每帧重算裁剪路径是卡顿来源之一） */
+      .report-panel { animation-name: cr-pop-in; }
       /* 数字对齐：结算/属性行的数值用等宽数字 */
       .report-row, .report-row b, .status-col .report-row, .report-gear { font-variant-numeric: tabular-nums; }
       /* 面板标题：加宽字距 + 静态辉光。
@@ -2372,11 +2357,37 @@
         --cr-elev-3: 0 0 24px rgba(103,232,249,.22);
         --cr-d-press: 120ms; --cr-d-exit: 180ms;
         --cr-d-enter: 260ms; --cr-d-page: 420ms;
+        --cr-d-toast: 1000ms;
         --cr-ease-out: cubic-bezier(.22,.61,.36,1);
         --cr-ease-in: cubic-bezier(.55,0,.55,.2);
         --cr-touch: 48px;
         --cr-touch-h: 44px;
       }
+
+      /* ===== 动效系统（唯一来源，见 src/ui/motion.ts 的分类说明） =====
+         五族：fade（遮罩）/ rise（面板、列）/ pop（卡片、小块）/ press（选中脉冲）/ toast（一次性提示）。
+         时长只许取 --cr-d-press/exit/enter/page 四档；不许再出现 .32s / .34s 这类一次性时长。 */
+      @keyframes cr-fade-in { from { opacity: 0; } to { opacity: 1; } }
+      @keyframes cr-fade-out { from { opacity: 1; } to { opacity: 0; } }
+      @keyframes cr-rise-in { from { opacity: 0; translate: 0 10px; } to { opacity: 1; translate: 0 0; } }
+      @keyframes cr-rise-out { from { opacity: 1; translate: 0 0; } to { opacity: 0; translate: 0 6px; } }
+      @keyframes cr-pop-in { from { opacity: 0; scale: .96; } to { opacity: 1; scale: 1; } }
+      @keyframes cr-pop-out { from { opacity: 1; scale: 1; } to { opacity: 0; scale: .985; } }
+      /* 选中脉冲：幅度用变量给（卡片要 1.015、光谱节点要 1.9），keyframe 只有一条 */
+      @keyframes cr-press {
+        0% { scale: var(--press-from, 1); }
+        40% { scale: var(--press-peak, 1.06); }
+        100% { scale: var(--press-from, 1); }
+      }
+      @keyframes cr-toast { 0% { opacity: 0; translate: 0 -10px; } 12% { opacity: 1; translate: 0 0; } 72% { opacity: 1; translate: 0 0; } 100% { opacity: 0; translate: 0 -14px; } }
+      .cr-in-fade { animation: cr-fade-in var(--cr-d-enter) var(--cr-ease-out) both; }
+      .cr-in-rise { animation: cr-rise-in var(--cr-d-enter) var(--cr-ease-out) both; }
+      .cr-in-pop  { animation: cr-pop-in  var(--cr-d-enter) var(--cr-ease-out) both; }
+      .cr-out-fade { animation: cr-fade-out var(--cr-d-exit) var(--cr-ease-in) both; }
+      .cr-out-rise { animation: cr-rise-out var(--cr-d-exit) var(--cr-ease-in) both; }
+      .cr-out-pop  { animation: cr-pop-out  var(--cr-d-exit) var(--cr-ease-in) both; }
+      .cr-toast    { animation: cr-toast    var(--cr-d-toast) var(--cr-ease-out) both; }
+      .cr-press    { animation: cr-press    var(--cr-d-press) var(--cr-ease-out) both; }
 
       /* ---------- 面板：全屏抽屉，三段式（头 / 体 / 底） ---------- */
       .cr-panel {
@@ -2386,18 +2397,10 @@
         color: var(--cr-text-hi);
         font-family: var(--cr-font-body);
         font-size: var(--cr-fs-t1);
-        animation: cr-panel-in var(--cr-d-enter) var(--cr-ease-out) both;
+        animation: cr-rise-in var(--cr-d-enter) var(--cr-ease-out) both;
       }
       .cr-panel[hidden], .cr-panel[hidden] * { display: none !important; }
-      .cr-panel.is-exiting { animation: cr-panel-out var(--cr-d-exit) var(--cr-ease-in) both; }
-      @keyframes cr-panel-in {
-        from { opacity: 0; transform: translateY(10px); }
-        to { opacity: 1; transform: none; }
-      }
-      @keyframes cr-panel-out {
-        from { opacity: 1; transform: none; }
-        to { opacity: 0; transform: translateY(6px); }
-      }
+      .cr-panel.is-exiting { animation: cr-rise-out var(--cr-d-exit) var(--cr-ease-in) both; }
 
       .cr-panel-head {
         flex: none; display: flex; align-items: center; gap: var(--cr-sp-3);
@@ -3013,7 +3016,7 @@
         gap: var(--cr-sp-3); padding: var(--cr-sp-6) var(--cr-sp-4);
         background: rgba(3,8,14,.86);
       }
-      #upgrade-overlay.show { animation: cr-overlay-in .26s var(--cr-ease-out) both; }
+      #upgrade-overlay.show { animation: cr-fade-in var(--cr-d-enter) var(--cr-ease-out) both; }
       #upgrade-title {
         display: inline-flex; align-items: center; gap: var(--cr-sp-2);
         font-size: var(--cr-fs-t0); font-weight: 600; letter-spacing: .18em;
@@ -3037,16 +3040,12 @@
         transition: border-color var(--cr-d-press), transform var(--cr-d-press), background var(--cr-d-press);
         /* 用户 m05393「祝福交互弹出动画似乎没有了」：P2 重写时把老 card-in 关掉后忘了补。
            重新给逐张入场（0.42s，三张错开 40ms），选中态的 card-selected 仍会覆盖它。 */
-        animation: cr-card-in .42s var(--cr-ease-out) both;
+        animation: cr-pop-in var(--cr-d-page) var(--cr-ease-out) both;
       }
       .upgrade-card:nth-child(1) { animation-delay: 40ms; }
       .upgrade-card:nth-child(2) { animation-delay: 90ms; }
       .upgrade-card:nth-child(3) { animation-delay: 140ms; }
-      @keyframes cr-card-in {
-        from { opacity: 0; transform: translateY(16px) scale(.985); }
-        to { opacity: 1; transform: translateY(0) scale(1); }
-      }
-      @keyframes cr-overlay-in { from { opacity: 0; } to { opacity: 1; } }
+      /* cr-card-in / cr-overlay-in 是 pop / fade 族的重复实现，已删除 */
       .upgrade-card::before {
         content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 2px;
         background: var(--card-color, var(--cr-accent)); opacity: .8;

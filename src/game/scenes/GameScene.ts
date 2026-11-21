@@ -19,6 +19,7 @@ import { contactShadow } from '../visual/AoBaker';
 import { CAMERA_ZOOM_IN, cameraZoomFor } from '../visual/cameraZoom';
 import { DESIGN_LONG_EDGE } from '../ui/uiScale';
 import { sleepRenderGate } from '../../ui/renderGate';
+import { MOTION, SCENE_TRANSITION, playOut } from '../../ui/motion';
 import { HexHalo, DEFAULT_HEX_HALO, DEFAULT_PLAYER_HEX_HALO } from '../visual/HexHalo';
 import { LightPool, PLAYER_LIGHT_POOL, createLightPoolTexture } from '../visual/LightPool';
 import { createBoonBeamTexture } from '../visual/lightBeam';
@@ -38,17 +39,18 @@ import { computeEvolutionStats, describeEvolution, NEUTRAL_EVOLUTION_STATS, type
  * - 货架按层数推进内容，且每层保底稀有，详见 data/shop.ts 的注释。
  */
 interface MerchantStall {
-  view: Phaser.GameObjects.Rectangle;
+  /** 柜台构件（宽台面 + 后立招牌板 + 台面货箱）。 */
+  station: StationView;
+  /** 动态标题「诡商 · 持有 N 样本」，随样本数刷新。 */
   title: Phaser.GameObjects.Text;
   stands: MerchantStand[];
   /** 定向投资台（与货架分开的第 5 个交互物） */
-  investStand?: { view: Phaser.GameObjects.Rectangle; label: Phaser.GameObjects.Text };
+  investStand?: { station: StationView };
 }
 
 interface MerchantStand {
   slot: ShopSlot;
-  view: Phaser.GameObjects.Rectangle;
-  label: Phaser.GameObjects.Text;
+  station: StationView;
   bought: boolean;
 }
 import { getBossConfigForLayer } from '../data/bosses';
@@ -262,18 +264,16 @@ interface RoomDoor {
   y: number;
   target: RoomDef;
   /**
-   * 竖立的门框（不再是压扁的椭圆地台）。
+   * 门构件（两根门柱 + 过梁 + 门内光幕 + 门槛）。
    *
-   * 用户 m03429：觉得「扁」的是**前往下一个房间的交互点**，不是房间地形。
-   * 原实现是 `add.ellipse(150, 70)` 的 ADD 地台 + 图标压到 0.72 高度 ——
-   * 两处都是 2:1 等距投影的残留，站在一个俯视视角里读作「地上摊了一张贴图」。
-   * 现在改成一道真正竖着的拱门（宽 132、高 196），图标按 1:1 嵌在门顶，
-   * 玩家看到的是一道可以走进去的门。
+   * 用户 m03429：觉得「扁」的是**前往下一个房间的交互点**，不是房间地形 ——
+   * 原实现是 `add.ellipse(150, 70)` 的 ADD 地台，读作「地上摊了一张贴图」。
+   * 用户 m07910 进一步指出：即使立起来了，它仍是「一个圆顶矩形 + 一圈描边」，
+   * 和已经换成棱柱语言的装置不是同一种东西。现在走 `shape:'gate'`：
+   * 柱子有顶面/左面/右面三段明暗，过梁压在柱顶上，门洞里的光幕是「墙后的一束光」，
+   * 门槛把门钉在地上。
    */
-  platform: Phaser.GameObjects.Graphics;
-  /** 房间图标：原为汉字文本，现为地物纹理（战斗地物移除后转作图标）。 */
-  icon: Phaser.GameObjects.Image;
-  label: Phaser.GameObjects.Text;
+  station: StationView;
 }
 
 /** 已脱离轨道的电子对：互绕漂浮，存在时间结束后自动破碎。 */
@@ -567,8 +567,10 @@ export class GameScene extends Phaser.Scene {
   private roomClearRewardGiven = false;
   private extractionEnabled = false;
   private extractionPressureTimer = 0;
-  private chest: { view: Phaser.GameObjects.Rectangle; label: Phaser.GameObjects.Text; reward: RoomReward; gearDrop: string | null; opened: boolean } | null = null;
+  private chest: { station: StationView; reward: RoomReward; gearDrop: string | null; opened: boolean } | null = null;
   private merchant: MerchantStall | null = null;
+  /** 摊位标题上一次写进去的样本数（避免每帧重建 Text 纹理）。 */
+  private merchantSampleCount = -1;
   private instrument: { view: StationView['view']; label: Phaser.GameObjects.Text; offer: InstrumentOffer; used: boolean; station: StationView } | null = null;
   private eventTerminal: { view: StationView['view']; label: Phaser.GameObjects.Text; used: boolean; station: StationView } | null = null;
   /** 染料房：染料罐 / 调色盘装置（每个 station 提供一个可吸收的染料 id） */
@@ -803,7 +805,8 @@ export class GameScene extends Phaser.Scene {
     if (!overlay) return;
     this.playSfx('release', 0.45);
     overlay.classList.add('fade-out');
-    window.setTimeout(() => overlay.classList.remove('show', 'fade-out'), 600);
+    // 统一走动效系统：动画结束才摘 show（时长 MOTION.exit，与 CSS 同源）。
+    void playOut(overlay, 'fade').then(() => overlay.classList.remove('show', 'fade-out'));
   }
 
   /** 状态面板开关（TAB / ☰ 按钮）：打开即暂停游戏，快照当前祝福/装备/属性。 */
@@ -3084,13 +3087,16 @@ export class GameScene extends Phaser.Scene {
     const getEl = document.getElementById('upgrade-get');
     if (overlay) {
       overlay.classList.add('fade-out');
-      setTimeout(() => {
+      // 等退场动画结束才摘 show：renderGate 在 fade-out 一挂就把循环唤醒，
+      // 整世界重建的耗时被仍在淡出的遮罩盖住（用户 m07910「关闭时会卡一下」）。
+      // 不再手写 450ms——时长由 CSS 变量与 MOTION.exit 共同决定。
+      void playOut(overlay, 'fade').then(() => {
         if (epoch !== this.boonOverlayEpoch) return;
         overlay.classList.remove('show', 'fade-out');
         document.querySelectorAll('.upgrade-card').forEach((c) =>
           c.classList.remove('selected', 'not-selected')
         );
-      }, 450);
+      });
     }
     if (getEl) getEl.className = '';
     this.upgradeChoices = [];
@@ -3192,25 +3198,29 @@ export class GameScene extends Phaser.Scene {
       .setBlendMode(Phaser.BlendModes.ADD).setDepth(220), 500 + 200);
     this.tweens.add({ targets: flash, scale: { from: 0.3, to: 5 }, alpha: 0, duration: 500, onComplete: () => flash.destroy() });
 
-    // 淡出面板
+    // 淡出面板：与卡片选中动画**并行**。
+    // 原实现先等 MOTION.page(420ms) 再淡出 MOTION.exit(180ms)，半秒里屏幕上什么都不发生，
+    // 读起来就是「点完卡之后先愣一下」（用户 m07910「关闭时会卡一下」）。
+    // 遮罩一开始淡出 renderGate 就唤醒主循环，整世界重建的那一帧被仍在淡出的遮罩盖住。
     const epoch = this.boonOverlayEpoch;
-    // 同上：必须用墙钟。遮罩不收起 -> renderGate 让主循环休眠 -> Phaser 计时器停摆，死锁。
+    const overlay = document.getElementById('upgrade-overlay');
+    if (overlay) {
+      overlay.classList.add('fade-out');
+      void playOut(overlay, 'fade').then(() => {
+        if (epoch !== this.boonOverlayEpoch) return;
+        overlay.classList.remove('show', 'fade-out');
+        cards.forEach((c) => c.classList.remove('selected', 'not-selected'));
+      });
+    }
+    this.upgradeChoices = [];
+    this.roomClearTimer = 0.1;
+    emit('state-changed');
+    // 获得提示比遮罩活得久一点，玩家才读得到「XX 强化!」。
+    // 必须用墙钟：遮罩收起前主循环还睡着，Phaser 的 delayedCall 不会走。
     window.setTimeout(() => {
       if (epoch !== this.boonOverlayEpoch) return;
-      const overlay = document.getElementById('upgrade-overlay');
-      if (overlay) {
-        overlay.classList.add('fade-out');
-        setTimeout(() => {
-          if (epoch !== this.boonOverlayEpoch) return;
-          overlay.classList.remove('show', 'fade-out');
-              cards.forEach((c) => c.classList.remove('selected', 'not-selected'));
-        }, 450);
-      }
       if (getEl) getEl.className = '';
-      this.upgradeChoices = [];
-      this.roomClearTimer = 0.1;
-      emit('state-changed');
-    }, 600);
+    }, MOTION.toast);
   }
 
   /** 是否装备了指定祝福。 */
@@ -3748,39 +3758,29 @@ export class GameScene extends Phaser.Scene {
     targets.forEach((target, i) => {
       const pos = this.clampToPlayArea(this.diamondCx + (i - (n - 1) / 2) * 330, baseY, 0.82);
       const theme = ROOM_THEMES[target.type];
-      const platform = this.add.graphics().setDepth(4).setBlendMode(Phaser.BlendModes.ADD);
-      // 脚下的一小片投影（扁平在这里是**对的**：影子本来就贴地），
-      // 它负责把门「钉」在地面上，否则竖门会像悬空的图标。
-      platform.fillStyle(0x000000, 0.28);
-      platform.fillEllipse(pos.x, pos.y + 4, 118, 30);
-      // 门框：圆顶拱门。外框亮、内里暗，中间留出可走入的空腔。
-      platform.fillStyle(theme.boundary, 0.16);
-      platform.fillRoundedRect(pos.x - GATE_W / 2, pos.y - GATE_H, GATE_W, GATE_H, { tl: GATE_W / 2, tr: GATE_W / 2, bl: 6, br: 6 });
-      platform.lineStyle(3, theme.boundary, 0.85);
-      platform.strokeRoundedRect(pos.x - GATE_W / 2, pos.y - GATE_H, GATE_W, GATE_H, { tl: GATE_W / 2, tr: GATE_W / 2, bl: 6, br: 6 });
-      // 门内的竖直光带：从地面往上收窄，读作「门后面有东西」，而不是一块色块。
-      platform.fillStyle(theme.boundary, 0.3);
-      platform.fillRoundedRect(pos.x - GATE_W * 0.26, pos.y - GATE_H * 0.86, GATE_W * 0.52, GATE_H * 0.84, { tl: GATE_W * 0.26, tr: GATE_W * 0.26, bl: 2, br: 2 });
-      this.tweens.add({
-        targets: platform,
-        alpha: { from: 0.72, to: 1 },
-        duration: 1600, yoyo: true, repeat: -1, ease: 'Sine.inOut'
-      });
-      // 房间图标改用地物纹理（战斗场景地物已移除，纹理转作图标）：
-      // 原来是一个字形字符，符号区字形缺失会回退系统字体，且「圆+一字」辨识度低。
-      const icon = this.add.image(pos.x, pos.y - GATE_H * 0.58, theme.icon)
-        .setOrigin(0.5)
-        .setDisplaySize(ROOM_ICON_SIZE * 0.8, ROOM_ICON_SIZE * 0.8)
-        .setTint(theme.boundary)
-        .setBlendMode(Phaser.BlendModes.ADD)
-        .setAlpha(0.95)
-        .setDepth(6);
       const extra = target.type === 'finalBoss' ? ' 最终决战' : target.type === 'boss' ? ' Boss' : '';
       const layerHint = target.layer !== this.roomDef.layer ? ` · ${getLayerName(target.layer)}` : '';
-      const label = this.add.text(pos.x, pos.y + 30, `${theme.banner}${extra}${layerHint} [E]`, {
-        color: '#D4E8EE', fontFamily: FONT_STACK, fontSize: '17px'
-      }).setOrigin(0.5).setDepth(6);
-      this.roomDoors.push({ x: pos.x, y: pos.y, target, platform, icon, label });
+      const station = createStation(this, {
+        x: pos.x,
+        y: pos.y,
+        title: `${theme.banner}${extra}${layerHint} [E]`,
+        color: theme.boundary,
+        shape: 'gate',
+        width: 132,
+        height: 188,
+        iconSize: ROOM_ICON_SIZE * 0.7,
+        // 门必须能走进去：它不是障碍，是通道。
+        blocking: false,
+        // 房间图标是地物纹理（战斗地物移除后转作图标），不走 ICON_PATHS 烘焙表。
+        customIcon: (scene, ix, iy, size, tint) => scene.add.image(ix, iy, theme.icon)
+          .setDisplaySize(size, size)
+          .setTint(tint)
+          .setBlendMode(Phaser.BlendModes.ADD)
+          .setAlpha(0.95),
+      }, this.fxKit?.motif ?? null);
+      this.roomProps.push(...station.objects);
+      this.registerStation(station);
+      this.roomDoors.push({ x: pos.x, y: pos.y, target, station });
     });
   }
 
@@ -3799,7 +3799,7 @@ export class GameScene extends Phaser.Scene {
     for (let i = 0; i < this.roomDoors.length; i += 1) {
       const door = this.roomDoors[i];
       const near = Phaser.Math.Distance.Between(this.player.x, this.player.y, door.x, door.y) < 180;
-      door.label.setAlpha(near ? 1 : 0.6);
+      door.station.setNear(near);
       if (near && interactPressed) {
         resetQueuedActions();
         gameState.chosenDoor = i;
@@ -3811,8 +3811,8 @@ export class GameScene extends Phaser.Scene {
       }
     }
     if (this.chest && !this.chest.opened) {
-      const near = Phaser.Math.Distance.Between(this.player.x, this.player.y, this.chest.view.x, this.chest.view.y) < 150;
-      this.chest.label.setAlpha(near ? 1 : 0.6);
+      const near = Phaser.Math.Distance.Between(this.player.x, this.player.y, this.chest.station.x, this.chest.station.y) < 150;
+      this.chest.station.setNear(near);
       if (near && interactPressed) {
         resetQueuedActions();
         this.openChest();
@@ -3821,11 +3821,15 @@ export class GameScene extends Phaser.Scene {
     }
     if (this.merchant) {
       // 货架：4 个独立可交互展台，走到跟前才亮起来，按 E 买这一格
-      this.merchant.title.setText(`诡商 · 持有 ${gameState.coupons} 样本`);
+      // 标签每帧 setText 会重建 Text 纹理（Phaser 不做同值短路），只在数字真变了时写
+      if (this.merchantSampleCount !== gameState.coupons) {
+        this.merchantSampleCount = gameState.coupons;
+        this.merchant.title.setText(`诡商 · 持有 ${gameState.coupons} 样本`);
+      }
       for (const stand of this.merchant.stands) {
         if (stand.bought) continue;
-        const near = Phaser.Math.Distance.Between(this.player.x, this.player.y, stand.view.x, stand.view.y) < 130;
-        stand.label.setAlpha(near ? 1 : 0.45);
+        const near = Phaser.Math.Distance.Between(this.player.x, this.player.y, stand.station.x, stand.station.y) < 130;
+        stand.station.setNear(near);
         if (near && interactPressed) {
           resetQueuedActions();
           this.buyShopSlot(stand);
@@ -3835,11 +3839,11 @@ export class GameScene extends Phaser.Scene {
       // 投资台：与货架同用 E，但作用完全相反（花样本换跨局进度而非战力）
       const inv = this.merchant.investStand;
       if (inv) {
-        const nearInv = Phaser.Math.Distance.Between(this.player.x, this.player.y, inv.view.x, inv.view.y) < 130;
-        inv.label.setAlpha(nearInv ? 1 : 0.45);
+        const nearInv = Phaser.Math.Distance.Between(this.player.x, this.player.y, inv.station.x, inv.station.y) < 130;
+        inv.station.setNear(nearInv);
         if (nearInv && interactPressed) {
           resetQueuedActions();
-          this.investCoupons(inv.view.x, inv.view.y, false);
+          this.investCoupons(inv.station.x, inv.station.y, false);
           return;
         }
       }
@@ -4176,7 +4180,7 @@ export class GameScene extends Phaser.Scene {
     const overlay = document.getElementById('event-overlay');
     if (overlay) {
       overlay.classList.add('fade-out');
-      window.setTimeout(() => overlay.classList.remove('show', 'fade-out'), 380);
+      void playOut(overlay, 'fade').then(() => overlay.classList.remove('show', 'fade-out'));
     }
   }
 
@@ -4337,23 +4341,27 @@ export class GameScene extends Phaser.Scene {
 
   private spawnChest(): void {
     const pos = this.clampToPlayArea(this.diamondCx, this.diamondCy - 500);
-    // 等距底座 + 发光箱体 + 浮动图标 + 扫描光带（美术规范：交互对象双层描边+扫描光带）
-    const platform = this.add.ellipse(pos.x, pos.y + 34, 170, 64, 0xfde047, 0.07)
-      .setBlendMode(Phaser.BlendModes.ADD).setDepth(4);
-    const view = this.add.rectangle(pos.x, pos.y, 96, 64, 0xfde047, 0.12)
-      .setStrokeStyle(3, 0xfde047, 0.95).setDepth(6);
-    const innerStroke = this.add.rectangle(pos.x, pos.y, 78, 48, 0xfff7c2, 0)
-      .setStrokeStyle(1.5, 0xfff7c2, 0.55).setDepth(6);
-    const glow = this.add.ellipse(pos.x, pos.y + 30, 120, 50, 0xfde047, 0.15)
-      .setBlendMode(Phaser.BlendModes.ADD).setDepth(5);
-    this.roomProps.push(platform, glow, innerStroke);
-    this.fxKit?.motif.breathe(glow, { alphaFrom: 0.1, alphaTo: 0.25, scaleXFrom: 0.9, scaleXTo: 1.2, durationMs: 1500 });
-    this.fxKit?.motif.breathe(view, { scaleYFrom: 1, scaleYTo: 1.04, durationMs: 1100 });
-    // 扫描光带：自下而上掠过箱体
-    const scan = this.add.rectangle(pos.x, pos.y + 20, 88, 3, 0xfff7c2, 0.5)
+    // 用户 m07910：宝箱原来是「一个矩形 + 两圈描边」，和已经换成棱柱语言的装置
+    // 不是同一种东西。现在走 `shape:'crate'`：台座 + 箱体三面 + 外挑箱盖 +
+    // 两条竖直束带 + 正面锁扣，光源与其余构件同为左上。
+    const station = createStation(this, {
+      x: pos.x,
+      y: pos.y,
+      title: '宝箱 [E]',
+      tone: 'gold',
+      shape: 'crate',
+      width: 104,
+      height: 88,
+      iconSize: 26,
+      icon: 'lock',
+    }, this.fxKit?.motif ?? null);
+    this.roomProps.push(...station.objects);
+    this.registerStation(station);
+    // 扫描光带：掠过箱体正面（美术规范：交互对象双层描边 + 扫描光带）
+    const scan = this.add.rectangle(pos.x, pos.y + 8, 84, 3, 0xfff7c2, 0.5)
       .setBlendMode(Phaser.BlendModes.ADD).setDepth(7);
     this.roomProps.push(scan);
-    this.fxKit?.motif.sweepY(scan, { distance: 46, durationMs: 1300, delayMs: 300, alphaFrom: 0.5 });
+    this.fxKit?.motif.sweepY(scan, { distance: 30, durationMs: 1300, delayMs: 300, alphaFrom: 0.5 });
     // 环绕金色微尘
     this.fxKit?.motif.riseDust(
       (_i, offsetX) => {
@@ -4364,11 +4372,7 @@ export class GameScene extends Phaser.Scene {
       },
       { count: 4, spreadX: 80, distance: 34, durationMs: 1400, staggerMs: 380 }
     );
-    const label = this.add.text(pos.x, pos.y - 56, '宝箱 [E]', {
-      color: '#FDE047', fontFamily: FONT_STACK, fontSize: '18px'
-    }).setOrigin(0.5).setDepth(7);
-    this.roomProps.push(label);
-    this.chest = { view, label, reward: this.roomDef.reward ?? { kind: 'samples', amount: 3 }, gearDrop: this.roomDef.gearDrop, opened: false };
+    this.chest = { station, reward: this.roomDef.reward ?? { kind: 'samples', amount: 3 }, gearDrop: this.roomDef.gearDrop, opened: false };
   }
 
   /** Hades 风格：房间清空后刷新祝福光团，玩家走近按 E 拾取后弹出选择 UI */
@@ -4461,20 +4465,33 @@ export class GameScene extends Phaser.Scene {
   /** 水池房：玩家接触水池恢复 HP 和降低温度（仅触发一次） */
   private spawnPool(): void {
     const pos = this.clampToPlayArea(this.diamondCx, this.diamondCy);
-    // 水池主体
-    const pool = this.add.ellipse(pos.x, pos.y, 220, 140, 0x06b6d4, 0.12)
-      .setStrokeStyle(4, 0x34d399, 0.9).setDepth(5);
-    // 水池光晕
-    const poolGlow = this.add.ellipse(pos.x, pos.y + 10, 260, 160, 0x34d399, 0.08)
-      .setBlendMode(Phaser.BlendModes.ADD).setDepth(4);
-    this.roomProps.push(pool, poolGlow);
-    this.tweens.add({ targets: poolGlow, alpha: { from: 0.05, to: 0.15 }, scaleX: { from: 0.95, to: 1.1 }, duration: 2000, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
+    // 用户 m07910：水池原来是一个 `add.ellipse(220,140)` 的描边椭圆 ——
+    // 它是全场唯一「贴在地上的一张片」，和已经棱柱化的装置完全脱节。
+    // 现在走 `shape:'basin'`：石沿用 paintBox 三段明暗，内腔压暗成凹陷，
+    // 水面是腔内的一片菱形高光，沿口一条受光棱。仍然不阻挡（玩家要踩进去）。
+    const station = createStation(this, {
+      x: pos.x,
+      y: pos.y,
+      title: '恢复水池',
+      subtitle: '接触恢复 HP · 降温',
+      color: 0x34d399,
+      shape: 'basin',
+      width: 220,
+      height: 130,
+      iconSize: 30,
+      icon: 'still',
+      ticks: false,
+      blocking: false,
+    }, this.fxKit?.motif ?? null);
+    this.roomProps.push(...station.objects);
+    this.registerStation(station);
     // 水面动感：原来是三圈从中心扩散的描边环（用户要求去掉的圆环缩放），
     // 改成定时上浮的碎片——读作「池子里有东西在往上冒」，且不占常驻对象。
     this.time.addEvent({
       delay: 850,
       loop: true,
       callback: () => {
+        if (!station.view.active) return;
         this.shatterAt(pos.x + this.rng.between(-26, 26), pos.y + this.rng.between(-8, 8), 0x34d399, 4, {
           size: 42,
           life: 0.85,
@@ -4483,20 +4500,13 @@ export class GameScene extends Phaser.Scene {
         });
       }
     });
-    const label = this.add.text(pos.x, pos.y - 90, '恢复水池', {
-      color: '#34d399', fontFamily: FONT_STACK, fontSize: '22px'
-    }).setOrigin(0.5).setDepth(7);
-    const hint = this.add.text(pos.x, pos.y + 80, '接触恢复 HP · 降温', {
-      color: '#6ee7b7', fontFamily: FONT_STACK, fontSize: '14px'
-    }).setOrigin(0.5).setDepth(7).setAlpha(0.7);
-    this.roomProps.push(label, hint);
     // 仅触发一次的恢复
     let poolUsed = false;
     this.time.addEvent({
       delay: 100,
       repeat: -1,
       callback: () => {
-        if (!pool.active || poolUsed) return;
+        if (!station.view.active || poolUsed) return;
         const d = Phaser.Math.Distance.Between(this.player.x, this.player.y, pos.x, pos.y);
         if (d < 120) {
           poolUsed = true;
@@ -4510,10 +4520,9 @@ export class GameScene extends Phaser.Scene {
           const flash = this.ephemeralFx(this.add.circle(pos.x, pos.y, 120, 0x34d399, 0.35)
             .setBlendMode(Phaser.BlendModes.ADD).setDepth(90), 600 + 200);
           this.tweens.add({ targets: flash, scale: { from: 0.5, to: 2.5 }, alpha: 0, duration: 600, onComplete: () => flash.destroy() });
-          // 水池变暗表示已使用
-          pool.setAlpha(0.3);
-          poolGlow.setAlpha(0.03);
-          hint.setText('已使用').setAlpha(0.4);
+          // 抽干：构件转灰，副标改「已使用」
+          station.setUsed(true);
+          station.label.setText('恢复水池\n已使用');
         }
       }
     });
@@ -4522,10 +4531,12 @@ export class GameScene extends Phaser.Scene {
   private openChest(): void {
     if (!this.chest || this.chest.opened) return;
     this.chest.opened = true;
-    this.chest.label.setText('已开启');
+    // 开启后整台构件转灰（与装置「已使用」同一语言），标签改文案而不是靠透明度区分
+    this.chest.station.setUsed(true);
+    this.chest.station.label.setText('已开启');
     const reward = this.chest.reward;
-    const x = this.chest.view.x;
-    const y = this.chest.view.y;
+    const x = this.chest.station.x;
+    const y = this.chest.station.y;
     this.shatterAt(x, y, 0xfde047, 16, { size: 82, life: 0.5, speed: 2.8, up: 0.7 });
     this.cameraShake(60, 0.002);
     this.playSfx('click', 0.8);
@@ -4629,27 +4640,25 @@ export class GameScene extends Phaser.Scene {
   }
 
 
+
   private spawnMerchant(): void {
     const pos = this.clampToPlayArea(this.diamondCx - 500, this.diamondCy - 300);
-    // 等距底座 + 摊位霓虹 + 浮动图标（与宝箱同一套交互物视觉语言）
-    const platform = this.add.ellipse(pos.x, pos.y + 38, 190, 70, 0xa78bfa, 0.07)
-      .setBlendMode(Phaser.BlendModes.ADD).setDepth(4);
-    const view = this.add.rectangle(pos.x, pos.y, 90, 90, 0xa78bfa, 0.12)
-      .setStrokeStyle(3, 0xa78bfa, 0.95).setDepth(6);
-    const innerStroke = this.add.rectangle(pos.x, pos.y, 72, 72, 0xd8b4fe, 0)
-      .setStrokeStyle(1.5, 0xd8b4fe, 0.55).setDepth(6);
-    const glow = this.add.ellipse(pos.x, pos.y + 34, 130, 55, 0xa78bfa, 0.15)
-      .setBlendMode(Phaser.BlendModes.ADD).setDepth(5);
-    this.roomProps.push(platform, glow, innerStroke);
-    this.fxKit?.motif.breathe(glow, { alphaFrom: 0.1, alphaTo: 0.25, scaleXFrom: 0.9, scaleXTo: 1.2, durationMs: 1500 });
-    const icon = this.add.image(pos.x, pos.y - 4, iconTextureKey('merchant'))
-      .setTint(0xd8b4fe).setDisplaySize(34, 34).setDepth(7);
-    this.roomProps.push(icon);
-    this.fxKit?.motif.float(icon, { distance: 8, durationMs: 1200 });
-    const title = this.add.text(pos.x, pos.y - 68, `诡商 · 持有 ${gameState.coupons} 样本`, {
-      color: '#D8B4FE', fontFamily: FONT_STACK, fontSize: '16px', align: 'center'
-    }).setOrigin(0.5).setDepth(7);
-    this.roomProps.push(title);
+    // 用户 m07910：摊位原来是「一个矩形 + 一圈描边 + 一个浮空图标」，
+    // 与装置语言脱节。现在走 `shape:'stall'`：宽台面棱柱 + 后立招牌板 +
+    // 台面两只货箱，动态标题直接挂在构件的标签上。
+    const station = createStation(this, {
+      x: pos.x,
+      y: pos.y,
+      title: `诡商 · 持有 ${gameState.coupons} 样本`,
+      color: 0xa78bfa,
+      shape: 'stall',
+      width: 128,
+      height: 96,
+      iconSize: 32,
+      icon: 'merchant',
+    }, this.fxKit?.motif ?? null);
+    this.roomProps.push(...station.objects);
+    this.registerStation(station);
 
     // 货架按层数推进内容，并每层保底稀有（对标 Hades 的骷髅房提稀有）
     const slots = rollShop(gameState.layer, this.eventContext(), this.rng.floatFn);
@@ -4658,26 +4667,44 @@ export class GameScene extends Phaser.Scene {
       const dx = (i - (slots.length - 1) / 2) * 132;
       const sp = this.clampToPlayArea(pos.x + dx, pos.y + 150);
       const rarityHex = slot.rarity === 'epic' ? 0xffd700 : slot.rarity === 'rare' ? 0xd8b4fe : 0xa78bfa;
-      const rarityColor = `#${rarityHex.toString(16).padStart(6, '0')}`;
-      const sview = this.add.rectangle(sp.x, sp.y, 104, 74, 0x1a1030, 0.5)
-        .setStrokeStyle(2, rarityHex, 0.9).setDepth(6);
-      const slabel = this.add.text(sp.x, sp.y - 52, this.shopSlotText(slot), {
-        color: rarityColor, fontFamily: FONT_STACK, fontSize: '14px', align: 'center'
-      }).setOrigin(0.5).setDepth(7);
-      this.roomProps.push(sview, slabel);
-      return { slot, view: sview, label: slabel, bought: false };
+      // 每个货架是一台独立的矮台座（plinth）：稀有度走构件主题色，
+      // 「已购出」不再改描边颜色，而是整台转灰（setUsed，与宝箱一致）。
+      const standStation = createStation(this, {
+        x: sp.x,
+        y: sp.y,
+        title: this.shopSlotText(slot),
+        color: rarityHex,
+        shape: 'plinth',
+        width: 108,
+        height: 66,
+        iconSize: 26,
+        icon: 'invest',
+        ticks: false,
+      }, this.fxKit?.motif ?? null);
+      this.roomProps.push(...standStation.objects);
+      this.registerStation(standStation);
+      return { slot, station: standStation, bought: false };
     });
 
     // 投资台：货架之外的第 5 个交互物。刻意与货架分开摆放——
     // 「花钱换战力」和「花钱换跨局进度」是相反的抉择，视觉上不该挨在一起。
     const ip = this.clampToPlayArea(pos.x, pos.y + 290);
-    const investView = this.add.rectangle(ip.x, ip.y, 116, 58, 0x1a1030, 0.55)
-      .setStrokeStyle(2, 0xb07cff, 0.9).setDepth(6);
-    const investLabel = this.add.text(ip.x, ip.y, '◈ 定向投资\n[E] 投入 1 样本', {
-      color: '#B07CFF', fontFamily: FONT_STACK, fontSize: '13px', align: 'center'
-    }).setOrigin(0.5).setDepth(7);
-    this.roomProps.push(investView, investLabel);
-    this.merchant = { view, title, stands, investStand: { view: investView, label: investLabel } };
+    const investStation = createStation(this, {
+      x: ip.x,
+      y: ip.y,
+      title: '定向投资\n[E] 投入 1 样本',
+      color: 0xb07cff,
+      shape: 'plinth',
+      width: 120,
+      height: 74,
+      iconSize: 26,
+      icon: 'invest',
+      ticks: false,
+    }, this.fxKit?.motif ?? null);
+    this.roomProps.push(...investStation.objects);
+    this.registerStation(investStation);
+    this.merchant = { station, title: station.label, stands, investStand: { station: investStation } };
+    this.merchantSampleCount = -1;   // 强制首帧把动态标题写进构件标签
   }
 
   /** 货架文案：价格必须一眼可见且能心算（定价全是 5 的倍数，见 data/shop.ts）。 */
@@ -4690,16 +4717,16 @@ export class GameScene extends Phaser.Scene {
     if (stand.bought) return;
     const { slot } = stand;
     if (!canSpend(gameState.coupons, slot.price)) {
-      this.feedbackPop(stand.view.x, stand.view.y - 60, 0xFF5C7A, 1);
+      this.feedbackPop(stand.station.x, stand.station.y - 60, 0xFF5C7A, 1);
       this.pulseHud('sample');
       this.playTone(160, 0.1, 'square', 0.08);
       return;
     }
     gameState.coupons = spendCoupons(gameState.coupons, slot.price);
     stand.bought = true;
-    stand.label.setText(`${slot.name}\n已购出`);
-    stand.view.setStrokeStyle(2, 0x5CFFB1, 0.9);
-    this.applyShopSlot(slot, stand.view.x, stand.view.y);
+    stand.station.setUsed(true);
+    stand.station.label.setText(`${slot.name}\n已购出`);
+    this.applyShopSlot(slot, stand.station.x, stand.station.y);
     this.playSfx('click', 0.8);
     this.cameraShake(40, 0.0015);
   }
@@ -4842,30 +4869,27 @@ export class GameScene extends Phaser.Scene {
   }
 
   private tearDownRoomEntities(): void {
+    // 门/宝箱/摊位都换成了构件（StationView），全部对象在 station.objects 里，
+    // 与染料罐/终端同一套清理路径（station.objects 由 registerStation 负责
+    // 挂上碰撞体，roomProps 也会拆一遍，重复 destroy 是安全的）。
     this.roomDoors.forEach((door) => {
-      door.platform.destroy();
-      door.icon.destroy();
-      door.label.destroy();
+      door.station.objects.forEach((o) => o.destroy());
     });
     this.roomDoors = [];
     this.roomDoorTargets = [];
     if (this.chest) {
-      this.chest.view.destroy();
-      this.chest.label.destroy();
+      this.chest.station.objects.forEach((o) => o.destroy());
       this.chest = null;
     }
     if (this.merchant) {
       // 投资台必须一起拆：它是 roomProps 里的常驻对象，
       // 只清 display list 会让它换房后仍留在场上（与展台同样的坑）
-      this.merchant.investStand?.view.destroy();
-      this.merchant.investStand?.label.destroy();
+      this.merchant.investStand?.station.objects.forEach((o) => o.destroy());
       this.merchant.investStand = undefined;
-      this.merchant.view.destroy();
-      this.merchant.title.destroy();
+      this.merchant.station.objects.forEach((o) => o.destroy());
       // 展台也要拆，否则切房间后货架会跟着残留在场上
       this.merchant.stands.forEach((s) => {
-        s.view.destroy();
-        s.label.destroy();
+        s.station.objects.forEach((o) => o.destroy());
       });
       this.merchant = null;
     }
@@ -7416,13 +7440,21 @@ export class GameScene extends Phaser.Scene {
       );
       resetRun();
       this.resetBoonState();
-      this.reportContinue = () => {
-        this.cameras.main.fadeOut(900, 10, 14, 26);
-        this.time.delayedCall(950, () => {
-          this.scene.stop('UIScene');
-          this.scene.start('LobbyScene');
-        });
-      };
+      this.reportContinue = () => this.transitionToLobby();
+    });
+  }
+
+  /**
+   * 战斗 → 大厅的统一过渡（用户 m07910 第 2 条）。
+   * 死亡与撤离两处原先各写一份 `fadeOut(900, 10,14,26)` + `delayedCall(950)`，
+   * 与 LobbyScene 的 `fadeIn(1000, 7,21,34)` 颜色差一档、时长各说各话，
+   * HUD 还被硬切——整段读作「跳」而不是「回」。
+   */
+  private transitionToLobby(): void {
+    this.cameras.main.fadeOut(SCENE_TRANSITION.out, SCENE_TRANSITION.color.r, SCENE_TRANSITION.color.g, SCENE_TRANSITION.color.b);
+    this.time.delayedCall(SCENE_TRANSITION.out + 30, () => {
+      this.scene.stop('UIScene');
+      this.scene.start('LobbyScene');
     });
   }
 
@@ -8589,11 +8621,7 @@ export class GameScene extends Phaser.Scene {
         this.reportContinue = () => {
           resetRun();
           this.resetBoonState();
-          this.cameras.main.fadeOut(900, 10, 14, 26);
-          this.time.delayedCall(950, () => {
-            this.scene.stop('UIScene');
-            this.scene.start('LobbyScene');
-          });
+          this.transitionToLobby();
         };
       }
     } else if (nearZone) {

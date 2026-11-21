@@ -15,6 +15,7 @@ import { MAX_WEAPON_LEVEL, weaponUpgradeCost, weapons } from '../game/data/weapo
 import { GEAR_RARITY_META, GEAR_SLOTS, GEAR_SLOT_META, gearsForSlot, getGear, warehouseCount, type GearSlot } from '../game/data/gear';
 import { iconSvg, resolveIconName } from '../game/visual/iconPaths';
 import { attachRenderGate, sleepRenderGate } from './renderGate';
+import { playInList, playOut, playPress } from './motion';
 
 declare global {
   interface Window { __panelBackdropGate?: boolean }
@@ -48,6 +49,26 @@ function showPanel(id: 'settings-panel' | 'dye-panel' | 'relic-panel' | 'weapon-
   weapon?.toggleAttribute('hidden', id !== 'weapon-panel');
   gear?.toggleAttribute('hidden', id !== 'gear-panel');
   updateHints();
+}
+
+/**
+ * 面板收起（用户 m07910 第 3 条：动效只有一套口径）。
+ *
+ * 原来五个「返回」按钮 + Esc 各写一遍 `classList.add('is-exiting')` +
+ * `setTimeout(..., 180)`，时长硬编码且和 CSS 里的动画长度各说各话。
+ * 现在统一走 `playOut()`：等 `animationend` 才真正 `hidden`，超时兜底。
+ * `is-exiting` 期间 renderGate 已把面板算「已关」，所以循环在这一刻就醒，
+ * 整世界重建被还在淡出的面板盖住。
+ */
+function closePanel(id: 'settings-panel' | 'dye-panel' | 'relic-panel' | 'weapon-panel' | 'gear-panel'): void {
+  const panel = element<HTMLElement>(id);
+  if (!panel || panel.hasAttribute('hidden')) return;
+  panel.classList.add('is-exiting');
+  void playOut(panel, 'rise').then(() => {
+    panel.setAttribute('hidden', '');
+    panel.classList.remove('is-exiting');
+    updateHints();
+  });
 }
 
 function updateHints(): void {
@@ -688,10 +709,13 @@ let uiAudio: AudioDirector | null = null;
 
 /**
  * 面板动画期的 backdrop 门控（用户 2026-10-25「HTML UI 动画卡顿」）：
- * backdrop-filter 在 220ms 开启动画的每一帧都对全屏战斗画面重跑高斯模糊
+ * backdrop-filter 在开启动画的每一帧都对全屏战斗画面重跑高斯模糊
  * （真机 1080×2400 双 pass），是面板弹出卡顿的根因。这里给每个面板挂
  * animationstart/animationend：动画进行中加 .is-anim（CSS 侧禁 backdrop、
  * 加深底色兜底），结束后恢复磨砂。静态期的磨砂观感不变。
+ *
+ * 动画名匹配按动效系统的命名走（`cr-{fade,rise,pop}-{in,out}`，见 src/ui/motion.ts），
+ * 不再逐个列具体 keyframe —— 统一之后新增一族动画不必回来改这里。
  */
 export function attachPanelBackdropGate(): void {
   if (window.__panelBackdropGate) return;
@@ -700,35 +724,64 @@ export function attachPanelBackdropGate(): void {
     const t = e.target as HTMLElement | null;
     if (t && t.classList && (t.classList.contains('ui-panel') || t.classList.contains('event-panel')
       || t.classList.contains('report-panel') || t.classList.contains('upgrade-card'))
-      && /^(panel-in|panel-out|card-in|report-in|lab-reveal|lab-reveal-center|overlay-fade-out)/.test(e.animationName)) {
+      && /^cr-(fade|rise|pop)-(in|out)$/.test(e.animationName)) {
       t.classList.add('is-anim');
     }
   });
   document.addEventListener('animationend', (e) => {
     const t = e.target as HTMLElement | null;
-    if (t && t.classList && /^(panel-in|panel-out|card-in|report-in|lab-reveal|lab-reveal-center)/.test(e.animationName)) {
+    if (t && t.classList && /^cr-(fade|rise|pop)-(in|out)$/.test(e.animationName)) {
       t.classList.remove('is-anim');
     }
   });
+}
+
+/**
+ * UI 音效宿主（用户 m07910 第 4 条「大厅各个 UI 面板没有实现音效覆盖」）。
+ *
+ * 真因不是漏配音，而是**根本没装配**：`main.ts` 在 `new Phaser.Game()` 之后
+ * 立刻 `mountMenuUi(game)`，那时场景还没启动，`game.scene.getScenes(true)[0]`
+ * 是 undefined，于是整块 `new AudioDirector / setUiSoundSink / attachUiSoundLayer`
+ * 被跳过，`sink` 永远是 null → `uiSfx()` 第一行就 return，全大厅静音。
+ *
+ * 现在改成惰性装配：sink 与委托层无条件挂上，真正要发声的那一刻才去找宿主场景。
+ * 优先级 UIScene（大厅与战斗都在跑，HUD 就挂在它上面）→ 任一运行中场景。
+ * 首次真实手势再补一次 `unlock()`：移动端 WebView 的 AudioContext 只在手势里 resume，
+ * 页面加载期的那次 unlock 一律无效（用户 2026-11-20「移动设备仍未听见音效」）。
+ */
+function ensureUiAudio(): void {
+  const game = uiGame;
+  if (!game || uiAudio) return;
+  const running = game.scene.getScenes(true);
+  const host = running.find((s) => s.scene.key === 'UIScene') ?? running[0];
+  if (!host) return;
+  uiAudio = new AudioDirector({ scene: host, maxVoices: 8 });
+  uiAudio.unlock();
 }
 
 export function mountMenuUi(game: Phaser.Game): void {
   attachPanelBackdropGate();
   attachRenderGate(game);
   uiGame = game;
-  // 音频宿主用当前活跃场景（大厅），随 mountMenuUi 生命周期存在
-  const host = game.scene.getScenes(true)[0];
-  if (host) {
-    uiAudio = new AudioDirector({ scene: host, maxVoices: 8 });
-    uiAudio.unlock();
-    // 全局 UI 音效：显式按键 + 委托层的兜底（见 src/ui/uiSound.ts）
-    const director = uiAudio;
-    setUiSoundSink({
-      play: (options) => director.play(options),
-      unlock: () => director.unlock()
-    });
-    attachUiSoundLayer();
-  }
+  // 全局 UI 音效：显式按键 + 委托层的兜底（见 src/ui/uiSound.ts）。
+  // `now` 显式传墙钟：宿主场景一旦停走（进战斗后 LobbyScene 被 stop），
+  // `scene.time.now` 会冻结，分配器的声部到期判定与 dedupe 就永久命中。
+  setUiSoundSink({
+    play: (options) => {
+      ensureUiAudio();
+      return uiAudio ? uiAudio.play(options, performance.now()) : false;
+    },
+    unlock: () => {
+      ensureUiAudio();
+      uiAudio?.unlock();
+    }
+  });
+  attachUiSoundLayer();
+  const unlockOnGesture = (): void => {
+    ensureUiAudio();
+    uiAudio?.unlock();
+  };
+  document.addEventListener('pointerdown', unlockOnGesture, { passive: true });
   const mobile = isMobile();
   updateHints();
   // ---- 全屏切换后重算自适应比例 ----
@@ -779,13 +832,7 @@ export function mountMenuUi(game: Phaser.Game): void {
     renderSettings();
   });
   element<HTMLButtonElement>('back-home')?.addEventListener('click', () => {
-    const settings = element<HTMLElement>('settings-panel');
-    settings?.classList.add('is-exiting');
-    window.setTimeout(() => {
-      settings?.setAttribute('hidden', '');
-      settings?.classList.remove('is-exiting');
-      updateHints();
-    }, 180);
+    closePanel('settings-panel');
   });
   document.querySelectorAll<HTMLButtonElement>('[data-tab]').forEach((button) => {
     button.addEventListener('click', () => {
@@ -802,9 +849,7 @@ export function mountMenuUi(game: Phaser.Game): void {
   });
   element<HTMLButtonElement>('dye-back')?.addEventListener('click', () => {
     uiSfx('collapse', 0.45); // 面板收起
-    const panel = element<HTMLElement>('dye-panel');
-    panel?.classList.add('is-exiting');
-    window.setTimeout(() => { panel?.setAttribute('hidden', ''); panel?.classList.remove('is-exiting'); updateHints(); }, 180);
+    closePanel('dye-panel');
   });
   // 遗物展示柜
   element<HTMLButtonElement>('open-relic-panel')?.addEventListener('click', () => {
@@ -814,9 +859,7 @@ export function mountMenuUi(game: Phaser.Game): void {
   });
   element<HTMLButtonElement>('relic-back')?.addEventListener('click', () => {
     uiSfx('collapse', 0.45); // 面板收起
-    const panel = element<HTMLElement>('relic-panel');
-    panel?.classList.add('is-exiting');
-    window.setTimeout(() => { panel?.setAttribute('hidden', ''); panel?.classList.remove('is-exiting'); updateHints(); }, 180);
+    closePanel('relic-panel');
   });
   // 武器架
   element<HTMLButtonElement>('open-weapon-panel')?.addEventListener('click', () => {
@@ -826,9 +869,7 @@ export function mountMenuUi(game: Phaser.Game): void {
   });
   element<HTMLButtonElement>('weapon-back')?.addEventListener('click', () => {
     uiSfx('collapse', 0.45); // 面板收起
-    const panel = element<HTMLElement>('weapon-panel');
-    panel?.classList.add('is-exiting');
-    window.setTimeout(() => { panel?.setAttribute('hidden', ''); panel?.classList.remove('is-exiting'); updateHints(); }, 180);
+    closePanel('weapon-panel');
   });
   // 装备库（搜打撤局外经济）
   element<HTMLButtonElement>('open-gear-panel')?.addEventListener('click', () => {
@@ -838,24 +879,14 @@ export function mountMenuUi(game: Phaser.Game): void {
   });
   element<HTMLButtonElement>('gear-back')?.addEventListener('click', () => {
     uiSfx('collapse', 0.45); // 面板收起
-    const panel = element<HTMLElement>('gear-panel');
-    panel?.classList.add('is-exiting');
-    window.setTimeout(() => { panel?.setAttribute('hidden', ''); panel?.classList.remove('is-exiting'); updateHints(); }, 180);
+    closePanel('gear-panel');
   });
   if (!mobile) {
     window.addEventListener('keydown', (event) => {
       const settingsHidden = element<HTMLElement>('settings-panel')?.hasAttribute('hidden');
       if (settingsHidden) return;
       if (event.key === 'Escape') {
-        const settings = element<HTMLElement>('settings-panel');
-        if (settings && !settings.hasAttribute('hidden')) {
-          settings.classList.add('is-exiting');
-          window.setTimeout(() => {
-            settings.setAttribute('hidden', '');
-            settings.classList.remove('is-exiting');
-            updateHints();
-          }, 180);
-        }
+        closePanel('settings-panel');
       }
       if (event.key === 'ArrowLeft') cycleQuality(-1);
       if (event.key === 'ArrowRight') cycleQuality(1);

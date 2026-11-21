@@ -37,6 +37,9 @@ import { FONT_STACK } from './fontStack';
 
 export type StationTone = 'cyan' | 'gold' | 'violet' | 'mint' | 'rose';
 
+/** 构件形状名（见 `StationSpec.shape` 的注释）。 */
+export type StationShapeName = 'rect' | 'circle' | 'crate' | 'gate' | 'basin' | 'stall' | 'plinth';
+
 export interface StationPalette {
   /** 主体色（勾线/图标/标签）。 */
   main: number;
@@ -69,8 +72,26 @@ export interface StationSpec {
   tone?: StationTone;
   /** 直接指定主体色（染料房按染料色走）。 */
   color?: number;
-  /** 台座形状：矩形（默认，棱柱机身）或圆形（染料罐，圆柱罐体）。 */
-  shape?: 'rect' | 'circle';
+  /**
+   * 构件形状。
+   *
+   * 为什么不止两种（用户 m07910「交互点立体化覆盖不全，大厅各个『柜子』，房间
+   * 出口、宝箱、商店等未重做」）：上一轮只把局内三台设备（事件终端 / 仪器 / 染料罐）
+   * 换成了棱柱语言，其余交互点仍是「一个矩形 + 一圈描边」，同一张地图里两种画法
+   * 并存，读起来就像半成品。这一版把剩下的交互点全部收进同一套构件：
+   *
+   *   - `rect`   立式终端：地台 + 立柱 + 机身 + 屏幕立板（默认）
+   *   - `circle` 圆柱罐体（染料）
+   *   - `crate`  宝箱：矮台座 + 箱体 + 外挑箱盖 + 束带 + 锁扣
+   *   - `gate`   房间出口：两根门柱 + 过梁 + 门槛菱形 + 门内光幕
+   *   - `basin`  恢复水池：外圈石沿 + 内凹水面 + 前缘受光
+   *   - `stall`  诡商摊位：柜台 + 后立招牌板 + 台面上的货箱
+   *   - `plinth` 投资台：单层台座 + 台面刻纹（比 stall 矮一档）
+   *
+   * 全部共用同一套明暗分工（左上主光、顶面最亮、左前中调、右前最暗、受光棱冷白、
+   * 背光棱近黑）与同一套接地（两层 MULTIPLY 接触影 + ADD 地面辉光）。
+   */
+  shape?: StationShapeName;
   /** 台座尺寸（宽 × 高）。默认 96 × 72。 */
   width?: number;
   height?: number;
@@ -88,6 +109,12 @@ export interface StationSpec {
    * 染料罐本身就是一个大圆柱，不再加柱，但同样注册碰撞。
    */
   blocking?: boolean;
+  /**
+   * 绝对深度基准。省略时用局内的固定双带（98/101，玩家深度固定 100）；
+   * 大厅等玩家深度随 y 变化的场景传 `depthFromXZ(y, 100)`，装置就与玩家
+   * 按 y 自然排序（世界是静态的，排序在创建时定死即可）。
+   */
+  depthBase?: number;
 }
 
 /** 装置在地面上的碰撞足迹（调用方据此建静态物理体）。 */
@@ -195,15 +222,33 @@ interface IsoGeometry {
   plinthHalfW: number;
   plinthHalfH: number;
   plinthBottomY: number;
+  plinthThickness: number;
   screenHalfW: number;
   screenTopY: number;
   screenBottomY: number;
   iconY: number;
   labelY: number;
   groundY: number;
+  /** `shape:'gate'`：两根门柱。 */
+  post?: { span: number; halfW: number; topY: number; botY: number };
+  /** `shape:'gate'`：横跨门柱的过梁。 */
+  lintel?: { halfW: number; topY: number; thick: number };
+  /** `shape:'crate'`：外挑的箱盖。 */
+  lid?: { halfW: number; topY: number; thick: number };
+  /** `shape:'basin'`：石沿与内凹。 */
+  basin?: { halfW: number; topY: number; thick: number; inner: number };
+  /** `shape:'stall'`：后立招牌板。 */
+  board?: { halfW: number; topY: number; botY: number; thick: number };
 }
 
-function layout(x: number, y: number, width: number, height: number, pillar: boolean): IsoGeometry {
+function layout(
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  pillar: boolean,
+  form: StationShapeName,
+): IsoGeometry {
   const hw = width / 2;
   const hh = width / 4;                 // 等距 2:1：菱形宽高比固定
   const plinthHalfW = hw * 1.14;
@@ -228,7 +273,7 @@ function layout(x: number, y: number, width: number, height: number, pillar: boo
   const screenBottomY = bodyTopY + hh * 0.5;
   const screenTopY = screenBottomY - screenHeight;
 
-  return {
+  const base: IsoGeometry = {
     hw,
     hh,
     columnTopY,
@@ -241,6 +286,7 @@ function layout(x: number, y: number, width: number, height: number, pillar: boo
     plinthHalfW,
     plinthHalfH,
     plinthBottomY: plinthTopY + plinthThickness,
+    plinthThickness,
     screenHalfW,
     screenTopY,
     screenBottomY,
@@ -248,6 +294,136 @@ function layout(x: number, y: number, width: number, height: number, pillar: boo
     labelY: screenTopY - 12,
     groundY: plinthTopY + plinthHalfH + plinthThickness * 0.5,
   };
+
+  // ── 其余构件：各自的重心比终端低，都不长立柱 ──────────────────────────
+  if (form === 'crate') {
+    // 宝箱：矮台座 → 箱体 → 外挑箱盖。整体压在地图上，读作「可以蹲下打开的箱子」。
+    const pTop = y + height * 0.30;
+    const pHalfW = hw * 1.06;
+    const pThick = Math.max(5, height * 0.07);
+    const bTop = pTop - 1 - height * 0.40;
+    const bBot = pTop - 1;
+    const lidThick = Math.max(6, height * 0.13);
+    const lidHalfW = hw * 1.16;
+    return {
+      ...base,
+      plinthTopY: pTop,
+      plinthHalfW: pHalfW,
+      plinthHalfH: pHalfW / 2,
+      plinthBottomY: pTop + pThick,
+      plinthThickness: pThick,
+      bodyTopY: bTop,
+      bodyBottomY: bBot,
+      screenHalfW: hw * 0.8,
+      screenTopY: bTop - hh * 0.4,
+      screenBottomY: bTop + (bBot - bTop) * 0.52,
+      iconY: bTop + (bBot - bTop) * 0.52,
+      labelY: bTop - lidThick - hh * 0.5 - 12,
+      groundY: pTop + pHalfW / 2 + pThick * 0.5,
+      lid: { halfW: lidHalfW, topY: bTop - lidThick, thick: lidThick },
+    };
+  }
+
+  if (form === 'gate') {
+    // 房间出口：两根门柱 + 过梁 + 门内光幕。不阻挡（玩家要能走进去）。
+    const postHalfW = hw * 0.19;
+    const span = hw * 0.8;
+    const postTop = y - height * 0.44;
+    const postBot = y + height * 0.14;
+    const lintelThick = Math.max(8, height * 0.13);
+    return {
+      ...base,
+      plinthTopY: postBot,
+      plinthHalfW: span + postHalfW,
+      plinthHalfH: (span + postHalfW) / 2,
+      plinthBottomY: postBot + lintelThick * 0.4,
+      plinthThickness: lintelThick * 0.4,
+      bodyTopY: postTop,
+      bodyBottomY: postBot,
+      screenHalfW: span - postHalfW * 0.4,
+      screenTopY: postTop - lintelThick - 4,
+      screenBottomY: postTop,
+      iconY: postTop - lintelThick * 0.5,
+      labelY: postTop - lintelThick - hh * 0.5 - 14,
+      groundY: postBot + (span + postHalfW) / 2 * 0.5,
+      post: { span, halfW: postHalfW, topY: postTop, botY: postBot },
+      lintel: { halfW: span + postHalfW, topY: postTop - lintelThick, thick: lintelThick },
+    };
+  }
+
+  if (form === 'basin') {
+    // 恢复水池：一圈石沿 + 内凹的暗腔 + 水面。不阻挡（玩家要踩进水里）。
+    const rimHalfW = hw * 1.0;
+    const rimTop = y - height * 0.06;
+    const rimThick = Math.max(7, height * 0.18);
+    return {
+      ...base,
+      plinthTopY: rimTop,
+      plinthHalfW: rimHalfW,
+      plinthHalfH: rimHalfW / 2,
+      plinthBottomY: rimTop + rimThick,
+      plinthThickness: rimThick,
+      bodyTopY: rimTop,
+      bodyBottomY: rimTop + rimThick,
+      screenHalfW: rimHalfW * 0.74,
+      screenTopY: rimTop - rimHalfW * 0.5,
+      screenBottomY: rimTop + 2,
+      iconY: rimTop,
+      labelY: rimTop - rimHalfW * 0.5 - 14,
+      groundY: rimTop + rimHalfW / 2 + rimThick * 0.5,
+      basin: { halfW: rimHalfW, topY: rimTop, thick: rimThick, inner: 0.74 },
+    };
+  }
+
+  if (form === 'stall') {
+    // 诡商柜台：宽而矮的台面 + 后立招牌板 + 台面货箱。阻挡（绕着走）。
+    const cHalfW = hw * 1.12;
+    const cTop = y - height * 0.12;
+    const cThick = Math.max(9, height * 0.4);
+    const boardThick = Math.max(5, width * 0.06);
+    return {
+      ...base,
+      plinthTopY: cTop + cThick * 0.34,
+      plinthHalfW: cHalfW * 0.9,
+      plinthHalfH: cHalfW * 0.9 / 2,
+      plinthBottomY: cTop + cThick * 1.34,
+      plinthThickness: cThick,
+      bodyTopY: cTop,
+      bodyBottomY: cTop + cThick,
+      screenHalfW: cHalfW * 0.62,
+      screenTopY: cTop - height * 0.5,
+      screenBottomY: cTop - boardThick,
+      iconY: cTop - height * 0.5 + (height * 0.5 - boardThick) * 0.5,
+      labelY: cTop - height * 0.5 - cHalfW * 0.5 - 10,
+      groundY: cTop + cThick + cHalfW * 0.5 * 0.5,
+      board: { halfW: cHalfW * 0.62, topY: cTop - height * 0.5, botY: cTop - boardThick, thick: boardThick },
+    };
+  }
+
+  if (form === 'plinth') {
+    // 投资台：单层台座 + 台面刻纹，比柜台矮一档。
+    const pHalfW = hw * 1.0;
+    const pThick = Math.max(8, height * 0.34);
+    const pTop = y - height * 0.06;
+    return {
+      ...base,
+      plinthTopY: pTop,
+      plinthHalfW: pHalfW,
+      plinthHalfH: pHalfW / 2,
+      plinthBottomY: pTop + pThick,
+      plinthThickness: pThick,
+      bodyTopY: pTop,
+      bodyBottomY: pTop + pThick,
+      screenHalfW: pHalfW * 0.7,
+      screenTopY: pTop - pHalfW * 0.5,
+      screenBottomY: pTop,
+      iconY: pTop - height * 0.16,
+      labelY: pTop - pHalfW * 0.5 - 12,
+      groundY: pTop + pHalfW / 2 + pThick * 0.5,
+    };
+  }
+
+  return base;
 }
 
 /**
@@ -270,12 +446,15 @@ export function createStation(
   const height = spec.height ?? 72;
   const iconSize = spec.iconSize ?? 34;
   const { x, y } = spec;
-  const isVat = spec.shape === 'circle';
-  const blocking = spec.blocking !== false;
+  const form = spec.shape ?? 'rect';
+  const isVat = form === 'circle';
+  // 门与水池**必须**能走进去（玩家踩进水里才回血、走到门口才换房），
+  // 所以这两类默认不阻挡；其余构件默认是实体。
+  const blocking = spec.blocking ?? (form !== 'gate' && form !== 'basin');
   // 圆柱罐本身就是个大体积障碍，不再加柱（加柱会读成「花瓶」）；
-  // 方形装置靠立柱把「不可通行」写进轮廓。
-  const pillar = blocking && !isVat;
-  const geo = layout(x, y, width, height, pillar);
+  // 只有立式终端靠立柱把「不可通行」写进轮廓——宝箱/柜台自身的轮廓已经够厚。
+  const pillar = blocking && form === 'rect';
+  const geo = layout(x, y, width, height, pillar, form);
 
   // 圆柱罐没有地台，底部与影/刻度都按罐底算，否则影子会和罐子分家。
   const vatBottomY = geo.plinthTopY + 2;
@@ -563,23 +742,354 @@ export function createStation(
     gfx.lineBetween(x - sw + 6, bot - 9, x + sw - 6, bot - 9);
   };
 
+  /** 通用等距箱体：顶面菱形 + 左/右前侧面 + 三向棱线。 */
+  const paintBox = (
+    bx: number,
+    cy: number,
+    boxHw: number,
+    thickness: number,
+    cols: { top: number; left: number; right: number },
+    used: boolean,
+    opts?: { seam?: boolean; alpha?: number },
+  ): void => {
+    const bhh = boxHw / 2;
+    const a = opts?.alpha ?? 0.96;
+    // 左前侧面（受光中调）
+    gfx.fillStyle(cols.left, a);
+    gfx.fillPoints([
+      new Phaser.Math.Vector2(bx - boxHw, cy),
+      new Phaser.Math.Vector2(bx, cy + bhh),
+      new Phaser.Math.Vector2(bx, cy + bhh + thickness),
+      new Phaser.Math.Vector2(bx - boxHw, cy + thickness),
+    ], true);
+    // 右前侧面（最暗）
+    gfx.fillStyle(cols.right, a);
+    gfx.fillPoints([
+      new Phaser.Math.Vector2(bx, cy + bhh),
+      new Phaser.Math.Vector2(bx + boxHw, cy),
+      new Phaser.Math.Vector2(bx + boxHw, cy + thickness),
+      new Phaser.Math.Vector2(bx, cy + bhh + thickness),
+    ], true);
+    // 顶面（最亮）
+    gfx.fillStyle(cols.top, 0.92);
+    gfx.fillPoints([
+      new Phaser.Math.Vector2(bx, cy - bhh),
+      new Phaser.Math.Vector2(bx + boxHw, cy),
+      new Phaser.Math.Vector2(bx, cy + bhh),
+      new Phaser.Math.Vector2(bx - boxHw, cy),
+    ], true);
+    // 受光棱（左上两条）+ 背光棱（右下两条）+ 中缝
+    gfx.lineStyle(1.5, rimLight(used), used ? 0.3 : 0.8);
+    gfx.beginPath();
+    gfx.moveTo(bx - boxHw, cy + thickness);
+    gfx.lineTo(bx - boxHw, cy);
+    gfx.lineTo(bx, cy - bhh);
+    gfx.lineTo(bx + boxHw, cy);
+    gfx.strokePath();
+    gfx.lineStyle(2, 0x01060c, 0.88);
+    gfx.beginPath();
+    gfx.moveTo(bx + boxHw, cy);
+    gfx.lineTo(bx + boxHw, cy + thickness);
+    gfx.lineTo(bx, cy + bhh + thickness);
+    gfx.lineTo(bx - boxHw, cy + thickness);
+    gfx.strokePath();
+    if (opts?.seam !== false) {
+      gfx.lineStyle(2, rimColor(used), used ? 0.3 : 0.55);
+      gfx.beginPath();
+      gfx.moveTo(bx, cy + bhh);
+      gfx.lineTo(bx, cy + bhh + thickness);
+      gfx.strokePath();
+    }
+  };
+
+  const boxCols = (used: boolean): { top: number; left: number; right: number } => ({
+    top: used ? BODY.usedTop : BODY.topLit,
+    left: used ? BODY.usedLeft : BODY.leftLit,
+    right: used ? BODY.usedRight : BODY.rightDark,
+  });
+  const plinthCols = (used: boolean): { top: number; left: number; right: number } => ({
+    top: used ? BODY.usedTop : BODY.plinthTop,
+    left: used ? BODY.usedLeft : BODY.plinthLeft,
+    right: used ? BODY.usedRight : BODY.plinthRight,
+  });
+
+  // ── 宝箱（shape:'crate'）：矮台座 + 箱体 + 外挑箱盖 + 束带 + 锁扣 ─────────
+  const paintCrate = (used: boolean): void => {
+    const p = geo.plinthThickness;
+    paintBox(x, geo.plinthTopY, geo.plinthHalfW, p, plinthCols(used), used, { alpha: 0.95 });
+    const c = boxCols(used);
+    const bodyH = geo.bodyBottomY - geo.bodyTopY;
+    paintBox(x, geo.bodyTopY, geo.hw, bodyH, c, used, { alpha: 0.97 });
+    // 箱盖：更宽更薄，坐在箱体顶面之上；前缘悬出是「可以打开」的暗示
+    if (geo.lid) {
+      const lidCols = {
+        top: mix(c.top, rimLight(used), 0.16),
+        left: mix(c.left, rimLight(used), 0.1),
+        right: c.right,
+      };
+      paintBox(x, geo.lid.topY, geo.lid.halfW, geo.lid.thick, lidCols, used, { seam: false });
+      // 盖沿受光棱：箱盖上多走一圈亮线，与箱体分层
+      gfx.lineStyle(1.5, rimLight(used), used ? 0.3 : 0.75);
+      gfx.beginPath();
+      gfx.moveTo(x - geo.lid.halfW, geo.lid.topY + geo.lid.thick);
+      gfx.lineTo(x - geo.lid.halfW, geo.lid.topY);
+      gfx.lineTo(x, geo.lid.topY - geo.lid.halfW / 2);
+      gfx.lineTo(x + geo.lid.halfW, geo.lid.topY);
+      gfx.strokePath();
+    }
+    // 束带：左右前侧面各一条竖直主题色带，把「箱子」从「方块」里区分出来
+    const strapA = used ? 0.2 : 0.5;
+    gfx.lineStyle(3, rimColor(used), strapA);
+    gfx.lineBetween(x - geo.hw * 0.62, geo.bodyTopY, x - geo.hw * 0.62, geo.bodyBottomY);
+    gfx.lineBetween(x + geo.hw * 0.62, geo.bodyTopY, x + geo.hw * 0.62, geo.bodyBottomY);
+    // 锁扣：正面中缝一颗菱形（箱体唯一的高饱和点，视线焦点）
+    const lockY = geo.iconY + 2;
+    gfx.fillStyle(used ? 0x64748b : tone.main, used ? 0.5 : 0.95);
+    gfx.fillPoints([
+      new Phaser.Math.Vector2(x, lockY - 5),
+      new Phaser.Math.Vector2(x + 4, lockY),
+      new Phaser.Math.Vector2(x, lockY + 5),
+      new Phaser.Math.Vector2(x - 4, lockY),
+    ], true);
+    gfx.lineStyle(1, rimLight(used), used ? 0.3 : 0.7);
+    gfx.strokePoints([
+      new Phaser.Math.Vector2(x, lockY - 5),
+      new Phaser.Math.Vector2(x + 4, lockY),
+      new Phaser.Math.Vector2(x, lockY + 5),
+      new Phaser.Math.Vector2(x - 4, lockY),
+    ], true, true);
+  };
+
+  // ── 房间出口（shape:'gate'）：两根门柱 + 过梁 + 门内光幕 + 门槛菱形 ───────
+  const paintGate = (used: boolean): void => {
+    if (!geo.post || !geo.lintel) return;
+    const c = boxCols(used);
+    const postCols = {
+      top: mix(c.top, 0x01060c, 0.18),
+      left: mix(c.left, 0x01060c, 0.14),
+      right: mix(c.right, 0x01060c, 0.1),
+    };
+    for (const sx of [-1, 1]) {
+      paintBox(x + sx * geo.post.span, geo.post.topY, geo.post.halfW, geo.post.botY - geo.post.topY, postCols, used);
+      // 门柱上的竖直主题色带：柱身细节，避免两根柱读成一根
+      gfx.lineStyle(2, rimColor(used), used ? 0.25 : 0.45);
+      const px = x + sx * geo.post.span;
+      gfx.lineBetween(px - sx * geo.post.halfW * 0.4, geo.post.topY, px - sx * geo.post.halfW * 0.4, geo.post.botY);
+    }
+    // 过梁：横跨两柱，门洞的「上沿」
+    paintBox(x, geo.lintel.topY, geo.lintel.halfW, geo.lintel.thick, {
+      top: mix(c.top, rimLight(used), 0.14),
+      left: mix(c.left, rimLight(used), 0.08),
+      right: c.right,
+    }, used, { seam: false });
+    // 门内光幕：门洞里的竖板（比光幕用 ADD 椭圆更「墙」——玩家要走进去）
+    const curtainTop = geo.lintel.topY + geo.lintel.thick;
+    const curtainBot = geo.post.botY;
+    const curtainW = (geo.post.span - geo.post.halfW) * 1.62;
+    gfx.fillStyle(tone.main, used ? 0.05 : 0.13);
+    gfx.fillRect(x - curtainW / 2, curtainTop, curtainW, curtainBot - curtainTop);
+    gfx.fillStyle(tone.light, used ? 0.04 : 0.09);
+    gfx.fillRect(x - curtainW * 0.28, curtainTop + 6, curtainW * 0.56, curtainBot - curtainTop - 12);
+    // 门槛：地面菱形，把门「钉」在地上
+    const th = (geo.post.botY - geo.post.topY) * 0.06 + 4;
+    gfx.fillStyle(tone.main, used ? 0.1 : 0.2);
+    gfx.fillPoints([
+      new Phaser.Math.Vector2(x, geo.post.botY - th * 0.4),
+      new Phaser.Math.Vector2(x + curtainW * 0.62, geo.post.botY),
+      new Phaser.Math.Vector2(x, geo.post.botY + th * 0.4),
+      new Phaser.Math.Vector2(x - curtainW * 0.62, geo.post.botY),
+    ], true);
+  };
+
+  // ── 恢复水池（shape:'basin'）：外圈石沿 + 内凹暗腔 + 水面 ─────────────────
+  const paintBasin = (used: boolean): void => {
+    if (!geo.basin) return;
+    const b = geo.basin;
+    const bhh = b.halfW / 2;
+    // 石沿：一圈矮棱柱（顶面菱形 + 侧面环带）
+    const c = plinthCols(used);
+    paintBox(x, b.topY, b.halfW, b.thick, c, used, { seam: false });
+    // 内凹：顶面里再挖一个更暗的菱形 = 内壁
+    const iw = b.halfW * b.inner;
+    const ihh = iw / 2;
+    const sink = Math.max(3, b.thick * 0.55);
+    gfx.fillStyle(0x01060c, used ? 0.6 : 0.72);
+    gfx.fillPoints([
+      new Phaser.Math.Vector2(x, b.topY - ihh + sink),
+      new Phaser.Math.Vector2(x + iw, b.topY + sink),
+      new Phaser.Math.Vector2(x, b.topY + ihh + sink),
+      new Phaser.Math.Vector2(x - iw, b.topY + sink),
+    ], true);
+    // 水面：比内沿小一号的菱形（tone 半透明），加上后缘亮边
+    // alpha 0.34 → 0.68：深色内腔上做半透明，读出来是「一个黑洞」。
+    // 水池最该被读出来的是「那里有水」，而不是「那里凹下去」。
+    const ww = iw * 0.86;
+    const whh = ww / 2;
+    gfx.fillStyle(used ? 0x3f4c5c : tone.main, used ? 0.24 : 0.68);
+    gfx.fillPoints([
+      new Phaser.Math.Vector2(x, b.topY + sink - whh * 0.9),
+      new Phaser.Math.Vector2(x + ww, b.topY + sink),
+      new Phaser.Math.Vector2(x, b.topY + sink + whh * 0.9),
+      new Phaser.Math.Vector2(x - ww, b.topY + sink),
+    ], true);
+    // 水面中心一道浅高光：静止的水靠「离观察者近的一侧更亮」交代液面朝向
+    const cw = ww * 0.52;
+    gfx.fillStyle(used ? 0x64748b : tone.light, used ? 0.14 : 0.4);
+    gfx.fillPoints([
+      new Phaser.Math.Vector2(x, b.topY + sink - whh * 0.42),
+      new Phaser.Math.Vector2(x + cw, b.topY + sink),
+      new Phaser.Math.Vector2(x, b.topY + sink + whh * 0.42),
+      new Phaser.Math.Vector2(x - cw, b.topY + sink),
+    ], true);
+    gfx.lineStyle(1.5, rimLight(used), used ? 0.2 : 0.6);
+    gfx.beginPath();
+    gfx.moveTo(x - ww, b.topY + sink);
+    gfx.lineTo(x, b.topY + sink - whh * 0.9);
+    gfx.lineTo(x + ww, b.topY + sink);
+    gfx.strokePath();
+    // 沿口受光棱：外沿左上两条（石头的棱）
+    gfx.lineStyle(1.5, rimLight(used), used ? 0.3 : 0.7);
+    gfx.beginPath();
+    gfx.moveTo(x - b.halfW, b.topY + b.thick);
+    gfx.lineTo(x - b.halfW, b.topY);
+    gfx.lineTo(x, b.topY - bhh);
+    gfx.lineTo(x + b.halfW, b.topY);
+    gfx.strokePath();
+  };
+
+  // ── 诡商柜台（shape:'stall'）：宽矮台面 + 后立招牌板 + 台面货箱 ───────────
+  const paintStall = (used: boolean): void => {
+    if (!geo.board) return;
+    const b = geo.board;
+    const c = boxCols(used);
+    // 柜台主体：宽而矮
+    paintBox(x, geo.bodyTopY, geo.plinthHalfW * 1.05, geo.bodyBottomY - geo.bodyTopY, c, used, { alpha: 0.97 });
+    // 柜台顶面的主题色包边（台面是「操作面」，要亮一档）
+    gfx.lineStyle(1.5, rimColor(used), used ? 0.3 : 0.6);
+    gfx.strokePoints([
+      new Phaser.Math.Vector2(x, geo.bodyTopY - geo.plinthHalfW * 1.05 / 2),
+      new Phaser.Math.Vector2(x + geo.plinthHalfW * 1.05, geo.bodyTopY),
+      new Phaser.Math.Vector2(x, geo.bodyTopY + geo.plinthHalfW * 1.05 / 2),
+      new Phaser.Math.Vector2(x - geo.plinthHalfW * 1.05, geo.bodyTopY),
+    ], true, true);
+    // 台面上的两只货箱（比柜台小一号，错开摆）
+    const crateW = geo.hw * 0.34;
+    for (const [sx, sy] of [[-1, 0], [1, 1]] as const) {
+      const cx2 = x + sx * geo.hw * 0.52;
+      const cy2 = geo.bodyTopY + sy * geo.hh * 0.34;
+      paintBox(cx2, cy2 - crateW / 2, crateW, crateW * 0.62, {
+        top: mix(c.top, rimLight(used), 0.12),
+        left: mix(c.left, rimLight(used), 0.06),
+        right: c.right,
+      }, used, { seam: false });
+    }
+    // 后立招牌板：竖着的一块薄板，图标挂在这里
+    paintBox(x, b.topY, b.halfW, b.thick, {
+      top: mix(c.top, 0x01060c, 0.1),
+      left: mix(BODY.screen, 0x01060c, 0.1),
+      right: BODY.screenSide,
+    }, used, { seam: false });
+    gfx.lineStyle(1.5, rimColor(used), used ? 0.25 : 0.5);
+    gfx.strokeRect(x - b.halfW + 3, b.topY + 2, b.halfW * 2 - 6, b.botY - b.topY - 2);
+    // 板下的支撑脚：两根短棱柱，交代「立着」
+    const legW = b.halfW * 0.16;
+    for (const sx of [-1, 1]) {
+      paintBox(x + sx * b.halfW * 0.66, b.botY, legW, (geo.bodyTopY - b.botY) * 0.5, postLegCols(used), used, { seam: false });
+    }
+  };
+  const postLegCols = (used: boolean): { top: number; left: number; right: number } => ({
+    top: mix(plinthCols(used).top, 0x01060c, 0.2),
+    left: mix(plinthCols(used).left, 0x01060c, 0.15),
+    right: mix(plinthCols(used).right, 0x01060c, 0.1),
+  });
+
+  // ── 投资台（shape:'plinth'）：单层台座 + 台面刻纹 ─────────────────────────
+  const paintPlinth = (used: boolean): void => {
+    const p = geo.plinthThickness;
+    paintBox(x, geo.plinthTopY, geo.plinthHalfW, p, plinthCols(used), used, { alpha: 0.96 });
+    // 台面刻纹：两圈同心菱形，交代「这里可以放东西/按下去」
+    const rim = rimColor(used);
+    gfx.lineStyle(1.5, rim, used ? 0.3 : 0.6);
+    gfx.strokePoints([
+      new Phaser.Math.Vector2(x, geo.plinthTopY - geo.plinthHalfW * 0.3),
+      new Phaser.Math.Vector2(x + geo.plinthHalfW * 0.6, geo.plinthTopY),
+      new Phaser.Math.Vector2(x, geo.plinthTopY + geo.plinthHalfW * 0.3),
+      new Phaser.Math.Vector2(x - geo.plinthHalfW * 0.6, geo.plinthTopY),
+    ], true, true);
+    gfx.lineStyle(1, rim, used ? 0.15 : 0.3);
+    gfx.strokePoints([
+      new Phaser.Math.Vector2(x, geo.plinthTopY - geo.plinthHalfW * 0.18),
+      new Phaser.Math.Vector2(x + geo.plinthHalfW * 0.36, geo.plinthTopY),
+      new Phaser.Math.Vector2(x, geo.plinthTopY + geo.plinthHalfW * 0.18),
+      new Phaser.Math.Vector2(x - geo.plinthHalfW * 0.36, geo.plinthTopY),
+    ], true, true);
+  };
+
   const paint = (used: boolean): void => {
     gfx.clear();
     if (isVat) paintVat(used);
+    else if (form === 'crate') paintCrate(used);
+    else if (form === 'gate') paintGate(used);
+    else if (form === 'basin') paintBasin(used);
+    else if (form === 'stall') paintStall(used);
+    else if (form === 'plinth') paintPlinth(used);
     else { paintPrism(used); paintScreen(used); }
   };
   paint(false);
 
-  // ── 3) 屏幕辉光：图标背后一层 ADD 椭圆（不是边框发光，是「屏幕在亮」）────
+  // ── 3) 辉光焦点：按构件形制给位置与尺寸（屏幕 / 液面 / 门洞 / 台面）──────
+  const focal = {
+    glowY: isVat ? geo.bodyTopY : geo.iconY,
+    glowW: isVat ? geo.hw * 1.5 : geo.screenHalfW * 1.5,
+    glowH: isVat ? geo.hw * 0.7 : Math.max(12, (geo.screenBottomY - geo.screenTopY) * 0.62),
+    glowDepth: isVat ? 5 : 7,
+    lampX: isVat ? x + geo.hw * 0.78 : x + geo.hw * 0.6,
+    lampY: isVat ? geo.bodyTopY + geo.hw * 0.22 : geo.bodyTopY + geo.hh * 0.1,
+  };
+  if (form === 'gate' && geo.post && geo.lintel) {
+    focal.glowY = (geo.post.topY + geo.post.botY) / 2;
+    focal.glowW = (geo.post.span - geo.post.halfW) * 1.9;
+    focal.glowH = (geo.post.botY - geo.post.topY) * 0.82;
+    focal.glowDepth = 5;
+    focal.lampX = x + geo.lintel.halfW * 0.8;
+    focal.lampY = geo.lintel.topY + geo.lintel.thick * 0.5;
+  } else if (form === 'basin' && geo.basin) {
+    focal.glowY = geo.basin.topY + 2;
+    focal.glowW = geo.basin.halfW * geo.basin.inner * 1.5;
+    focal.glowH = geo.basin.halfW * geo.basin.inner * 0.5;
+    focal.glowDepth = 5;
+    focal.lampX = x + geo.basin.halfW * 0.86;
+    focal.lampY = geo.basin.topY + geo.basin.thick * 0.4;
+  } else if (form === 'crate') {
+    focal.glowY = geo.iconY;
+    focal.glowW = geo.hw * 1.5;
+    focal.glowH = Math.max(14, (geo.bodyBottomY - geo.bodyTopY) * 0.7);
+    focal.glowDepth = 5;
+    focal.lampX = x + geo.hw * 0.74;
+    focal.lampY = geo.bodyTopY + 2;
+  } else if (form === 'plinth') {
+    focal.glowY = geo.iconY;
+    focal.glowW = geo.plinthHalfW * 1.4;
+    focal.glowH = geo.plinthHalfW * 0.5;
+    focal.glowDepth = 5;
+    focal.lampX = x + geo.plinthHalfW * 0.8;
+    focal.lampY = geo.plinthTopY;
+  } else if (form === 'stall' && geo.board) {
+    focal.glowY = geo.iconY;
+    focal.glowW = geo.board.halfW * 1.6;
+    focal.glowH = Math.max(14, (geo.board.botY - geo.board.topY) * 0.7);
+    focal.glowDepth = 7;
+    focal.lampX = x + geo.board.halfW * 1.1;
+    focal.lampY = geo.board.topY + 4;
+  }
+
+  // 图标背后一层 ADD 椭圆（不是边框发光，是「屏幕/水面在亮」）
   const glow = scene.add.ellipse(
-    x, isVat ? geo.bodyTopY : geo.iconY,
-    (isVat ? geo.hw * 1.5 : geo.screenHalfW * 1.5),
-    (isVat ? geo.hw * 0.7 : (geo.screenBottomY - geo.screenTopY) * 0.62),
-    tone.main, 0.12,
-  ).setBlendMode(Phaser.BlendModes.ADD).setDepth(isVat ? 5 : 7);
+    x, focal.glowY, focal.glowW, focal.glowH, tone.main, 0.12,
+  ).setBlendMode(Phaser.BlendModes.ADD).setDepth(focal.glowDepth);
 
   // ── 4) 图标：画在屏幕面上（不悬空）────────────────────────────────────
-  const iconY = isVat ? geo.bodyTopY : geo.iconY;
+  const iconY = focal.glowY;
   const icon = spec.customIcon
     ? spec.customIcon(scene, x, iconY, iconSize, tone.main)
     : scene.add.image(x, iconY, iconTextureKey(spec.icon ?? 'core'))
@@ -589,8 +1099,8 @@ export function createStation(
   if ('setDepth' in icon) (icon as Phaser.GameObjects.Image).setDepth(8);
 
   // ── 5) 指示灯：机身顶面右前角一颗菱形灯 + 光晕 ─────────────────────────
-  const lampX = isVat ? x + geo.hw * 0.78 : x + geo.hw * 0.6;
-  const lampY = isVat ? geo.bodyTopY + geo.hw * 0.22 : geo.bodyTopY + geo.hh * 0.1;
+  const lampX = focal.lampX;
+  const lampY = focal.lampY;
   const lampGlow = scene.add.circle(lampX, lampY, 9, tone.light, 0.14)
     .setBlendMode(Phaser.BlendModes.ADD)
     .setDepth(7);
@@ -650,6 +1160,18 @@ export function createStation(
   const DEPTH_FRONT = 101;
   let bandFront: boolean | null = null;
   const applyBand = (front: boolean): void => {
+    // 大厅等场景传 depthBase（= 装置自己的 depthFromXZ(y,100)）：玩家深度也随 y 走，
+    // 两边同一公式，创建时定死就能自然排序，不需要每帧切换。
+    if (spec.depthBase !== undefined) {
+      // 向下展开，不是向上：depthBase 是装置**落脚线**的深度，和玩家用同一公式。
+      // 若往上加，同一行的装置部件会全部压到玩家之上（玩家站到机器前面也被挡住）。
+      // 往下留 0.6 的余量，装置内部顺序不变（阴影最下、标签最上），
+      // 而 y 相同的玩家因为更晚加入 display list，自然画在前面。
+      const b = spec.depthBase;
+      const n = parts.length;
+      for (let i = 0; i < n; i += 1) parts[i].setDepth(b - (n - 1 - i) * 0.06);
+      return;
+    }
     if (bandFront === front) return;   // 每帧调用：同带内不再碰深度，避免列表反复标脏
     bandFront = front;
     const base = front ? DEPTH_FRONT : DEPTH_BEHIND;
@@ -658,11 +1180,19 @@ export function createStation(
   applyBand(false);
 
   // 地面碰撞足迹：略小于视觉底座（与地形棱柱一致的「贴边走位」留白）
-  const obstacle: StationObstacle | null = blocking
-    ? (isVat
+  const obstacle: StationObstacle | null = !blocking
+    ? null
+    : isVat
       ? { x, y: groundY - 2, width: vatHalfW * 1.5, height: vatHalfW * 0.7 }
-      : { x, y: groundY - 2, width: geo.plinthHalfW * 1.24, height: geo.plinthHalfH * 1.24 })
-    : null;
+      : form === 'crate'
+        // 宝箱：按箱体（不含外挑盖）给足迹，玩家能贴到箱前
+        ? { x, y: geo.bodyBottomY + geo.hh * 0.5, width: geo.hw * 1.7, height: geo.hh * 1.1 }
+        : form === 'stall'
+          // 柜台是横长条：宽足迹 + 浅纵深，绕着走
+          ? { x, y: geo.bodyBottomY + geo.plinthHalfW * 0.25, width: geo.plinthHalfW * 1.9, height: geo.plinthHalfW * 0.62 }
+          : form === 'plinth'
+            ? { x, y: geo.plinthTopY + geo.plinthHalfH * 0.9, width: geo.plinthHalfW * 1.5, height: geo.plinthHalfH * 1.1 }
+            : { x, y: groundY - 2, width: geo.plinthHalfW * 1.24, height: geo.plinthHalfH * 1.24 };
 
   if (animate) {
     animate.breathe(pad, { alphaFrom: 0.06, alphaTo: 0.16, durationMs: 1600 });
@@ -671,10 +1201,10 @@ export function createStation(
   }
 
   const bounds = {
-    left: x - geo.plinthHalfW,
-    right: x + geo.plinthHalfW,
-    top: isVat ? geo.bodyTopY - geo.hw * 0.6 : geo.screenTopY,
-    bottom: isVat ? groundY : geo.plinthBottomY + geo.plinthHalfH,
+    left: x - (form === 'gate' && geo.lintel ? geo.lintel.halfW : geo.plinthHalfW),
+    right: x + (form === 'gate' && geo.lintel ? geo.lintel.halfW : geo.plinthHalfW),
+    top: isVat ? geo.bodyTopY - geo.hw * 0.6 : geo.labelY + 12,
+    bottom: isVat ? groundY : groundY + geo.plinthHalfH * 0.5,
   };
   let ghosted = false;
   let used = false;

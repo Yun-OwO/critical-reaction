@@ -7,6 +7,7 @@ import { projectXZ, depthFromXZ } from '../utils/projection';
 import { isometricLatticeSegments } from '../world/lattice';
 import { mobileInput, resetQueuedActions } from '../input/mobileInput';
 import { computeUiScale, currentViewportMetrics, isTouchDevice } from '../ui/uiScale';
+import { SCENE_TRANSITION } from '../../ui/motion';
 import { TutorialController } from '../tutorial/TutorialController';
 import { BgmManager } from '../utils/BgmManager';
 import { FONT_STACK } from '../visual/fontStack';
@@ -14,6 +15,8 @@ import { hudPlacement } from '../visual/hudSpace';
 import { LightPool, PLAYER_LIGHT_POOL, createLightPoolTexture } from '../visual/LightPool';
 import { WorldPostFx } from '../visual/WorldPostFx';
 import { contactShadow } from '../visual/AoBaker';
+import { createStation } from '../visual/Stations';
+import type { StationView } from '../visual/Stations';
 import { CAMERA_ZOOM_IN, cameraZoomFor } from '../visual/cameraZoom';
 
 /** 揭幕登记项：开场过场里「地物渐渐出现」需要逐对象知道原始不透明度。 */
@@ -75,6 +78,8 @@ export class LobbyScene extends Phaser.Scene {
   private ambientLight!: Phaser.GameObjects.Rectangle;
   private playerLightPool!: LightPool;
   private stationLightPools: LightPool[] = [];
+  /** 大厅六台柜体的构件句柄（揭幕/重排时统一取用）。 */
+  private stationViews: StationView[] = [];
   private worldPostFx!: WorldPostFx;
   private keys!: Record<'up' | 'down' | 'left' | 'right', Phaser.Input.Keyboard.Key>;
   private interactKey!: Phaser.Input.Keyboard.Key;
@@ -193,7 +198,10 @@ export class LobbyScene extends Phaser.Scene {
       this.hideRevealGroups();
       this.beginReveal();
     } else {
-      this.cameras.main.fadeIn(1000, 7, 21, 34);
+      // 淡入参数交给 SCENE_TRANSITION：与 GameScene 的淡出同色同时长口径
+      // （用户 m07910 第 2 条「回大厅过渡突兀」——原来是 fadeIn(1000, 7,21,34)
+      // 对上 fadeOut(900, 10,14,26)，两端颜色差一档）。
+      this.cameras.main.fadeIn(SCENE_TRANSITION.in, SCENE_TRANSITION.color.r, SCENE_TRANSITION.color.g, SCENE_TRANSITION.color.b);
     }
     // 环境雾（视差雾层）已整体移除（用户 m03170 第 1 条）：原本是 3 层共 24 个
     // ADD 大圆（半径 40–110）各自挂一条无限补间，是「地图上仍生成雾气」的来源。
@@ -550,22 +558,39 @@ export class LobbyScene extends Phaser.Scene {
     this.uiScale = computeUiScale(currentViewportMetrics(this.scale.width, this.scale.height, isTouchDevice()));
   }
 
+  /**
+   * 大厅六台「柜子」。
+   *
+   * 为什么重做（用户 m07910「交互点立体化覆盖不全，大厅各个『柜子』…未重做」）：
+   * 上一轮只把局内三台设备换成了棱柱语言，大厅仍是**正面矩形 + 一圈描边**的立式
+   * 终端——同一款游戏里两套画法并存，大厅反而像没做完的那半边。
+   *
+   * 现在大厅与局内共用 `createStation`：同一套深海军蓝体块、同一个左上主光
+   * （顶面最亮 / 左前中调 / 右前最暗）、同一套 MULTIPLY 接地影。
+   *
+   * 深度：大厅玩家深度是 `depthFromXZ(y, 100)`（随 y 变），不是局内那个固定 100，
+   * 所以这里传 `depthBase` 让装置与玩家走同一公式自然排序，不需要每帧切带。
+   * 大厅的柜子不阻挡（`blocking: false`）：交互半径 150 已经足够「走到跟前」，
+   * 把六台机器变成墙会让大厅变成一个迷宫。
+   */
   private createInteractionPoints(): void {
     this.stationLightPools = [];
+    this.stationViews = [];
     const lightTexture = createLightPoolTexture(this);
-    // 站点图标：原为「椭圆台 + 一个字」，现改用地物纹理（战斗地物移除后转作图标）。
-    // 每个站点一套器皿/几何图形，语义直读；底座椭圆保留，承接光池与接地感。
-    const defs: Array<{ wx: number; wz: number; label: string; radius: number; action: LobbyPoint['action']; icon: string }> = [
-      { wx: 0, wz: -320, label: '反应核心：开始实验', radius: 160, action: 'start', icon: 'tex-flask' },
-      { wx: -520, wz: 0, label: '染色工作台：混色/装备染料', radius: 150, action: 'dye', icon: 'tex-beaker' },
-      { wx: -260, wz: 200, label: '遗物展示柜：装备遗物', radius: 150, action: 'relic', icon: 'chem-lattice' },
-      { wx: 260, wz: 200, label: '武器架：升级武器与形态', radius: 150, action: 'weapon', icon: 'chem-polymer' },
-      { wx: 0, wz: 320, label: '装备库：购买/携带装备', radius: 150, action: 'gear', icon: 'chem-molecule' },
-      { wx: 520, wz: 0, label: '设置终端：打开设置', radius: 150, action: 'settings', icon: 'chem-burette' }
+    const defs: Array<{
+      wx: number; wz: number; label: string; radius: number;
+      action: LobbyPoint['action']; icon: string; tone: 'cyan' | 'gold';
+    }> = [
+      { wx: 0, wz: -320, label: '反应核心：开始实验', radius: 160, action: 'start', icon: 'tex-flask', tone: 'gold' },
+      { wx: -520, wz: 0, label: '染色工作台：混色/装备染料', radius: 150, action: 'dye', icon: 'tex-beaker', tone: 'cyan' },
+      { wx: -260, wz: 200, label: '遗物展示柜：装备遗物', radius: 150, action: 'relic', icon: 'chem-lattice', tone: 'cyan' },
+      { wx: 260, wz: 200, label: '武器架：升级武器与形态', radius: 150, action: 'weapon', icon: 'chem-polymer', tone: 'cyan' },
+      { wx: 0, wz: 320, label: '装备库：购买/携带装备', radius: 150, action: 'gear', icon: 'chem-molecule', tone: 'cyan' },
+      { wx: 520, wz: 0, label: '设置终端：打开设置', radius: 150, action: 'settings', icon: 'chem-burette', tone: 'cyan' },
     ];
 
     this.points = defs.map((def) => {
-      const { x, y, depth } = this.toScreen(def.wx, def.wz);
+      const { x, y } = this.toScreen(def.wx, def.wz);
       return { ...def, x, y };
     });
 
@@ -576,8 +601,6 @@ export class LobbyScene extends Phaser.Scene {
       const ry = rx * 0.52;
 
       // 地面光池（扁平在这里是对的：它是**投在地上的光**，不是物件本身）。
-      // 只呼吸 alpha，不做 scale 动画——那正是用户 m03170 要求去掉的
-      // 「单纯圆形环的缩放、平移类特效」。
       const outerGlow = this.add.ellipse(scr.x, scr.y, rx * 2.8, ry * 2.8, color, 0.05)
         .setBlendMode(Phaser.BlendModes.ADD)
         .setDepth(depthFromXZ(scr.depth, -2));
@@ -587,101 +610,45 @@ export class LobbyScene extends Phaser.Scene {
         duration: 2200,
         yoyo: true,
         repeat: -1,
-        ease: 'Sine.inOut'
+        ease: 'Sine.inOut',
       });
 
       this.stationLightPools.push(new LightPool(this, lightTexture, scr.x, scr.y, {
-        ...PLAYER_LIGHT_POOL, color, radius: 180, intensity: 0.2
+        ...PLAYER_LIGHT_POOL, color, radius: 180, intensity: 0.2,
       }));
 
-      // ---- 站点改成**竖立的终端**（用户 m03429：觉得「扁」的是交互点纹理）----
-      // 旧实现是一个 160×83 的压扁椭圆地台 + 再压到 0.74 高的图标：
-      // 两处都是 2:1 等距投影的残留，在俯视镜头里读作「地上摊了一张贴纸」。
-      // 现在画一台立式终端：接地小影 + 竖立机身 + 屏幕窗口 + 顶部信号灯。
-      const station = this.add.graphics().setDepth(depthFromXZ(scr.depth, 1));
-      const W = 86;
-      const H = 150;
-      const baseH = 24;
-      const baseY = scr.y - baseH;
-      // 接地影
-      station.fillStyle(0x000000, 0.32);
-      station.fillEllipse(scr.x, scr.y + 2, W * 1.4, 24);
-      // 底座：一圈外扩的台，带一条亮顶边——先给出「落地」的体量
-      station.fillStyle(0x0a1c2b, 0.98);
-      station.fillRoundedRect(scr.x - W * 0.58, baseY, W * 1.16, baseH, { tl: 4, tr: 4, bl: 6, br: 6 });
-      station.lineStyle(1.5, color, 0.55);
-      station.strokeRoundedRect(scr.x - W * 0.58, baseY, W * 1.16, baseH, { tl: 4, tr: 4, bl: 6, br: 6 });
-      station.lineStyle(2, color, 0.9);
-      station.lineBetween(scr.x - W * 0.52, baseY + 1, scr.x + W * 0.52, baseY + 1);
-      // 机身：深色立柜
-      station.fillStyle(0x0c2435, 0.98);
-      station.fillRoundedRect(scr.x - W / 2, scr.y - H, W, H - baseH, { tl: 8, tr: 8, bl: 3, br: 3 });
-      // 右侧面：一条窄的暗面，读作「柜体有厚度」
-      station.fillStyle(0x061521, 0.85);
-      station.fillRect(scr.x + W / 2 - 7, scr.y - H + 8, 7, H - baseH - 10);
-      // 顶盖：亮一档 + 描边，给顶部一条明确的高光
-      station.fillStyle(color, 0.20);
-      station.fillRoundedRect(scr.x - W / 2 - 4, scr.y - H - 7, W + 8, 12, { tl: 6, tr: 6, bl: 2, br: 2 });
-      station.lineStyle(1.5, color, 0.8);
-      station.strokeRoundedRect(scr.x - W / 2 - 4, scr.y - H - 7, W + 8, 12, { tl: 6, tr: 6, bl: 2, br: 2 });
-      // 机身外框
-      station.lineStyle(2.5, color, 0.85);
-      station.strokeRoundedRect(scr.x - W / 2, scr.y - H, W, H - baseH, { tl: 8, tr: 8, bl: 3, br: 3 });
-      // 屏幕：凹面（先深色底，再内描边，再两条扫描线）
-      const sx = scr.x - W * 0.33;
-      const sy = scr.y - H * 0.88;
-      const sw = W * 0.66;
-      const sh = H * 0.42;
-      station.fillStyle(0x041018, 0.95);
-      station.fillRoundedRect(sx, sy, sw, sh, { tl: 5, tr: 5, bl: 3, br: 3 });
-      station.fillStyle(color, 0.12);
-      station.fillRoundedRect(sx + 3, sy + 3, sw - 6, sh - 6, { tl: 4, tr: 4, bl: 2, br: 2 });
-      station.lineStyle(1.5, color, 0.6);
-      station.strokeRoundedRect(sx, sy, sw, sh, { tl: 5, tr: 5, bl: 3, br: 3 });
-      station.lineStyle(1, color, 0.28);
-      station.lineBetween(sx + 4, sy + sh * 0.36, sx + sw - 4, sy + sh * 0.36);
-      station.lineBetween(sx + 4, sy + sh * 0.66, sx + sw - 4, sy + sh * 0.66);
-      // 柜体下方的散热格栅 + 两颗铆钉（细节，但每台都一致）
-      station.lineStyle(1.5, color, 0.35);
-      for (let i = 0; i < 3; i += 1) {
-        station.lineBetween(scr.x - W * 0.26, scr.y - 52 + i * 6, scr.x + W * 0.26, scr.y - 52 + i * 6);
-      }
-      station.fillStyle(color, 0.5);
-      station.fillCircle(scr.x - W * 0.36, scr.y - baseH - 8, 2);
-      station.fillCircle(scr.x + W * 0.36, scr.y - baseH - 8, 2);
-      // 顶部信号灯 + 光晕
-      station.fillStyle(color, 0.16);
-      station.fillCircle(scr.x, scr.y - H - 22, 12);
-      station.fillStyle(color, 0.95);
-      station.fillCircle(scr.x, scr.y - H - 22, 4.5);
+      const station = createStation(this, {
+        x: scr.x,
+        y: scr.y - 66,
+        title: point.label,
+        tone: point.action === 'start' ? 'gold' : 'cyan',
+        blocking: false,
+        ticks: true,
+        width: 96,
+        height: 132,
+        iconSize: 46,
+        depthBase: depthFromXZ(scr.y, 100),
+        // 图标沿用原纹理（战斗地物移除后转作交互点图标），不走 ICON_PATHS 烘焙表。
+        customIcon: (scene, ix, iy, size, tint) => scene.add.image(ix, iy, point.icon)
+          .setDisplaySize(size, size)
+          .setTint(tint)
+          .setAlpha(0.95),
+      }, null);
 
-      // 站点图标：**1:1** 嵌在屏幕里（不再压扁）
-      const iconSize = W * 0.62;
-      const stationIcon = this.add.image(scr.x, sy + sh / 2, point.icon)
-        .setOrigin(0.5)
-        .setDisplaySize(iconSize, iconSize)
-        .setTint(color)
-        .setAlpha(0.95)
-        .setDepth(depthFromXZ(scr.depth, 2));
+      // 大厅没有 FxKit（那是局内战斗的驱动器），呼吸直接走场景 tween。
       this.tweens.add({
-        targets: stationIcon,
-        y: sy + sh / 2 - 3,
+        targets: station.icon,
+        y: ((station.icon as Phaser.GameObjects.Image).y ?? 0) - 3,
         duration: 1800,
         yoyo: true,
         repeat: -1,
-        ease: 'Sine.inOut'
+        ease: 'Sine.inOut',
       });
+      // 标签字号要过 uiScale：大厅相机是放大的（cameraZoomFor ≈1.22），
+      // 构件默认的 15px 在真机上会读得比别的地上文字小。
+      station.label.setFontSize(Math.round(16 * this.uiScale));
 
-      // Label
-      const shortLabel = point.action === 'start' ? '反应核心'
-        : point.action === 'dye' ? '染色台'
-        : point.action === 'relic' ? '遗物柜'
-        : point.action === 'weapon' ? '武器架'
-        : point.action === 'gear' ? '装备库'
-        : '设置终端';
-      this.add.text(scr.x, scr.y - H - 26, shortLabel, {
-        color: '#D4E8EE', fontFamily: FONT_STACK, fontSize: `${Math.round(18 * this.uiScale)}px`
-      }).setOrigin(0.5).setDepth(depthFromXZ(scr.depth, 2));
+      this.stationViews.push(station);
     });
   }
 

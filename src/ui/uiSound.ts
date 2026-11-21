@@ -78,7 +78,11 @@ const INTERACTIVE_SELECTOR = [
   '.inv-slot',
   '.inv-cell',
   '.gear-slot',
-  '.dye-preset',
+  '.upgrade-card',
+  '.dye-node',
+  '.dye-slot',
+  '.relic-upgrade',
+  '.setting-value',
   '.ui-tabs .ui-button'
 ].join(',');
 
@@ -102,7 +106,11 @@ export function classifyUiTarget(el: HTMLElement): { key: string; volume: number
   const explicit = el.dataset.sfx;
   if (explicit) return { key: explicit, volume: DEFAULT_VOLUME };
   if (el.hasAttribute('data-tab')) return { key: 'toggle', volume: DEFAULT_VOLUME };
-  if (el.classList.contains('setting-row')) return { key: 'toggle', volume: DEFAULT_VOLUME };
+  if (el.classList.contains('setting-row') || el.classList.contains('setting-value')) return { key: 'toggle', volume: DEFAULT_VOLUME };
+  if (el.classList.contains('dye-node')) return { key: 'toggle', volume: DEFAULT_VOLUME };
+  if (el.classList.contains('dye-slot')) return { key: 'toggle', volume: DEFAULT_VOLUME };
+  if (el.classList.contains('relic-upgrade')) return { key: 'click', volume: DEFAULT_VOLUME };
+  if (el.classList.contains('upgrade-card')) return { key: 'click', volume: DEFAULT_VOLUME };
   if (el.classList.contains('relic-card')) return { key: 'click', volume: DEFAULT_VOLUME };
   if (el.classList.contains('ui-button')) return { key: 'click', volume: DEFAULT_VOLUME };
   if (el.tagName === 'BUTTON') return { key: 'click', volume: DEFAULT_VOLUME };
