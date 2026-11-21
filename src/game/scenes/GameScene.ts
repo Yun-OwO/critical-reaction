@@ -18,6 +18,7 @@ import { enemyElectronCount } from '../combat/enemyElectrons';
 import { contactShadow } from '../visual/AoBaker';
 import { CAMERA_ZOOM_IN, cameraZoomFor } from '../visual/cameraZoom';
 import { DESIGN_LONG_EDGE } from '../ui/uiScale';
+import { sleepRenderGate } from '../../ui/renderGate';
 import { HexHalo, DEFAULT_HEX_HALO, DEFAULT_PLAYER_HEX_HALO } from '../visual/HexHalo';
 import { LightPool, PLAYER_LIGHT_POOL, createLightPoolTexture } from '../visual/LightPool';
 import { createBoonBeamTexture } from '../visual/lightBeam';
@@ -750,6 +751,8 @@ export class GameScene extends Phaser.Scene {
     const overlay = document.getElementById('report-overlay');
     const panel = document.getElementById('report-panel');
     if (!overlay || !panel) return;
+    // 先睡主循环再填 DOM：与状态面板同理，避免整世界重绘压在入场动画起始帧上。
+    sleepRenderGate();
     // 不再自动退出：等待玩家点「继续」（或面板外暗区）
     this.reportContinue = onContinue ?? null;
     const continueHandler = (): void => {
@@ -837,6 +840,9 @@ export class GameScene extends Phaser.Scene {
     if (this.playerDying || this.upgradeSelectionActive) return;
     // 其它 DOM 面板（设置/染色/遗物/装备库）打开时不叠加
     if (document.querySelector('.ui-panel:not([hidden])')) return;
+    // 先睡主循环，再改 DOM：observer 的微任务赶不上这一帧，
+    // 那一帧仍会跑完整世界重绘并压在入场动画的起始帧上（用户 m06529 的卡顿）。
+    sleepRenderGate();
     this.buildStatusPanel();
     document.getElementById('status-overlay')?.classList.add('show');
     // 遮罩/关闭按钮的关闭走 closeStatusPanel（恢复场景），否则永久 pause = 卡死
@@ -2982,6 +2988,8 @@ export class GameScene extends Phaser.Scene {
     const title = document.getElementById('upgrade-title');
     const subtitle = document.getElementById('upgrade-subtitle');
     if (!overlay || !cards) return;
+    // 先睡主循环再建卡：卡片入场是 3 段错峰动画，起始帧最怕被整世界重绘抢走。
+    sleepRenderGate();
     cards.innerHTML = '';
 
     // 标题显示学派名（三个祝福取第一个的学派）
@@ -4015,6 +4023,8 @@ export class GameScene extends Phaser.Scene {
     const list = document.getElementById('event-options');
     const foot = document.getElementById('event-foot');
     const result = document.getElementById('event-result');
+    // 事件面板同样先睡主循环再填内容（入场动画起始帧不能被世界重绘抢走）。
+    sleepRenderGate();
     if (!overlay || !list || !title || !flavor || !foot || !result) {
       this.eventOverlayActive = false;
       this.activeEvent = null;

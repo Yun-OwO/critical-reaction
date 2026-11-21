@@ -3,7 +3,7 @@ import { AudioDirector } from '../game/audio/AudioDirector';
 import { attachUiSoundLayer, setUiSoundSink, uiSfx } from './uiSound';
 import { getVisualQuality, setVisualQuality, visualEffectsSummary, visualQualityLabel } from '../game/visual/quality';
 import { applyAdaptiveResolution, getSettings, toggleSetting, resolutionTierLabel, frameCapLabel, FRAME_CAPS, type AspectRatio, type ResolutionTier } from '../game/state/SettingsState';
-import { dyes, resolveMix, getMixPreview } from '../game/data/dyes';
+import { dyes, resolveMix, getMixPreview, tryMix } from '../game/data/dyes';
 import {
   relicDefs, getRelicEffect, getRarityColor, getRarityLabel, isRelicUnlocked,
   RELIC_SLOTS, activeRelicSets, relicSlotUsage,
@@ -14,7 +14,7 @@ import { profileState, toggleRelic, equipDyePair, upgradeRelic, getRelicLevel, r
 import { MAX_WEAPON_LEVEL, weaponUpgradeCost, weapons } from '../game/data/weapons';
 import { GEAR_RARITY_META, GEAR_SLOTS, GEAR_SLOT_META, gearsForSlot, getGear, warehouseCount, type GearSlot } from '../game/data/gear';
 import { iconSvg, resolveIconName } from '../game/visual/iconPaths';
-import { attachRenderGate } from './renderGate';
+import { attachRenderGate, sleepRenderGate } from './renderGate';
 
 declare global {
   interface Window { __panelBackdropGate?: boolean }
@@ -38,6 +38,9 @@ function showPanel(id: 'settings-panel' | 'dye-panel' | 'relic-panel' | 'weapon-
   const relic = element<HTMLElement>('relic-panel');
   const weapon = element<HTMLElement>('weapon-panel');
   const gear = element<HTMLElement>('gear-panel');
+  // 先睡游戏循环再切 hidden：observer 的微任务赶不上这一帧，
+  // 那一帧仍会跑一次整世界重绘，正好压在面板入场动画的起始帧上（用户 m06529 的卡顿）。
+  sleepRenderGate();
   [settings, dye, relic, weapon, gear].forEach((panel) => panel?.classList.remove('is-exiting'));
   settings?.toggleAttribute('hidden', id !== 'settings-panel');
   dye?.toggleAttribute('hidden', id !== 'dye-panel');
@@ -196,12 +199,35 @@ function lockLandscapeOrientation(): void {
   } catch { /* 同步抛错同样吞掉 */ }
 }
 
-/* ── 染色工作台 ─────────────────────────────────── */
+/* ── 染色工作台（光谱轴）────────────────────────── */
+
+/**
+ * 光谱顺序：按波长从长到短（红外 → 紫外），与真实光谱一致。
+ * 这**不是** `dyes` 数组的下标顺序 —— 数组按 D01…D09 编号排，照抄会把「红外」
+ * 摆在紫与紫外之间，读起来就是错的。
+ */
+const DYE_SPECTRUM_IDS = ['D09', 'D01', 'D02', 'D03', 'D04', 'D05', 'D06', 'D07', 'D08'];
+const DYE_SPECTRUM = DYE_SPECTRUM_IDS
+  .map((id) => dyes.findIndex((d) => d.id === id))
+  .filter((i) => i >= 0);
+
+/** 进化刻度上限：超过 5 级只显示满格，避免柱子戳出光谱带。 */
+const DYE_EVO_TICKS = 5;
 
 let dyePrimaryIdx = 0;
 let dyeSecondaryIdx = 1;
-/** 上一轮渲染注册的全局监听释放函数（面板反复打开时避免累积）。 */
-let dyeWheelCleanup: (() => void) | null = null;
+/** 当前正在编辑的槽位：点光谱节点写进这一槽。 */
+let dyeSlot: 'primary' | 'secondary' = 'primary';
+
+/** 本局该染料的进化等级（局内喂养次数，见 GameScene.absorbDye）。 */
+function dyeEvoLevel(id: string): number {
+  return gameState.dyeEvolution?.[id] ?? 0;
+}
+
+/** 进化把效果抬到基准值的多少倍：每级 +30%，与 absorbDye 的 `effectValue * 0.3` 一致。 */
+function dyeEvoMult(id: string): number {
+  return 1 + 0.3 * dyeEvoLevel(id);
+}
 
 /** 将当前选择写入 gameState（实时应用），并持久化到档案（跨局生效）。 */
 function applyDyeState(): void {
@@ -218,166 +244,120 @@ function applyDyeState(): void {
   equipDyePair(p.id, s.id);
 }
 
+/**
+ * 染色工作台：一条按真实波段配色的光谱轴（红外 → 紫外）。
+ * 节点 = 染料，点击写入当前槽位；节点下方刻度柱 = 本局进化等级。
+ * 用户 m07008 要求「更少的文字」与「体现进化」，所以这里没有滚轮、没有整句说明，
+ * 只有「主 / 副 / 本局进化」三个词和一组可读的刻度。
+ */
 function renderDyeWorkbench(): void {
   const content = element<HTMLElement>('dye-workbench-content');
   if (!content) return;
-  const primary = dyes[dyePrimaryIdx];
-  const secondary = dyes[dyeSecondaryIdx];
-  const preview = getMixPreview(primary.id, secondary.id);
 
-  // 左右滚轮：列出全部 9 色，居中项为当前选择
-  const wheelItems = (kind: 'primary' | 'secondary', current: number): string =>
-    dyes.map((d, i) =>
-      `<div class="dye-wheel-item ${i === current ? 'sel' : ''}" data-dye-${kind}="${i}" style="--dc:${d.color}">
-        <span class="dye-swatch-swatch"></span>
-        <span class="dye-swatch-name">${d.name}</span>
-      </div>`
-    ).join('');
+  const span = Math.max(1, DYE_SPECTRUM.length - 1);
+  const nodes = DYE_SPECTRUM.map((dyeIdx, i) => {
+    const d = dyes[dyeIdx];
+    // 横屏/宽屏用 --x 排成横轴；竖屏（见 CSS 的 portrait 块）改用 --y 竖着排
+    const x = 4 + (i * 92) / span;
+    const y = 6 + (i * 88) / span;
+    // '620-750nm' → '620-750'；'<380nm' → '<380'
+    const wl = d.wavelength.replace('nm', '');
+    const evo = Math.min(DYE_EVO_TICKS, dyeEvoLevel(d.id));
+    return `<button type="button" class="dye-node" data-dye-node="${dyeIdx}"
+      style="--dc:${d.color};--x:${x.toFixed(2)}%;--y:${y.toFixed(2)}%;--evo:${evo}"
+      title="${d.name} · ${d.wavelength} · ${d.effect}">
+      <span class="dye-node-wl">${wl}</span>
+      <span class="dye-node-dot"></span>
+      <span class="dye-node-evo"></span>
+    </button>`;
+  }).join('');
 
-  // 滚轮外包一层相对定位容器，用于放置常驻的中央选择框
-  const wheelCol = (kind: 'primary' | 'secondary', title: string, current: number): string =>
-    `<div class="dye-col ${kind}">
-      <div class="dye-col-title">${title}</div>
-      <div class="dye-wheel-wrap">
-        <div class="dye-wheel" data-wheel="${kind}">${wheelItems(kind, current)}</div>
-        <div class="dye-wheel-frame"></div>
-      </div>
-    </div>`;
+  content.innerHTML = `<div class="dye-bench">
+    <div class="dye-slots">
+      <button type="button" class="dye-slot" data-dye-slot="primary" title="选中主染料槽"><b>主</b><i></i><span></span></button>
+      <button type="button" class="dye-slot" data-dye-slot="secondary" title="选中副染料槽"><b>副</b><i></i><span></span></button>
+      <span class="dye-slot-note">本局进化</span>
+    </div>
+    <div class="dye-spectrum">
+      <span class="dye-spectrum-band"></span>
+      ${nodes}
+    </div>
+    <div class="dye-mix">
+      <i class="dye-mix-swatch"></i>
+      <span class="dye-mix-body"><b class="dye-mix-name"></b><span class="dye-mix-fx"></span></span>
+      <span class="dye-mix-badge"></span>
+      <span class="dye-mix-evo"><b></b><span></span></span>
+    </div>
+  </div>`;
 
-  let html = '<div class="dye-bench">';
-  html += '<div class="dye-presets">';
-  html += wheelCol('primary', '主染料 · 100%　滚动 / 点击选择', dyePrimaryIdx);
-  html += `<div class="dye-center"><div class="dye-result filled" style="--dc:${preview.color}"></div>
-    <div class="dye-result-name">${preview.name}</div>
-    <div class="dye-result-effect">${preview.effect}</div></div>`;
-  html += wheelCol('secondary', '副染料 · 50%　滚动 / 点击选择', dyeSecondaryIdx);
-  html += '</div></div>';
-  content.innerHTML = html;
+  const chips = Array.from(content.querySelectorAll<HTMLElement>('[data-dye-slot]'));
+  const nodeEls = Array.from(content.querySelectorAll<HTMLElement>('[data-dye-node]'));
+  const mix = content.querySelector<HTMLElement>('.dye-mix');
+  const mixName = mix?.querySelector<HTMLElement>('.dye-mix-name') ?? null;
+  const mixFx = mix?.querySelector<HTMLElement>('.dye-mix-fx') ?? null;
+  const mixBadge = mix?.querySelector<HTMLElement>('.dye-mix-badge') ?? null;
+  const mixEvoMult = mix?.querySelector<HTMLElement>('.dye-mix-evo > b') ?? null;
+  const mixEvoLv = mix?.querySelector<HTMLElement>('.dye-mix-evo > span') ?? null;
 
-  // 只更新中央结果色块，避免整面板重绘打断滚动
-  const updateWheelResult = (): void => {
+  /** 只更新高亮 / 文案 / 刻度，不重建 DOM（重建会打断 :active 与动画）。 */
+  const update = (): void => {
     const p = dyes[dyePrimaryIdx];
     const s = dyes[dyeSecondaryIdx];
-    const pv = getMixPreview(p.id, s.id);
-    const center = content.querySelector<HTMLElement>('.dye-center');
-    if (!center) return;
-    const res = center.querySelector<HTMLElement>('.dye-result');
-    const name = center.querySelector<HTMLElement>('.dye-result-name');
-    const effect = center.querySelector<HTMLElement>('.dye-result-effect');
-    if (res) {
-      res.classList.add('filled');
-      res.style.setProperty('--dc', pv.color);
-      res.classList.remove('flash'); void res.offsetWidth; res.classList.add('flash');
-    }
-    if (name) name.textContent = pv.name;
-    if (effect) effect.textContent = pv.effect;
-  };
+    const preview = getMixPreview(p.id, s.id);
+    const special = tryMix(p.id, s.id) !== null;
 
-  // 释放上一轮面板注册的全局监听，避免反复打开时累积
-  if (dyeWheelCleanup) dyeWheelCleanup();
-  const cleanups: Array<() => void> = [];
-
-  const setupWheel = (kind: 'primary' | 'secondary'): void => {
-    const wheel = content.querySelector<HTMLElement>(`[data-wheel="${kind}"]`);
-    if (!wheel) return;
-    const items = Array.from(wheel.querySelectorAll<HTMLElement>('.dye-wheel-item'));
-    if (items.length === 0) return;
-
-    const currentIndex = (): number => (kind === 'primary' ? dyePrimaryIdx : dyeSecondaryIdx);
-
-    /**
-     * 首尾项也要能被顶到正中，所以用实测像素补足上下内边距。
-     * （原先的 calc(50% - 34px) 里百分比按容器「宽度」解析，PC 宽面板下会严重失准，
-     *   导致首尾项永远无法居中、选中框与高亮项错位。）
-     */
-    const applyPadding = (): void => {
-      const pad = Math.max(0, wheel.clientHeight / 2 - items[0].offsetHeight / 2);
-      wheel.style.paddingTop = `${pad}px`;
-      wheel.style.paddingBottom = `${pad}px`;
-      // 选择框高度贴合实际行高，保证高亮项正好落在框内
-      const frame = wheel.parentElement?.querySelector<HTMLElement>('.dye-wheel-frame');
-      if (frame) frame.style.setProperty('--frame-h', `${items[0].offsetHeight + 10}px`);
-    };
-
-    const centerOn = (index: number, smooth: boolean): void => {
-      const it = items[index];
-      if (!it) return;
-      const top = it.offsetTop - (wheel.clientHeight - it.offsetHeight) / 2;
-      if (Math.abs(wheel.scrollTop - top) < 1) return;
-      wheel.scrollTo({ top, behavior: smooth ? 'smooth' : 'auto' });
-    };
-
-    /** 距滚动容器正中最近的项（一律以实际几何为准，避免索引漂移）。 */
-    const nearestIndex = (): number => {
-      const centerY = wheel.scrollTop + wheel.clientHeight / 2;
-      let best = 0;
-      let bestDist = Number.POSITIVE_INFINITY;
-      items.forEach((it, i) => {
-        const d = Math.abs(it.offsetTop + it.offsetHeight / 2 - centerY);
-        if (d < bestDist) { bestDist = d; best = i; }
-      });
-      return best;
-    };
-
-    const commit = (index: number): void => {
-      if (index === currentIndex()) return;
-      if (kind === 'primary') dyePrimaryIdx = index; else dyeSecondaryIdx = index;
-      items.forEach((it, i) => it.classList.toggle('sel', i === index));
-      uiSfx('toggle', 0.4);
-      applyDyeState(); // 实时应用
-      updateWheelResult();
-    };
-
-    applyPadding();
-    centerOn(currentIndex(), false);
-
-    // PC 滚轮：主动步进一档并居中。若交给原生滚动，会与 scroll-snap 互相拉扯，
-    // 滚一小段又被吸回原位，表现为「滚了没反应」。
-    let acc = 0;
-    const onWheel = (ev: WheelEvent): void => {
-      acc += ev.deltaY;
-      const idx = nearestIndex();
-      // 已在首/尾时不再拦截，放行给外层面板继续滚动
-      if ((acc < 0 && idx <= 0) || (acc > 0 && idx >= items.length - 1)) {
-        acc = 0;
-        return;
-      }
-      ev.preventDefault();
-      if (Math.abs(acc) < 40) return;
-      const dir = acc > 0 ? 1 : -1;
-      acc = 0;
-      const next = Math.max(0, Math.min(items.length - 1, idx + dir));
-      commit(next);
-      centerOn(next, true);
-    };
-    wheel.addEventListener('wheel', onWheel, { passive: false });
-    cleanups.push(() => wheel.removeEventListener('wheel', onWheel));
-
-    // PC 点击：直接选中该项（此前只有 cursor:pointer，点击无响应）
-    items.forEach((it, i) => {
-      it.addEventListener('click', () => { commit(i); centerOn(i, true); });
+    chips.forEach((chip) => {
+      const kind: 'primary' | 'secondary' = chip.dataset.dyeSlot === 'secondary' ? 'secondary' : 'primary';
+      const dye = kind === 'primary' ? p : s;
+      chip.classList.toggle('is-active', dyeSlot === kind);
+      chip.style.setProperty('--dc', dye.color);
+      const label = chip.querySelector('span');
+      if (label) label.textContent = dye.name;
     });
 
-    // 触摸拖拽：滚动停止后吸附到最近项
-    let timer = 0;
-    const onScroll = (): void => {
-      window.clearTimeout(timer);
-      timer = window.setTimeout(() => {
-        const idx = nearestIndex();
-        commit(idx);
-        centerOn(idx, false);
-      }, 90);
-    };
-    wheel.addEventListener('scroll', onScroll, { passive: true });
+    nodeEls.forEach((el) => {
+      const idx = Number(el.dataset.dyeNode);
+      el.classList.toggle('is-primary', idx === dyePrimaryIdx);
+      el.classList.toggle('is-secondary', idx === dyeSecondaryIdx);
+      el.style.setProperty('--evo', String(Math.min(DYE_EVO_TICKS, dyeEvoLevel(dyes[idx]?.id ?? ''))));
+    });
 
-    const onResize = (): void => { applyPadding(); centerOn(currentIndex(), false); };
-    window.addEventListener('resize', onResize);
-    cleanups.push(() => window.removeEventListener('resize', onResize));
+    if (mix) mix.style.setProperty('--dc', preview.color);
+    if (mixName) mixName.textContent = preview.name;
+    // 「· 特殊配方 / · 通用混色」这类尾巴交给角标，正文只留效果本身
+    if (mixFx) mixFx.textContent = preview.effect.replace(/\s*·\s*(特殊配方|通用混色)$/, '');
+    if (mixBadge) {
+      mixBadge.textContent = special ? '特殊配方' : '通用混色';
+      mixBadge.dataset.kind = special ? 'special' : 'generic';
+    }
+    if (mixEvoMult) mixEvoMult.textContent = `×${dyeEvoMult(p.id).toFixed(1)}`;
+    if (mixEvoLv) mixEvoLv.textContent = `Lv.${dyeEvoLevel(p.id)}`;
   };
 
-  setupWheel('primary');
-  setupWheel('secondary');
-  dyeWheelCleanup = () => { cleanups.forEach((fn) => fn()); dyeWheelCleanup = null; };
+  chips.forEach((chip) => {
+    chip.addEventListener('click', () => {
+      dyeSlot = chip.dataset.dyeSlot === 'secondary' ? 'secondary' : 'primary';
+      uiSfx('toggle', 0.3);
+      update();
+    });
+  });
+
+  nodeEls.forEach((el) => {
+    el.addEventListener('click', () => {
+      const idx = Number(el.dataset.dyeNode);
+      if (!Number.isFinite(idx)) return;
+      if (dyeSlot === 'primary') dyePrimaryIdx = idx;
+      else dyeSecondaryIdx = idx;
+      uiSfx('toggle', 0.4);
+      applyDyeState(); // 实时应用
+      update();
+      el.classList.remove('pop');
+      void el.offsetWidth; // 重排一次让动画能重播
+      el.classList.add('pop');
+    });
+  });
+
+  update();
 }
 
 /* ── 遗物展示柜（编号卡片网格）────────────────── */
@@ -449,21 +429,30 @@ function renderRelicPanel(): void {
     if (isActive) html += '<em class="relic-flag">已激活</em>';
     html += '</span>';
     if (unlocked) {
+      const pct = ((level + 1) / 3) * 100;
+      // 等级轨道 + 数值 + 升级动作全部压在同一行：
+      // 早前升级独占卡片底栏，12 张卡就重复 12 条「升级 · 15 样本」横线，
+      // 是全页最吵的一层（用户 m06529「布局混乱」）。
       html += `<span class="relic-effect">${effect}</span>`;
-      html += `<span class="relic-meta">Lv.${level + 1} / 3${level < 2 ? '' : ' · 已满级'}</span>`;
+      html += '<span class="relic-foot">';
+      html += `<span class="relic-progress"><i style="width:${pct}%"></i></span>`;
+      html += `<span class="relic-level">Lv.${level + 1}</span>`;
+      if (canUpgrade) {
+        const cost = relicUpgradeCost(level);
+        const afford = profileState.samples >= cost;
+        // 拆成「符号 + 代价」两段：窄卡（横屏六列）只留符号，省出横向空间
+        html += `<span class="relic-upgrade${afford ? '' : ' disabled'}" data-relic-upgrade="${def.id}" title="升级 · ${cost} 样本"><i class="up-sign">+</i><span class="up-cost">${cost}</span></span>`;
+      }
+      html += '</span>';
     } else {
       const pct = Math.min(100, progressFor(def, progress));
       html += `<span class="relic-effect">${def.unlock.label}</span>`;
+      html += '<span class="relic-foot">';
       html += `<span class="relic-progress"><i style="width:${pct}%"></i></span>`;
-      html += `<span class="relic-meta">解锁进度 ${Math.round(pct)}%</span>`;
+      html += `<span class="relic-level">${Math.round(pct)}%</span>`;
+      html += '</span>';
     }
     html += '</span>';
-    // 升级（样本消耗，最高 Lv.3）：用 span 而不是嵌套 button（button 不能套 button）
-    if (canUpgrade) {
-      const cost = relicUpgradeCost(level);
-      const afford = profileState.samples >= cost;
-      html += `<span class="relic-upgrade${afford ? '' : ' disabled'}" data-relic-upgrade="${def.id}">升级 · ${cost} 样本</span>`;
-    }
     html += '</button>';
   });
   html += '</div>';

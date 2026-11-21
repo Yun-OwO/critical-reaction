@@ -93,3 +93,21 @@ export function releaseRenderGate(): void {
   sleptByGate = false;
   game?.loop.wake();
 }
+
+/**
+ * 同步睡掉游戏循环（面板即将显示的调用方在改 DOM **之前**调）。
+ *
+ * MutationObserver 的回调是微任务，理论上赶在下一帧绘制前执行，但实测不够：
+ * 局内状态面板打开时，那一帧仍会跑完一次整世界 WebGL 提交 + 画布回读
+ * （SwiftShader 下 300ms），正好压在 CSS 入场动画的起始帧上。
+ * 显式前置 sleep 后同一场景从 300ms 降到 33ms（1280×720 软件渲染实测）。
+ *
+ * 幂等：已经睡了就什么都不做；唤醒仍只由 observer / releaseRenderGate 负责，
+ * 这样「先睡后开」不会和「关了才醒」的逻辑打架。
+ */
+export function sleepRenderGate(): void {
+  const g = game;
+  if (!g || !g.loop || sleptByGate) return;
+  sleptByGate = true;
+  g.loop.sleep();
+}
