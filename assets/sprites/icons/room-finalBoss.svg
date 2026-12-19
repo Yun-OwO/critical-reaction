@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 88">
+  <!--
+    房间图标 · 最终决战（2026-11-29 第三次重绘：五阶明暗梯度）
+    梯度：深底 #2e0a06 → 暗面 #55120a → 受光面 #c92410 → 亮边 #ff8a70 → 亮芯 #fff0e6
+  -->
+  <defs>
+    <clipPath id="rfB"><path d="M4 44 76 44 76 64 40 84 4 64Z"/></clipPath>
+  </defs>
+
+  <!-- 炉体 -->
+  <path d="M40 4 76 24 76 64 40 84 4 64 4 24Z" fill="#2e0a06" stroke="#ff2200" stroke-width="3.2" stroke-linejoin="miter" fill-opacity=".92"/>
+  <path d="M4 24 40 4 76 24 76 44 4 44Z" fill="#c92410" fill-opacity=".72"/>
+  <path d="M4 44 40 44 40 84 4 64Z" fill="#55120a" fill-opacity=".9"/>
+  <path d="M76 44 76 64 40 84 56 64 56 44Z" fill="#240201"/>
+  <g clip-path="url(#rfB)" stroke="#4a1008" stroke-width="1.2">
+    <line x1="2" y1="50" x2="78" y2="50"/>
+    <line x1="2" y1="56" x2="78" y2="56"/>
+    <line x1="2" y1="62" x2="78" y2="62"/>
+    <line x1="2" y1="68" x2="78" y2="68"/>
+  </g>
+  <path d="M4 44H76" stroke="#f03a14" stroke-width="2.4"/>
+  <path d="M6 24 40 6 74 24" fill="none" stroke="#ff8a70" stroke-width="2.2" stroke-opacity=".8"/>
+
+  <!-- 长矛菱形内衬 -->
+  <path d="M40 12 58 36 40 76 22 36Z" fill="#120200" stroke="#ff6b4a" stroke-width="2.4" stroke-linejoin="miter" fill-opacity=".9"/>
+  <path d="M40 12 58 36 40 36Z" fill="#e8380e" fill-opacity=".9"/>
+  <path d="M40 36 58 36 40 76Z" fill="#ff9a68" fill-opacity=".55"/>
+  <path d="M22 36 40 12 40 36Z" fill="#8a160c" fill-opacity=".9"/>
+  <circle cx="40" cy="30" r="3" fill="#fff0e6"/>
+
+  <!-- 炉门刻线（金烬） -->
+  <g stroke="#ffb020" stroke-width="2.4" stroke-opacity=".95">
+    <path d="M40 0v4M12 72l6 7M68 72l-6 7"/>
+  </g>
+</svg>

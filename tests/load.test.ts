@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  BAG_UPGRADE_AMOUNT,
   BASE_BAG_CAPACITY,
   LOAD_BANDS,
   describeLoad,
@@ -69,9 +70,14 @@ describe('负载系统（§4.3）', () => {
   });
 
   it('扩容背包后同样样本量落入更轻的档位（扩容有实际收益）', () => {
+    // 2026-12-10 用户调整 params（baseBagCapacity 120→150、bagUpgradeAmount 20→50）后，
+    // 具体档位名会随数值变；这里改成断言「扩容后负载比更低、档位不更重」，
+    // 既保住设计意图，也不会因为调数值而假红。
     const carried = 100;
-    // 100/120 = 83% → 超载；100/140 = 71% → 重载
-    expect(describeLoad(carried, BASE_BAG_CAPACITY).band.label).toBe('超载');
-    expect(describeLoad(carried, BASE_BAG_CAPACITY + 20).band.label).toBe('重载');
+    const base = describeLoad(carried, BASE_BAG_CAPACITY);
+    const upgraded = describeLoad(carried, BASE_BAG_CAPACITY + BAG_UPGRADE_AMOUNT);
+    expect(upgraded.ratio).toBeLessThan(base.ratio);
+    expect(upgraded.band.maxRatio).toBeLessThanOrEqual(base.band.maxRatio);
+    expect(loadSpeedMult(carried, BASE_BAG_CAPACITY + BAG_UPGRADE_AMOUNT)).toBeGreaterThanOrEqual(loadSpeedMult(carried, BASE_BAG_CAPACITY));
   });
 });

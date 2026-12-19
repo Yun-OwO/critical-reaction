@@ -28,3 +28,24 @@ export function hudPlacement(scene: Phaser.Scene, px: number, py: number): HudPl
     scale: 1 / zoom,
   };
 }
+
+/**
+ * HUD 上下两行里第二行的屏幕 Y（跟随第一行实际行盒）。
+ *
+ * 单位：全部为屏幕像素。`topY` 是第一行的摆放 Y（过 hudPlacement 之前的设计像素），
+ * `uiScale` 是布局缩放（不是字号缩放），`firstLineHeight` 是第一行在屏幕上的高度。
+ * 对经 `setScale(1/zoom)` 缩放、又挂在放大相机下的文本，相机乘回 zoom 后屏幕高
+ * 恰等于 `text.height`，所以这里直接吃 `text.height`，不要再做二次换算。
+ *
+ * 桌面不变式：桌面端 `fontScale === uiScale`，且行盒 < 38*base 时，`38 * uiScale`
+ * 占优 → 返回 `topY + 38*uiScale`，与历史固定的 `78*uiScale`（topY=40*uiScale）逐像素相同。
+ * 触屏端字号最多 2.4×，行盒超过 38*uiScale 时改用 `firstLineHeight + clearance`，两行不再重叠。
+ */
+export function hudStackedLineY(
+  topY: number,
+  uiScale: number,
+  firstLineHeight: number,
+  clearance = 6,
+): number {
+  return topY + Math.max(38 * uiScale, firstLineHeight + clearance);
+}

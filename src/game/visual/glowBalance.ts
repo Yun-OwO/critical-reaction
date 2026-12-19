@@ -15,8 +15,10 @@
  * 同时**周围敌人的亮度相对提高**，交火时的注意力自然落在对手身上。
  */
 
-export const PLAYER_GLOW_SCALE = 0.5;
-export const ENTITY_GLOW_SCALE = 1.5;
+import { P } from '../../config/params';
+
+export const PLAYER_GLOW_SCALE = P.glow.playerGlowScale;
+export const ENTITY_GLOW_SCALE = P.glow.entityGlowScale;
 
 /** 玩家发光：基础 α × 0.5 */
 export function playerGlow(baseAlpha: number): number {

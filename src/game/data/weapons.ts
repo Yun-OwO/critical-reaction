@@ -1,4 +1,4 @@
-import { BALANCE } from './balance';
+import { P } from '../../config/params';
 
 /**
  * 武器系统（设计文档 §7）
@@ -55,10 +55,12 @@ export const weapons: WeaponData[] = [
     id: 'platinum-knife',
     name: '铂电极光剑',
     type: 'melee',
-    baseDamage: 22,
+    // 基础伤害与射程是**平衡数值**（决定「一刀要几刀」与「贴多近才敢打」），
+    // 不是这一把武器的内容：换刀换的是形态玩法，数值口径必须全局可调。
+    baseDamage: P.weapon.baseDamageMelee,
     // 用户 m18021 第 3 条：CD 来自 balance 表（近战 ×0.85 → 0.34s）
-    cooldown: BALANCE.combat.baseAttackInterval * BALANCE.combat.weaponCooldownMult.melee,
-    range: 400,
+    cooldown: P.combat.baseAttackIntervalSec * P.combat.weaponCooldownMultMelee,
+    range: P.weapon.rangeMelee,
     description: '近战激光光剑，横扫切割',
     forms: [
       {
@@ -83,10 +85,10 @@ export const weapons: WeaponData[] = [
     id: 'reaction-cannon',
     name: '反应炮',
     type: 'ranged',
-    baseDamage: 18,
+    baseDamage: P.weapon.baseDamageRanged,
     // 用户 m18021 第 3 条：CD 来自 balance 表（远程 ×1.1 → 0.44s）
-    cooldown: BALANCE.combat.baseAttackInterval * BALANCE.combat.weaponCooldownMult.ranged,
-    range: 600,
+    cooldown: P.combat.baseAttackIntervalSec * P.combat.weaponCooldownMultRanged,
+    range: P.weapon.rangeRanged,
     description: '快速放热弹，放热',
     forms: [
       {
@@ -109,13 +111,20 @@ export function getWeapon(id: string): WeaponData {
   return weapons.find((w) => w.id === id) ?? weapons[0];
 }
 
-/** 武器最高等级（1 起始，满级 3）。 */
-export const MAX_WEAPON_LEVEL = 3;
+/** 武器最高等级（1 起始；当前 5 级，由 params.economy.maxWeaponLevel 决定）。 */
+export const MAX_WEAPON_LEVEL = P.economy.maxWeaponLevel;
 /** 每级伤害 / 攻速收益（§7.3）。 */
-export const WEAPON_LEVEL_DAMAGE_BONUS = 0.05;
-export const WEAPON_LEVEL_COOLDOWN_BONUS = 0.03;
-/** 升级消耗（样本）：Lv.1→2 / Lv.2→3。 */
-export const WEAPON_UPGRADE_COSTS = [8, 20] as const;
+export const WEAPON_LEVEL_DAMAGE_BONUS = P.economy.weaponLevelDamageBonus;
+export const WEAPON_LEVEL_COOLDOWN_BONUS = P.economy.weaponLevelCooldownBonus;
+/**
+ * 升级消耗（样本）：Lv.1→2 / Lv.2→3。
+ *
+ * 为什么是配置而不是内容：升级花费是**局外经济曲线**的一段（和遗物升级、装备定价同属
+ * 一个「样本从哪来、往哪花」的闭环），它决定单局撤离值不值一次升级，与「武器有几把、
+ * 形态叫什么」无关。改它时应该连带看 P.progression.relicUpgradeCosts 与 P.merchant.prices，
+ * 所以真源放在 params，这里只取别名；类型上沿用配置的 readonly tuple（调用方只按下标读）。
+ */
+export const WEAPON_UPGRADE_COSTS = P.progression.weaponUpgradeCosts;
 
 /** 指定等级的升级消耗；已满级返回 null。 */
 export function weaponUpgradeCost(level: number): number | null {

@@ -23,7 +23,9 @@
  */
 
 /** 最小缩放（0.05 = 二十分之一速），防止配置错误把世界冻死。 */
-export const MIN_TIME_SCALE = 0.05;
+import { P } from '../../../config/params';
+
+export const MIN_TIME_SCALE = P.fx.minTimeScale;
 
 export interface TimeWarpBurstOptions {
   /** 保持期间的世界速度倍率（默认 0.28）。 */
@@ -139,7 +141,13 @@ export class TimeWarp {
     const ms = Number.isFinite(realMs) && realMs > 0 ? realMs : 0;
 
     if (this.modeValue === 'burst') {
-      if (this.holdLeftMs > 0) {
+      // 保持计时**只在压入完成后**才开始走：否则 holdMs 会被压入段吃掉一部分，
+      // 调用点写「0.3s 慢放」实际只有 0.24s（rampIn + hold − rampIn + rampOut）。
+      // 用户 2026-12-12 明确要「第二段冲刺 0.3s 慢放」，语义必须是
+      // 压入 rampIn + 保持 holdMs + 弹回 rampOut 的总和。
+      if (this.current !== this.target) {
+        // 还在压入（或正在弹回）：保持计时冻结
+      } else if (this.holdLeftMs > 0) {
         this.holdLeftMs = Math.max(0, this.holdLeftMs - ms);
       } else if (this.target !== 1) {
         // 保持结束：开始弹回。

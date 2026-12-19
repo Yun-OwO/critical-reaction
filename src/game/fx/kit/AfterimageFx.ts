@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import type { EphemeralSweep } from '../EphemeralSweep';
+import { P } from '../../../config/params';
 
 /**
  * 冲刺残影（AfterimageFx）—— 用**实体本身的纹理**留下的一串淡出副本。
@@ -73,7 +74,7 @@ const DEFAULTS = {
 } as const;
 
 /** 停影后仍留一点尾巴，保证 sweep 不会比视觉更早收走。 */
-const TTL_PADDING_MS = 120;
+const TTL_PADDING_MS = P.fx.afterimageTtlPaddingMs;
 
 export class AfterimageFx {
   private readonly scene: Phaser.Scene;

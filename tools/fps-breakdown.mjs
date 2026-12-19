@@ -10,8 +10,8 @@
  *
  *     stepFps = (game.loop.frame 的增量) / 经过的墙钟
  *
- * 本工具读的就是它，另外读 `FramePacer` 的 `divisor` 以免把「分频」误读成
- * 「跑不动」。
+ * 本工具读的就是它，另外读 Phaser 的 `loop.fpsLimit` 以免把「原生限帧」
+ * 误读成「跑不动」。
  *
  * ## 用法
  *
@@ -140,12 +140,13 @@ async function main() {
 
   const measure = (ms) => `new Promise((res) => {
     const G = window.__game, f0 = G.loop.frame, t0 = performance.now();
+    let rafN = 0;
     const tick = () => {
+      rafN += 1;
       if (performance.now() - t0 < ${ms}) { requestAnimationFrame(tick); return; }
       const dt = performance.now() - t0, d = G.loop.frame - f0;
-      const p = window.__framePacer;
       res({ step: +(d * 1000 / dt).toFixed(1), ms: +(dt / d).toFixed(2),
-            raf: p ? +p.rafFps.toFixed(1) : null, div: p ? p.divisor : null, cap: p ? p.capFps : null });
+            raf: +(rafN * 1000 / dt).toFixed(1), cap: G.loop.fpsLimit });
     };
     requestAnimationFrame(tick);
   })`;
@@ -175,7 +176,7 @@ async function main() {
     await sleep(200);
     const r = await c.evaluate(measure(4000), { awaitPromise: true });
     rows.push({ label, n, ...r });
-    console.log(`${label.padEnd(22)} n=${String(n).padStart(4)}  step ${String(r.step).padStart(6)}  ${String(r.ms).padStart(6)}ms  raf ${r.raf}  div ${r.div}  cap ${r.cap}`);
+    console.log(`${label.padEnd(22)} n=${String(n).padStart(4)}  step ${String(r.step).padStart(6)}  ${String(r.ms).padStart(6)}ms  raf ${r.raf}  cap ${r.cap}`);
   };
 
   await run('base', null);
@@ -192,7 +193,7 @@ async function main() {
   await c.evaluate(hide('sprite', true));
   await run('base(3)', null);
 
-  console.log('\n读数口径：step = loop.frame 增量/墙钟（真实步进）；raf = 浏览器供给；div/cap = FramePacer 分频与上限。');
+  console.log('\n读数口径：step = loop.frame 增量/墙钟（真实步进）；raf = 浏览器供给；cap = Phaser loop.fpsLimit（0 = 无上限）。');
   console.log('若 raf 远高于 step，说明瓶颈在我们自己的每帧成本；若 raf 本身就低，是平台供给（热节流 / 面板档位）。');
 
   await c.evaluate(`clearInterval(window.__KEEP); 1`);

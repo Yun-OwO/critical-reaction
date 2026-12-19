@@ -50,7 +50,7 @@ type Cacheable = Phaser.GameObjects.GameObject & { visible: boolean };
 export interface HudSignatureInput {
   charge: number;
   chargeCapacity: number;
-  shieldElectrons: number;
+  shieldCharge: number;
   valence: number;
   maxValence: number;
   freeElectrons: number;
@@ -78,9 +78,10 @@ export interface HudSignatureInput {
  */
 export function buildHudSignature(s: HudSignatureInput): string {
   return [
-    Math.ceil(s.charge),
+    // 电荷/护盾按 0.1 粒度量化（= HUD 一位小数显示粒度）
+    Math.max(0, Math.round(s.charge * 10)),
     s.chargeCapacity,
-    s.shieldElectrons,
+    Math.max(0, Math.round(s.shieldCharge * 10)),
     s.valence,
     s.maxValence,
     s.freeElectrons,

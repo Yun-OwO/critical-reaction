@@ -1,6 +1,8 @@
 import Phaser from 'phaser';
 import { iconTextureKey } from './IconBaker';
 import { FONT_STACK } from './fontStack';
+import { currentViewportMetrics, designPxForCssPx, isTouchDevice, minReadableCssPx } from '../ui/uiScale';
+import { P } from '../../config/params';
 
 /**
  * 房间交互装置的统一视觉构件。
@@ -64,10 +66,16 @@ export interface StationSpec {
   icon?: string;
   /** 自定义图标绘制（例如仪器用的 Graphics 矢量图），优先于 `icon`。 */
   customIcon?: (scene: Phaser.Scene, x: number, y: number, size: number, color: number) => Phaser.GameObjects.GameObject;
-  /** 首行：`名称 [E]`。 */
+  /** 装置名称。世界内只显示这一行（用户 2026-11-28：只留名称，不要描述）。 */
   title: string;
-  /** 次行：一句效果说明；省略则只显示首行。 */
-  subtitle?: string;
+  /**
+   * 名称在**屏幕上**的目标字号（CSS px），省略时按形制取默认：
+   * 门/水池/摊位 13、终端 12.5、罐/箱/小台座 12。
+   *
+   * 注意这里不是设计像素：实际 Phaser 字号由 `designPxForCssPx()` 按当前
+   * 内部分辨率/窗口比例/相机 zoom 反算，保证换设备后落屏大小一致。
+   */
+  labelSize?: number;
   /** 主题色档位（与 `color` 二选一，`color` 优先）。 */
   tone?: StationTone;
   /** 直接指定主体色（染料房按染料色走）。 */
@@ -1130,15 +1138,41 @@ export function createStation(
   drawTicks(false);
 
   // ── 7) 标签 ────────────────────────────────────────────────────────────
+  const metrics = currentViewportMetrics(scene.scale.width, scene.scale.height, isTouchDevice());
   const labelY = isVat ? geo.bodyTopY - geo.hw * 0.6 - 20 : geo.labelY;
-  const label = scene.add.text(x, labelY, spec.subtitle ? `${spec.title}\n${spec.subtitle}` : spec.title, {
+  // 名称字号是**自适应**的（用户 2026-11-28：在我的设备上大概 12~13px）：
+  // 目标值以屏幕 CSS px 表示（按形制分级），再用 designPxForCssPx() 反算成
+  // 当前内部分辨率下的 Phaser 字号。这样换分辨率/窗口/设备，落屏尺寸不变；
+  // 物理可读下限 minReadableCssPx() 兜底，小屏高 PPI 设备不会为「12px」把字压糊。
+  const SHAPE_LABEL_CSS: Record<StationShapeName, number> = {
+    gate: 13, basin: 13, stall: 13,
+    rect: 12.5,
+    circle: 12, crate: 12, plinth: 12,
+  };
+  // 物理下限只对触屏生效：computeFontScale 同样只在 touch 时叠加可读性补偿。
+  // 桌面 1600 宽的屏幕被「6.3 英寸对角线」的兜底估算当成高 PPI 手机，
+  // 会把 13 CSS px 的下限抬到 22+，反而破坏用户要的 12~13px。
+  const readableCss = metrics.touch ? minReadableCssPx(metrics) : 0;
+  const targetCss = spec.labelSize ?? Math.max(SHAPE_LABEL_CSS[form], readableCss);
+  const zoom = scene.cameras.main?.zoom ?? 1;
+  const labelPx = Math.round(designPxForCssPx(metrics, targetCss, zoom));
+  const label = scene.add.text(x, labelY, spec.title, {
     color: tone.css,
     fontFamily: FONT_STACK,
-    fontSize: '15px',
+    fontSize: `${labelPx}px`,
+    fontStyle: 'bold',
+    letterSpacing: Math.max(1, Math.round(labelPx * 0.1)),
     align: 'center',
-  }).setOrigin(0.5, 1).setDepth(10);
-  label.setShadow(0, 1, '#03080e', 4, true, true);
-  // 副标题可能很长（染料房带「进化 Lv.0→1」）；限宽换行，否则两侧会被视口裁掉。
+  }).setOrigin(0.5, 1).setDepth(10).setAlpha(0);
+  // 阴影也按屏幕尺寸换算：否则手机上设计字号很大，阴影会糊成一片暗边。
+  label.setShadow(
+    0,
+    Math.max(1, Math.round(designPxForCssPx(metrics, 1, zoom))),
+    '#03080e',
+    Math.max(2, Math.round(designPxForCssPx(metrics, 2.5, zoom))),
+    true,
+    true,
+  );
   label.setWordWrapWidth(Math.max(180, width * 3), true);
 
   // view 保留给旧调用方（换房清理/距离提示读 x,y），本身不可见
@@ -1156,8 +1190,8 @@ export function createStation(
   type DepthPart = Phaser.GameObjects.GameObject & { setDepth(depth: number): unknown };
   const parts: DepthPart[] =
     [shadowOuter, shadowInner, pad, gfx, glow, view, icon, lampGlow, lamp, tickGfx, label] as DepthPart[];
-  const DEPTH_BEHIND = 98;
-  const DEPTH_FRONT = 101;
+  const DEPTH_BEHIND = P.world.stationDepthBehind;
+  const DEPTH_FRONT = P.world.stationDepthFront;
   let bandFront: boolean | null = null;
   const applyBand = (front: boolean): void => {
     // 大厅等场景传 depthBase（= 装置自己的 depthFromXZ(y,100)）：玩家深度也随 y 走，
@@ -1208,6 +1242,13 @@ export function createStation(
   };
   let ghosted = false;
   let used = false;
+  // 地图不留常驻文字（用户 2026-11-28：哈迪斯式地图几乎没有文字，文字多了破坏沉浸感）：
+  // 标签默认透明，只有玩家进入交互半径（setNear）才显形；靠近时才知道这是什么，
+  // 远处只靠图标、色相、地面光池辨认。用过之后靠近只显示半透明状态字。
+  let nearPlayer = false;
+  const paintLabel = (): void => {
+    label.setAlpha(nearPlayer ? (used ? 0.6 : 1) : 0);
+  };
   return {
     x,
     y,
@@ -1245,11 +1286,12 @@ export function createStation(
       pad.setAlpha(used ? 0.03 : 0.1);
       shadowOuter.setAlpha(used ? 0.25 : 0.4);
       shadowInner.setAlpha(used ? 0.3 : 0.5);
-      label.setAlpha(used ? 0.45 : 1);
+      paintLabel();
     },
     setNear(near: boolean) {
+      nearPlayer = near;
+      paintLabel();
       if (used) return;
-      label.setAlpha(near ? 1 : 0.6);
       tickGfx.setAlpha(near ? 1 : 0.62);
       glow.setFillStyle(tone.main, near ? 0.18 : 0.1);
       if ('setScale' in icon) {

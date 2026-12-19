@@ -1,0 +1,25 @@
+- generic [active] [ref=f13e1]:
+  - main [ref=f13e2]
+  - generic [ref=f13e4]:
+    - generic [aria-hidden]:
+      - generic: SYS.INTRO
+      - generic: SEQ 00—01
+      - generic: 临界反应 / CRITICAL REACTION
+      - generic: IGNITION SEQUENCE
+      - generic: CHAIN REACTION / ELECTRON TRANSFER
+    - generic [ref=f13e6]:
+      - img "CRITICAL REACTION" [ref=f13e7]
+      - button "开始游戏" [ref=f13e57] [cursor=pointer]:
+        - generic [aria-hidden] [ref=f13e59]: INITIATE
+      - generic [aria-hidden]:
+        - generic: 临 临
+        - generic: 界 界
+        - generic: 反 反
+        - generic: 应 应
+        - generic: "01"
+        - generic: "02"
+        - generic: "03"
+        - generic: "04"
+      - generic [ref=f13e60]: 加载完成
+  - generic: 06 STATUS.READOUT 01 SYS.SETTINGS 02 DYE.WORKBENCH 03 RELIC.ARCHIVE 04 WEAPON.RACK 05 GEAR.LOADOUT
+  - text: 00 SYS.PROFILE

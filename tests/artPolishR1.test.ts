@@ -108,16 +108,16 @@ function makeFakeHost(): { host: { createDisc(x: number, y: number, radius: numb
 }
 
 describe('W1 planResidue（纯函数）', () => {
-  it('碎屑 3–5 颗、焦痕 3–5 s、碎屑颜色被压暗', () => {
+  it('碎屑数量与焦痕寿命取自 params.fx（2026-12-10 用户调整：上限 10 颗、焦痕 0.5–1s）', () => {
     const rng = seeded(1234);
     const tint = 0xff5c7a;
     const seen = new Set<number>();
     for (let i = 0; i < 200; i++) {
       const plan = planResidue(rng, tint, 1);
       expect(plan.debrisCount).toBeGreaterThanOrEqual(3);
-      expect(plan.debrisCount).toBeLessThanOrEqual(5);
-      expect(plan.ttlMs).toBeGreaterThanOrEqual(3000);
-      expect(plan.ttlMs).toBeLessThanOrEqual(5000);
+      expect(plan.debrisCount).toBeLessThanOrEqual(10);
+      expect(plan.ttlMs).toBeGreaterThanOrEqual(500);
+      expect(plan.ttlMs).toBeLessThanOrEqual(1000);
       expect(plan.scorchRadius).toBeGreaterThanOrEqual(9);
       expect(plan.scorchRadius).toBeLessThanOrEqual(14);
       // 压暗：三个通道都严格低于原色，且不是纯黑（保留色相）
@@ -133,8 +133,10 @@ describe('W1 planResidue（纯函数）', () => {
       expect(pr + pg + pb).toBeGreaterThan(0);
       seen.add(plan.debrisCount);
     }
-    // 随机确实覆盖到 3/4/5 三种数量，不是常量
-    expect(seen.size).toBe(3);
+    // 随机必须覆盖到整段区间，不是常量（2026-12-10 用户把上限从 5 调到 10）
+    expect(seen.size).toBeGreaterThanOrEqual(3);
+    expect(Math.min(...seen)).toBe(3);
+    expect(Math.max(...seen)).toBe(10);
   });
 
   it('scale 缩放焦痕半径，且非法值退回 1', () => {
@@ -196,7 +198,7 @@ describe('W1 残渣池（真实执行 spawn/update/clear）', () => {
     pool.clear();
   });
 
-  it('碎屑落地后淡出，焦痕在 3–5 s 后到期消失', () => {
+  it('碎屑落地后淡出，焦痕按 params.fx 的寿命到期消失（当前 0.5–1s）', () => {
     const { host, created } = makeFakeHost();
     const pool = new DeathResidue(host, seeded(21), 12);
     pool.spawn(50, 50, 0x5cffb1, 1);
@@ -205,8 +207,12 @@ describe('W1 残渣池（真实执行 spawn/update/clear）', () => {
     pool.update(16);
     // 有初速：至少一颗碎屑在两帧之间移动了
     expect(debris.some((a, i) => a.x !== startX[i])).toBe(true);
-    pool.update(1500); // 碎屑寿命 <= 1400ms，全部过期；焦痕仍在
-    expect(pool.activeCount).toBe(1);
+    // 焦痕寿命 500~1000ms：350ms 时还在（碎屑已淡出，焦痕未到期）
+    pool.update(350);
+    expect(pool.activeCount).toBeGreaterThanOrEqual(1);
+    // 3100ms 之后碎屑（<=3000）与焦痕（<=1000）都已过期
+    pool.update(3100);
+    expect(pool.activeCount).toBe(0);
     pool.update(5000);
     expect(pool.activeCount).toBe(0);
     expect(created.every((a) => a.destroyed)).toBe(true);

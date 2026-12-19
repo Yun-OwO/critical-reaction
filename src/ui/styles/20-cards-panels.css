@@ -1,0 +1,386 @@
+/**
+ * 选择动画 / 升级提示 / 滚动分区 / 装备库 / 遗物柜
+ *
+ * 本文件由 index.html 的 <style> 按顺序拆出（2026-12-12，用户「HTML UI 做成方便修改和实时预览的形式」）。
+ * **级联顺序就是文件编号顺序**：改样式时不要跨文件搬规则，否则「后置覆盖」的语义会变。
+ * 这些文件由 src/main.ts 依次 import，Vite 会在保存时热更新样式（无需刷新页面）。
+ */
+/* ---- 选择动画 ---- */
+/* 选中/未选中都只走「退场」这一族：命中的那张缩着消失，其余直接淡出。
+   原来两条各自 350/250ms、各自 translateX，是「一个面板一个动画」的典型样本。 */
+.upgrade-card.selected { animation: cr-pop-out var(--cr-d-exit) var(--cr-ease-in) both; pointer-events: none; }
+.upgrade-card.not-selected { animation: cr-fade-out var(--cr-d-exit) var(--cr-ease-in) both; pointer-events: none; }
+
+/* ---- 升级获得提示 ---- */
+#upgrade-get {
+  position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
+  z-index:var(--cr-z-overlay-2); color: var(--cr-white); font-family: var(--cr-font-body);
+  font-size: 1.625rem; letter-spacing:0.06em;
+  text-shadow: 0 0 30px var(--get-color, var(--cr-accent));
+  opacity: 0; pointer-events: none;
+}
+#upgrade-get.show { animation: cr-toast var(--cr-d-toast) var(--cr-ease-out) both; }
+/* toast 族唯一一条 keyframe（进场→停留→离场三段），#upgrade-get 与以后的提示共用 */
+
+/* 面板不做「画布比例」的二次缩放（用户 2026-10-30 上报不居中 + 缩放尺寸不对）：
+   canvas 用 FIT 把 1920 内部分辨率缩到视口；而 DOM 面板本身就用 CSS px +
+   clamp()/vw 响应式排版——若再乘一次画布比例就是双重缩放：800×360 视口下
+   .setting-label 被小屏媒体查询压到 11px，再 ×(800/1920)=0.4167 只剩 4.58
+   物理 px（不可读），面板也只占屏宽 36%。缩放交给浏览器排版，DOM 不参与。
+   历史实现把画布比例写进独立的 `scale` 属性：该属性在 transform 之后
+   合成，把 .ui-panel 已经平移的 -50% 又缩了一次，净位移只有 -s·50%，
+   偏移量 = (1-s)×面板尺寸/2 → 除 scale=1 的大屏外全部偏到右下。 */
+/* 面板统一 border-box：width 里要含 28/24px 内边距，否则
+   min(680px, 100vw-24px) 再加 padding 会撑出视口（800 宽下实测 728px）。 */
+/* 状态面板也要 border-box：否则 width:min(645px,...) 之外再加 padding 36px 与 border 3px，
+   实际占 684px，与「左右各留 56px」的意图不符，窄屏上会顶到头。 */
+.ui-panel, .event-panel, .report-panel, .status-panel { box-sizing: border-box; }
+.ui-panel {
+  /* inset:0 + margin:auto 是绝对定位元素的居中方式：四边留白自动均分。
+     height:max-content 必须写——否则 inset:0 会把它拉满整个包含块，
+     max-height 就成了摆设（内容短的面板会撑成整屏）。
+
+     尺寸 = 原设计的 75%（用户 2026-10-30：「面板缩放太大，可以调为现在的
+     75% 左右」）。只缩盒子与标题字号，**正文不下探**——正文卡在 13px
+     （873×393 / dpr2.75 / 395ppi 上 ≈2.30mm，仍高于 MIN_READABLE_MM=2.0），
+     再缩就换来一个看得见但读不出的面板，比面板偏大更糟。 */
+  position: absolute; inset: 0; margin: auto;
+  width: min(510px, calc(100vw - 24px));
+  max-height: min(80vh, calc(100vh - 24px));
+  height: max-content;
+  overflow-y: auto;
+  padding: 1.3125rem 18px;
+  color: var(--cr-text-hi);
+  background: linear-gradient(145deg, rgba(var(--cr-rgb-bg-2), 0.94) 0%, rgba(var(--cr-rgb-bg-2), 0.97) 100%);
+  border:var(--cr-bw-1) solid rgba(var(--cr-rgb-accent), var(--cr-a-16));
+  border-radius:var(--cr-r-m);
+  box-shadow: 0 0 40px rgba(var(--cr-rgb-accent), var(--cr-a-8)), inset 0 1px 0 rgba(var(--cr-rgb-white), var(--cr-a-8));
+  /* backdrop-filter 在动画期间是帧率杀手：每帧对全屏战斗画面重跑高斯模糊
+     （真机 1080×2400 双 pass）。策略：面板带 .is-anim 时禁用 backdrop、
+     用更实的底色兜底，动画结束（animationend）后移除类再开磨砂。
+     JS 侧见 attachPanelBackdropGate()。 */
+  backdrop-filter: blur(20px);
+  font-family: var(--cr-font-body); text-align: center;
+  pointer-events: auto;
+  animation: cr-rise-in var(--cr-d-enter) var(--cr-ease-out) both;
+  -webkit-overflow-scrolling: touch;
+}
+.ui-panel.is-anim { backdrop-filter: none; -webkit-backdrop-filter: none; }
+/* 预热期间（main.ts 的 prewarmUiAnimations）同样禁用磨砂：
+   预热会把 10 个容器同时显示出来跑动画，若每个都开着 blur(20px)，
+   启动阶段的预载会被十几层全屏高斯模糊拖慢（实测长任务 400~550ms）。
+   预热结束后这个类会移除，磨砂照常。 */
+html.cr-prewarming .ui-panel,
+html.cr-prewarming .event-panel,
+html.cr-prewarming .report-panel,
+html.cr-prewarming .status-panel { backdrop-filter: none; -webkit-backdrop-filter: none; }
+.ui-panel[hidden] { display: none; }
+  .ui-panel.is-exiting { animation: cr-rise-out var(--cr-d-exit) var(--cr-ease-in) both; pointer-events: none; }
+.ui-panel h1 {
+  margin: 0 0 5px;
+  color: var(--cr-white); font-size: 1.375rem;
+  letter-spacing:0.12em;
+  text-shadow: 0 0 30px rgba(var(--cr-rgb-accent), var(--cr-a-25));
+}
+.ui-panel p { color: rgba(var(--cr-rgb-accent), var(--cr-a-55)); margin: 0 0 13px; font-size: 0.875rem; }
+.ui-mission, #settings-content { margin: 0.8125rem 0; line-height: 1.8; white-space: pre-line; font-size: 0.875rem; }
+#settings-content { display: block; font: inherit; white-space: normal; min-height: 10.625rem; }
+.setting-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 0.5rem;
+  min-height: 2rem; padding: 0 3px 0 9px;
+  border-bottom:var(--cr-bw-1) solid rgba(var(--cr-rgb-accent), var(--cr-a-8));
+  text-align: left;
+}
+.setting-label { color: var(--cr-text-hi); font-size: 0.875rem; }
+.setting-value {
+  min-width: 96px; padding: 0.4375rem 9px;
+  color: var(--cr-accent); background: transparent;
+  border:var(--cr-bw-1) solid transparent; border-radius:var(--cr-r-s);
+  font: inherit; text-align: right; cursor: pointer;
+  transition:background var(--cr-d-press), border-color var(--cr-d-press), color var(--cr-d-press);
+}
+.setting-value:hover, .setting-value:focus-visible {
+  color: var(--cr-bg-2); background: var(--cr-accent); border-color: var(--cr-accent); outline: none;
+}
+.setting-chevron { margin-left: 0.625rem; color: var(--cr-gold); opacity:var(--cr-o-055); }
+.ui-actions, .ui-tabs { display: flex; justify-content: center; gap: 0.5rem; flex-wrap: wrap; }
+.ui-button {
+  min-width: 130px; min-height: 2.5rem; padding: 0.625rem 16px;
+  color: var(--cr-accent); background: rgba(var(--cr-rgb-accent), var(--cr-a-8));
+  border:var(--cr-bw-1) solid rgba(var(--cr-rgb-accent), var(--cr-a-16)); border-radius:var(--cr-r-s);
+  font: inherit; cursor: pointer;
+  transition:transform var(--cr-d-press), background var(--cr-d-press), color var(--cr-d-press), box-shadow var(--cr-d-press), border-color var(--cr-d-press);
+  touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+}
+.ui-button:hover, .ui-button:focus-visible, .ui-button.active {
+  color: var(--cr-bg-2); background: var(--cr-accent);
+  border-color: var(--cr-accent); box-shadow: 0 0 20px rgba(var(--cr-rgb-accent), var(--cr-a-25)); outline: none;
+}
+.ui-button.primary {
+  color: var(--cr-bg-2); background: var(--cr-gold); border-color: var(--cr-gold);
+  box-shadow: 0 0 16px rgba(var(--cr-rgb-gold), var(--cr-a-16));
+}
+.ui-button.primary:hover, .ui-button.primary:focus-visible { background: #fff19a; }
+.ui-button:active { transform: scale(.96); }
+.ui-hint { color: rgba(var(--cr-rgb-muted), var(--cr-a-55)); font-size: 0.875rem; margin-top: 1rem; }
+/* 面板动画只做纵向位移：.ui-panel 的居中已交给 inset:0/margin:auto，
+   遮罩内的 .event-panel/.report-panel/.status-panel 则是 flex 居中——
+   任何 translate(-50%,-50%) 写进 keyframes 都会让它们动画期间偏半个身位。 */
+/* 面板入场统一走 rise 族（见上方动效系统块），这里不再另起 keyframe */
+
+/* ===== 面板内容分区滚动：缩小 UI 面积，移动端更紧凑 ===== */
+.ui-panel {
+  display: flex; flex-direction: column; align-items: center; overflow: hidden;
+  /* 用户 2026-12-11：面板是固定定位的平面元素，明确关掉背面渲染 + 提示合成器
+     只做合成不做重排。will-change 不常驻（会永久钉住合成层），由 motion.ts 在
+     动画期间按需提升/撤销。 */
+  backface-visibility: hidden;
+}
+/* 关闭态用 visibility 而不是 display:none（2026-12-11）：display:none 会把整棵子树
+   踢出布局树，首次打开要对着 40~200 个节点从头算样式+布局 = 183~233ms 的掉帧
+   （实测：已有布局时只切可见性 = 33ms）。留着布局，关闭时只是不画、不接收事件。 */
+.ui-panel.is-closed { visibility: hidden; pointer-events: none; }
+.ui-panel-scroll {
+  width: 100%; flex: 1 1 auto; min-height: 0;
+  overflow-y: auto; -webkit-overflow-scrolling: touch;
+  padding-right: 0.25rem;
+}
+.wp-section {
+  width: 100%; margin: 0.5rem 0 4px; padding-top: 0.375rem;
+  border-top:var(--cr-bw-1) solid rgba(var(--cr-rgb-white), var(--cr-a-8));
+  text-align: left;
+}
+.wp-section > h2 {
+  margin: 0 0 6px; padding: 0 2px;
+  color: var(--cr-accent); font-family: var(--cr-font-body); font-size: 0.6875rem;
+  letter-spacing:0.12em; opacity:var(--cr-o-085);
+}
+
+/* ===== 装备库 · 搜打撤局外经济 ===== */
+/* 面板宽度统一交给 @media all 的全屏抽屉。这里再写 min(720px, …) 会以
+   ID 特异性压过 .ui-panel 的 100vw，导致两侧各露出一条大厅（用户 m04367）。 */
+#gear-panel { width: 100%; max-width: none; }
+.gear-section {
+  width: 100%; margin: 0.5rem 0 4px; padding-top: 0.375rem;
+  border-top:var(--cr-bw-1) solid rgba(var(--cr-rgb-white), var(--cr-a-8)); text-align: left;
+}
+.gear-section > h2 {
+  margin: 0 0 6px; padding: 0 2px;
+  color: var(--cr-accent); font-family: var(--cr-font-body); font-size: 0.6875rem;
+  letter-spacing:0.12em; opacity:var(--cr-o-085);
+}
+.gear-loadout { display: grid; grid-template-columns: repeat(2, 1fr); gap: 0.5rem; }
+.gear-slot {
+  display: flex; flex-direction: column; gap: 0.25rem;
+  padding: 0.5rem 10px; border-radius:var(--cr-r-s);
+  background: rgba(var(--cr-rgb-white), var(--cr-a-0)); border:var(--cr-bw-1) dashed rgba(var(--cr-rgb-white), var(--cr-a-8));
+}
+.gear-slot.filled {
+  border-style: solid; border-color: rgba(var(--cr-rgb-violet), 0.45);
+  box-shadow: inset 0 0 16px rgba(var(--cr-rgb-violet), var(--cr-a-8));
+}
+.gear-slot-name { color: rgba(var(--cr-rgb-muted), var(--cr-a-55)); font-size: 0.625rem; font-family: var(--cr-font-body); letter-spacing:0.08em; }
+.gear-slot-item { color: #e5e7eb; font-size: 0.8125rem; }
+.gear-slot .ui-button { min-width: 0; min-height: 1.875rem; padding: 0.25rem 10px; font-size: 0.6875rem; align-self: flex-start; }
+.gear-row.equipped { border-left:var(--cr-bw-2) solid rgba(var(--cr-rgb-violet), var(--cr-a-85)); }
+.gear-row .gear-desc { color: rgba(var(--cr-rgb-muted), var(--cr-a-70)); font-size: 0.6875rem; }
+.gear-actions { display: flex; gap: 0.375rem; flex-shrink: 0; }
+.gear-actions .ui-button { min-width: 0; min-height: 2.125rem; padding: 0.375rem 10px; font-size: 0.6875rem; }
+.gear-actions .ui-button:disabled { opacity:var(--cr-o-04); cursor: not-allowed; }
+.gear-rarity { font-style: normal; font-size: 0.625rem; opacity:var(--cr-o-085); margin-left: 0.25rem; }
+
+/* ===== 遗物展示柜 · 编号卡片网格 ===== */
+/* 用户 m04367：旧的 2.5D 菱形磁贴只有 54px 宽，五字名被压成竖排，
+   磁贴之间还会互相压住。这里改成正常信息卡网格（图标 + 名称/效果/等级/操作），
+   菱形地板降级为背景纹理。宽度交给 @media all 的全屏抽屉，不再单独限宽 —— 
+   单独写 min(720px, 100vw-24px) 会让面板两侧各露出一条大厅。 */
+.relic-activebar {
+  display: flex; align-items: center; justify-content: center; gap: 0.5rem; flex-wrap: wrap;
+  /* flex:none —— 父级是纵向 flex + space-evenly，允许收缩时这条摘要会被
+     压成 0 高（横屏实测 h=0），摘要整行消失。 */
+  flex: none;
+  margin: 0 0 10px;
+}
+.relic-active-pill {
+  display: inline-flex; align-items: center; gap: 0.375rem;
+  padding: 0.3125rem 12px; border-radius:var(--cr-r-pill); font-size: 0.6875rem; letter-spacing:0.05em;
+  color: rgba(var(--cr-rgb-white), var(--cr-a-40)); background: rgba(var(--cr-rgb-white), 0.03);
+  border:var(--cr-bw-1) solid rgba(var(--cr-rgb-white), var(--cr-a-8)); font-family: var(--cr-font-body);
+}
+.relic-active-pill.on {
+  color: var(--cr-gold); background: rgba(var(--cr-rgb-gold), var(--cr-a-8));
+  border-color: rgba(var(--cr-rgb-gold), var(--cr-a-40)); box-shadow: 0 0 18px rgba(var(--cr-rgb-gold), var(--cr-a-16));
+}
+.relic-active-pill .cr-icon { flex: none; }
+.relic-active-tip { color: rgba(var(--cr-rgb-muted), 0.45); font-size: 0.625rem; font-family: var(--cr-font-body); }
+
+.relic-grid {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(248px, 1fr));
+  gap: 0.625rem;
+  width: 100%;
+  /* 菱形地板只作背景纹理：不参与布局，也不解释坐标 */
+  --relic-floor: 96px 48px;
+}
+.relic-grid::before {
+  content: ''; position: absolute; inset: -6px;
+  background-image:
+    linear-gradient(30deg, rgba(var(--cr-rgb-accent), var(--cr-a-8)) 1px, transparent 1px),
+    linear-gradient(-30deg, rgba(var(--cr-rgb-accent), var(--cr-a-8)) 1px, transparent 1px);
+  background-size: var(--relic-floor);
+  -webkit-mask-image: linear-gradient(to bottom, var(--cr-black), transparent 78%);
+  mask-image: linear-gradient(to bottom, var(--cr-black), transparent 78%);
+  pointer-events: none;
+}
+
+/* 卡片：左图标 / 右信息。整卡可点（激活/放下）。 */
+.relic-card {
+  position: relative; z-index:var(--cr-z-base);
+  display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start;
+  gap: 0.75rem;
+  width: 100%;
+  min-height: 2rem;
+  padding: 0.75rem 12px;
+  text-align: left;
+  background: linear-gradient(160deg, rgba(var(--cr-rgb-bg-0), var(--cr-a-85)), rgba(var(--cr-rgb-bg-2), 0.94));
+  border:var(--cr-bw-1) solid rgba(var(--cr-rgb-white), var(--cr-a-8));
+  border-radius:var(--cr-r-s);
+  cursor: pointer; touch-action: manipulation;
+  transition:border-color var(--cr-d-exit), box-shadow var(--cr-d-enter), background var(--cr-d-exit), transform var(--cr-d-exit);
+  -webkit-tap-highlight-color: transparent;
+}
+/* 稀有度色带（参考 Slay the Spire：稀有度由「名字背后的色带」承担，
+   不靠一枚小字标签，也不用额外文字）。色带贴在卡片左缘，扫视一列就能
+   按稀有度分组，且与图标框、激活光晕共用同一个 --rc。 */
+.relic-card::before {
+  content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 3px;
+  border-radius:var(--cr-r-s) var(--cr-r-0) var(--cr-r-0) var(--cr-r-s);
+  background: linear-gradient(180deg, var(--rc, var(--cr-accent)), color-mix(in srgb, var(--rc, var(--cr-accent)) 30%, transparent));
+  opacity:var(--cr-o-085);
+}
+.relic-card.locked::before { background: rgba(var(--cr-rgb-white), var(--cr-a-8)); opacity:var(--cr-o-055); }
+.relic-card:hover { border-color: color-mix(in srgb, var(--rc) 55%, transparent); }
+.relic-card:active { transform: scale(.99); }
+.relic-card.active {
+  border-color: color-mix(in srgb, var(--rc) 78%, transparent);
+  background: linear-gradient(160deg, rgba(30,26,14,.92), rgba(16,14,8,.95));
+  box-shadow: inset 0 0 24px color-mix(in srgb, var(--rc) 14%, transparent),
+              0 0 22px color-mix(in srgb, var(--rc) 22%, transparent);
+}
+.relic-card.locked { opacity:var(--cr-o-055); cursor: default; }
+.relic-card.locked:hover { border-color: rgba(var(--cr-rgb-white), var(--cr-a-8)); }
+.relic-card.selected { --press-peak: 1.015; animation: cr-press var(--cr-d-press) var(--cr-ease-out) both; }
+
+/* 图标框：固定 44px 方框 + 身份色细边，和装备槽同一套语言 */
+.relic-card-icon {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 44px; height: 44px; flex: none;
+  color: var(--rc, var(--cr-accent));
+  background: color-mix(in srgb, var(--rc, var(--cr-accent)) 8%, rgba(var(--cr-rgb-ink), var(--cr-a-55)));
+  border:var(--cr-bw-1) solid color-mix(in srgb, var(--rc, var(--cr-accent)) 34%, transparent);
+  border-radius:var(--cr-r-s);
+}
+.relic-card.locked .relic-card-icon {
+  color: rgba(var(--cr-rgb-muted), var(--cr-a-55));
+  border-color: rgba(var(--cr-rgb-white), var(--cr-a-8));
+  background: rgba(var(--cr-rgb-white), 0.03);
+}
+
+.relic-card-main { display: flex; flex-direction: column; gap: 0.25rem; min-width: 0; }
+.relic-card-title { display: flex; align-items: center; gap: 0.4375rem; flex-wrap: wrap; }
+.relic-card-title b {
+  color: var(--cr-white); font-family: var(--cr-font-body); font-size: 0.9375rem; font-weight: 600;
+  letter-spacing:0.02em; line-height: 1.3;
+}
+/* 稀有度标签退成「描边小字」：色带已经承担了分级，标签只留给色觉障碍
+   玩家做文字兜底。原来实心填色的小块在 12 张卡上重复 12 次，是页面里
+   最吵的一层（用户 m04687「每个卡片都在喊」）。 */
+.relic-rarity {
+  font-style: normal; font-size: 0.5625rem; line-height: 1.5;
+  padding: 0 5px; border-radius:var(--cr-r-xs); color: var(--rc, var(--cr-accent));
+  border:var(--cr-bw-1) solid color-mix(in srgb, var(--rc, var(--cr-accent)) 42%, transparent);
+  background: transparent; font-weight: 600; letter-spacing:0.06em;
+  font-family: var(--cr-font-body);
+}
+.relic-flag {
+  font-style: normal; font-size: 0.5625rem; letter-spacing:0.08em;
+  color: var(--cr-gold); border:var(--cr-bw-1) solid rgba(var(--cr-rgb-gold), 0.35);
+  border-radius:var(--cr-r-xs); padding: 0 4px; line-height: 1.5;
+}
+.relic-effect {
+  color: rgba(190,212,226,.72); font-family: var(--cr-font-body);
+  font-size: 0.75rem; line-height: 1.5;
+  /* 文案一长一短会让同一行的卡片高低参差、文字基线互相错位（用户 m06529）。
+     固定预留两行高度：短文案留白，长文案恰好占满，整排底边对齐。 */
+  min-height: 3em;
+}
+.relic-meta {
+  color: rgba(var(--cr-rgb-muted), 0.62); font-family: var(--cr-font-body);
+  font-size: 0.6875rem; letter-spacing:0.04em;
+  display: flex; align-items: center; gap: 0.4375rem; min-height: 1.2em;
+}
+/* 底行：轨道 + 等级 + 升级动作压在同一行（用户 m06529「布局混乱」——
+   早前升级独占卡片底栏，12 张卡重复 12 条横线）。 */
+.relic-foot {
+  display: flex; align-items: center; gap: 0.5rem;
+  min-height: 20px; margin-top: 0.125rem;
+}
+.relic-level {
+  flex: none; color: rgba(var(--cr-rgb-muted), 0.62);
+  font-family: var(--cr-font-body); font-size: 0.6875rem;
+  letter-spacing:0.06em; font-variant-numeric: tabular-nums;
+}
+.relic-progress {
+  flex: 1 1 auto; min-width: 24px; height: 3px; border-radius:var(--cr-r-xs);
+  background: rgba(var(--cr-rgb-white), var(--cr-a-8)); overflow: hidden;
+}
+.relic-progress i {
+  display: block; height: 100%; border-radius:var(--cr-r-xs);
+  background: linear-gradient(90deg, var(--rc, var(--cr-accent)), color-mix(in srgb, var(--rc, var(--cr-accent)) 45%, transparent));
+  transition:width var(--cr-d-enter);
+}
+/* 升级：卡片底行的紧凑动作（span 而非嵌套 button）。
+   不再独占一整行 —— 与等级轨道同排，12 张卡不再重复 12 条横线。 */
+.relic-upgrade {
+  flex: none; display: inline-flex; align-items: center; gap: 0.25rem;
+  margin: 0; padding: 0 0.375rem;
+  min-height: 20px; border-radius:var(--cr-r-xs);
+  border:var(--cr-bw-1) solid color-mix(in srgb, var(--cr-gold) 32%, transparent);
+  /* 用字面色值：--cr-gold / --cr-bg-2 在 :root 里是自引用（无效），
+     写 var() 会让整条声明被丢弃（详见文档「令牌自引用」）。 */
+  color: var(--cr-gold); background: rgba(var(--cr-rgb-gold), var(--cr-a-8));
+  font-family: var(--cr-font-body); font-size: 0.6875rem; line-height: 1;
+  cursor: pointer; letter-spacing:0.06em;
+  transition:filter var(--cr-d-press), background var(--cr-d-exit), border-color var(--cr-d-press);
+}
+/* 右指箭头：告诉玩家这一行是"可推进"的动作，而不是一条说明文字 */
+.relic-upgrade::after {
+  content: ''; width: 4px; height: 4px; flex: none;
+  border-top:var(--cr-bw-1) solid currentColor; border-right:var(--cr-bw-1) solid currentColor;
+  transform: rotate(45deg);
+}
+/* 符号与代价分开成两段：窄卡只留数字，宽卡才显示「+」，
+   否则横屏六列（卡内可用宽度约 66px）里 chip 会溢出卡片（用户 m06529）。 */
+.relic-upgrade .up-sign { font-style: normal; opacity:var(--cr-o-07); }
+.relic-upgrade:hover { filter: brightness(1.18); background: rgba(var(--cr-rgb-gold), var(--cr-a-16)); }
+.relic-upgrade:active { filter: brightness(.94); }
+.relic-upgrade.disabled {
+  color: rgba(var(--cr-rgb-muted), 0.45); background: none;
+  border-color: rgba(var(--cr-rgb-white), var(--cr-a-8)); cursor: not-allowed;
+}
+.relic-upgrade.disabled::after { opacity:var(--cr-o-04); }
+
+/* 移动端：两列 + 压掉一圈冗余（12 张卡一屏放下，省掉滚动） */
+@media (max-width: 600px) {
+  .relic-grid { grid-template-columns: repeat(2, minmax(0,1fr)); gap: 5px; }
+  .relic-card { padding: 6px 8px; gap: 8px; }
+  .relic-card-icon { width: 30px; height: 30px; }
+  .relic-card-title b { font-size: 0.875rem; }
+  .relic-effect {
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+    overflow: hidden; line-height: 1.35;
+  }
+  .relic-activebar { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 2px; }
+  .relic-activebar .relic-active-tip { display: none; }
+}

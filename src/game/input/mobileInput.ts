@@ -30,3 +30,18 @@ export function resetQueuedActions(): void {
   mobileInput.interactQueued = false;
   mobileInput.weaponSwitchQueued = false;
 }
+
+/**
+ * 把共享触屏状态整体中立化（#101）。
+ *
+ * UIScene 随场景切换/resize 关闭后，新场景（Lobby/Game）仍直接消费同一个
+ * mobileInput：不清 active/moveX/moveY/attackHeld 会让角色继续按旧方向移动、
+ * 持续攻击；不清单次动作队列会补发上一场景的旧 dash/mode/interact/武器切换。
+ */
+export function resetMobileInput(): void {
+  mobileInput.active = false;
+  mobileInput.moveX = 0;
+  mobileInput.moveY = 0;
+  mobileInput.attackHeld = false;
+  resetQueuedActions();
+}

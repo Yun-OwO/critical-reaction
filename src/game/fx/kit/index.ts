@@ -20,7 +20,7 @@
  *   GameScene                     只做「何时发射 / 何时清场」
  *
  * 生命周期纪律：
- *  - 一次性对象一律登记在共享 `EphemeralSweep`（墙钟兜底），tween 被打断也不会泄漏；
+ *  - 一次性对象一律登记在共享 `EphemeralSweep`（同一表现时钟兜底），tween 被打断也不会泄漏；
  *  - 常驻动效走 `MotifFx` 句柄，换房/重开时 `clearRoom()` 一次收干净；
  *  - 表现随机只走传入的 `rng`（`FxRng`），与战斗随机分离（规格 §D）。
  */
@@ -42,9 +42,9 @@ import { AfterimageFx } from './AfterimageFx';
 
 export interface FxKitDeps {
   scene: Phaser.Scene;
-  /** 共享墙钟兜底销毁器（换房/重开时统一清扫）。 */
+  /** 共享一次性特效兜底销毁器（换房/重开时统一清扫）。 */
   sweep: EphemeralSweep;
-  /** 墙钟毫秒（`performance.now()`）。 */
+  /** 表现时钟毫秒：必须与 `sweep` 同一域（GameScene 传 `fxClock()`）。 */
   now: () => number;
   /** 表现专用随机源（与战斗随机分离）。 */
   rng: FxRng;

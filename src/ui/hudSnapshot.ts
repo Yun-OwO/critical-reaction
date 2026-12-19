@@ -13,6 +13,27 @@ export interface HudSnapshot {
   samples: string; load: string; route: string; dash: string;
 }
 
+/** 连续数值按 0.1 粒度显示（与 HudCache 签名量化一致）：整数不带尾零，负值夹到 0。 */
+function display1(v: number): string {
+  const rounded = Math.max(0, Math.round(v * 10) / 10);
+  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+}
+
+/**
+ * 温度状态标签合成：基础状态文字 + 熔毁读秒 + 清房升温披露。
+ * 熔毁优先且互斥——≥95° 有熔毁倒计时时只显示熔毁秒数，不叠加 +N°（熔毁是最紧急的读数，
+ * 叠加会稀释"马上要炸"的紧迫感）。无熔毁时若本次清房有升温则追加 `+N°`（N 为四舍五入取整）。
+ */
+export function composeTempStateLabel(
+  baseLabel: string,
+  meltdownText: string | null,
+  pacingText: string | null
+): string {
+  if (meltdownText !== null) return meltdownText;
+  if (pacingText !== null) return `${baseLabel} ${pacingText}`;
+  return baseLabel;
+}
+
 export function hudSnapshot(s: Readonly<GameState>, inBattle: boolean, meltdownLeft?: number): HudSnapshot {
   const temperature = s.temperature;
   const heat = temperature >= 95 ? 'meltdown' : temperature >= 80 ? 'critical'
@@ -24,10 +45,10 @@ export function hudSnapshot(s: Readonly<GameState>, inBattle: boolean, meltdownL
     (Math.max(0, s.valence - 1) * s.chargeCapacity + s.charge) /
     Math.max(1, s.maxValence * Math.max(1, s.chargeCapacity))));
   return {
-    health: `电荷 ${Math.max(0, Math.ceil(s.charge))}/${s.chargeCapacity}`,
+    health: `电荷 ${display1(s.charge)}/${s.chargeCapacity}`,
     healthRatio: energyRatio,
     healthBand: energyRatio <= 0.28 ? 'critical' : energyRatio <= 0.55 ? 'low' : 'normal',
-    shield: s.shieldElectrons > 0 ? `护盾电子 ${s.shieldElectrons}` : '',
+    shield: s.shieldCharge > 0 ? `护盾 ${display1(s.shieldCharge)} 点` : '',
     electrons: `自由 ${s.freeElectrons}/${s.maxFreeElectrons}`,
     valence: `价电子 ${s.valence}/${s.maxValence}`,
     mode: s.mode === 'oxidized' ? '氧化' : '还原', weapon: getWeapon(s.currentWeapon).name,

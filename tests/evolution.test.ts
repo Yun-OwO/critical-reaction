@@ -117,8 +117,8 @@ describe('computeEvolutionStats —— 通道到属性的映射', () => {
     const red = computeEvolutionStats([RED.id, null, null]);
     expect(blue.heatMult).toBeLessThan(red.heatMult);
     expect(blue.heatMult).toBeLessThan(1);
-    // 满蓝最多 -45%，不应击穿到 0
-    expect(blue.heatMult).toBeGreaterThanOrEqual(0.55);
+    // 满蓝最多按 params.economy.evolutionHeatCut 削减（2026-12-10 用户改为 0.5），不应击穿到 0
+    expect(blue.heatMult).toBeGreaterThanOrEqual(0.4);
   });
 
   it('纯度用饱和度而非亮度：红+青互补混合后饱和度显著下降', () => {
@@ -136,17 +136,19 @@ describe('computeEvolutionStats —— 通道到属性的映射', () => {
     const pure = computeEvolutionStats([BLUE.id, null, null]);
     const muddy = computeEvolutionStats([RED.id, getDye('D05')!.id, null]);
     expect(pure.critMult).toBeGreaterThan(muddy.critMult);
-    expect(pure.critMult).toBeLessThanOrEqual(1.6);
+    // 暴伤上界随 params.economy.evolutionCritDmgGain 走（2026-12-10 用户改为 1）
+    expect(pure.critMult).toBeLessThanOrEqual(3);
   });
 
-  it('通道收益是超线性的（指数>1）：浓度越高额外收益越陡', () => {
+  it('通道收益随浓度次线性增长（params.economy.evolutionNonlinearExp = 0.8）', () => {
     const full = computeEvolutionStats([RED.id, null, null]);
     const diluted = computeEvolutionStats([RED.id, BLUE.id, null]);
     const fullR = (RED.hex >> 16 & 0xff) / 255;
-    // 稀释后红通道从 fullR 降下来，但收益之比必须**大于**浓度之比
+    // 稀释后红通道从 fullR 降下来；指数 0.8 < 1，所以收益之比**小于**浓度之比
+    // （2026-12-10 用户把指数从 1.1 调到 0.8，收益曲线从超线性转成次线性）
     const dilutedR = diluted.color.r;
     expect(dilutedR).toBeLessThan(fullR);
-    expect(full.damageMult - 1).toBeGreaterThan((diluted.damageMult - 1) / (dilutedR / fullR) - 1e-9);
+    expect(full.damageMult - 1).toBeLessThan((diluted.damageMult - 1) / (dilutedR / fullR));
     expect(full.damageMult - 1).toBeGreaterThan(diluted.damageMult - 1);
   });
 

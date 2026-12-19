@@ -7,11 +7,41 @@
       "skillPath": "SKILL.md",
       "computedHash": "74aa35d2290dbc6ceaa02e0ad225f9c0c227bf612899f06b566d909281f5f44c"
     },
+    "art-direction": {
+      "source": "SummerEngine/summer",
+      "sourceType": "github",
+      "computedHash": "80a0992265ef26d93fb20bb0ee046c35b552f78220ca4e5b010da721beb9e4bc",
+      "skillPath": "library/skills/art-direction/SKILL.md"
+    },
+    "asset-strategy": {
+      "source": "SummerEngine/summer",
+      "sourceType": "github",
+      "computedHash": "e111fa3f9aa6a865f2e37461eb3d7e24ae43571a59fb7e4d6b075f19a97e9597",
+      "skillPath": "library/skills/asset-strategy/SKILL.md"
+    },
+    "character-animation-wiring": {
+      "source": "SummerEngine/summer",
+      "sourceType": "github",
+      "computedHash": "47d986a760d844fb540b31cbb5c45b3d21079476b65149fcee1dea7d29c2a0c8",
+      "skillPath": "library/skills/character-animation-wiring/SKILL.md"
+    },
+    "character-portrait": {
+      "source": "SummerEngine/summer",
+      "sourceType": "github",
+      "computedHash": "e756d4d3cea415d4b1692eff4bc7cd6bee6dfaed01d9fd2c3dd5157199acfaa5",
+      "skillPath": "library/skills/character-portrait/SKILL.md"
+    },
     "claude-design-critic": {
       "source": "onewave-ai/claude-skills",
       "sourceType": "github",
       "skillPath": "claude-design-critic/SKILL.md",
       "computedHash": "0e94f1e9eb6307f21cdb70a6f6d873aef86324d71465b81d191b16ae76b83687"
+    },
+    "create-asset-sheet": {
+      "source": "SummerEngine/summer",
+      "sourceType": "github",
+      "computedHash": "bf2c5b597ae205c216cf32960a5e977c05f69ca66d4c49be15e6df96ec7dedd8",
+      "skillPath": "library/skills/create-asset-sheet/SKILL.md"
     },
     "game-feel": {
       "source": "gamedev-skills/awesome-gamedev-agent-skills",
@@ -67,17 +97,65 @@
       "skillPath": "skills/phaser4-game-juice/SKILL.md",
       "computedHash": "c2c5ca964d18e6c758561d7044344e067cc7250dfc5983a479f1cf06c1f46a73"
     },
+    "pixel-art": {
+      "source": "SummerEngine/summer",
+      "sourceType": "github",
+      "computedHash": "82be5a5a7a710fc5dff5bf2da571fb2c5f7829f8b37f55890ec0ded663d94c06",
+      "skillPath": "library/skills/pixel-art/SKILL.md"
+    },
     "roguelike": {
       "source": "gamedev-skills/awesome-gamedev-agent-skills",
       "sourceType": "github",
       "skillPath": "skills/genres/roguelike/SKILL.md",
       "computedHash": "f31dab5b014cbe1ed2cc9dbba9be9d2541fbf3280684baacc986820da53387f6"
     },
+    "scenario-consistency": {
+      "source": "scenario-labs/skills",
+      "sourceType": "github",
+      "computedHash": "5a087f63b3a0377c98483495b9830e2b81ee0e068ce29c9068252f99a0df5967",
+      "skillPath": "skills/scenario-consistency/SKILL.md"
+    },
+    "scenario-game-assets": {
+      "source": "scenario-labs/skills",
+      "sourceType": "github",
+      "computedHash": "2452aa6b5167910206cdd82a1a0f5ee7ba3891256e9e45b67bef7efec823143f",
+      "skillPath": "skills/scenario-game-assets/SKILL.md"
+    },
+    "scenario-quality-gate": {
+      "source": "scenario-labs/skills",
+      "sourceType": "github",
+      "computedHash": "468c0a3754801da7c1083cd24179cc7e2b95806bda96d03a0f18fb1cfaf62731",
+      "skillPath": "skills/scenario-quality-gate/SKILL.md"
+    },
+    "scenario-sprite-animation": {
+      "source": "scenario-labs/skills",
+      "sourceType": "github",
+      "computedHash": "eaf8488d70647c8bd1240334f889a5eee23ebf92958dad71fc43fd10dec8202f",
+      "skillPath": "skills/scenario-sprite-animation/SKILL.md"
+    },
+    "scenario-textures": {
+      "source": "scenario-labs/skills",
+      "sourceType": "github",
+      "computedHash": "dc6f903121807a193fd2f02808ec9cbb0eab068c9a3ce722fa1543e6b4364d65",
+      "skillPath": "skills/scenario-textures/SKILL.md"
+    },
+    "sprite-sheet": {
+      "source": "SummerEngine/summer",
+      "sourceType": "github",
+      "computedHash": "958b0c6f5229a724f23d2661f7fd22e230f852cd6616587832c819c291f52245",
+      "skillPath": "library/skills/sprite-sheet/SKILL.md"
+    },
     "tileable-texture": {
       "source": "SummerEngine/summer",
       "sourceType": "github",
       "skillPath": "library/skills/tileable-texture/SKILL.md",
       "computedHash": "034aaeb9a60f7f80236d88f34ba14e9b34fc369d9c2d93d9d96be2bb90667629"
+    },
+    "ui-graphics": {
+      "source": "SummerEngine/summer",
+      "sourceType": "github",
+      "computedHash": "d0b629ed46a6331b19a7aa4a496855356a2d4b04dc4e362ca7b9ed46f89ec920",
+      "skillPath": "library/skills/ui-graphics/SKILL.md"
     }
   }
 }

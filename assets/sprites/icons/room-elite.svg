@@ -1,13 +1,34 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 88">
-  <!-- 房间类型图标 · elite
-    视觉语言（规格 R02/R03/R12）：
-      · 简洁几何、霓虹细勾线、明显明暗面（硬边分割）
-      · 禁止渐变、厚描边、拟物高光
+  <!--
+    房间图标 · 精英房（2026-11-29 第三次重绘：五阶明暗梯度）
+    梯度：深底 #2a1e04 → 暗面 #4a3608 → 受光面 #c98a16 → 亮边 #ffe9b0 → 亮芯 #fff4cc
   -->
-  <!-- 精英房：尖角星徽 + 中心方块 -->
+  <defs>
+    <clipPath id="rlB"><path d="M6 44 74 44 74 62 40 82 6 62Z"/></clipPath>
+  </defs>
+
+  <!-- 星徽本体 -->
   <path d="M40 6 48 30 74 22 58 44 74 66 48 58 40 82 32 58 6 66 22 44 6 22 32 30Z"
-        fill="#1c1406" stroke="#ffb020" stroke-width="2.2" stroke-linejoin="miter" fill-opacity=".5"/>
-  <path d="M40 6 48 30 40 44 32 30Z" fill="#8a6414" fill-opacity=".62"/>
-  <path d="M6 22 32 30 40 44 22 44Z" fill="#5c440e" fill-opacity=".62"/>
-  <rect x="32" y="36" width="16" height="16" fill="#0b1018" stroke="#ffe9b0" stroke-width="1.6" fill-opacity=".5"/>
+        fill="#2a1e04" stroke="#ffb020" stroke-width="3.2" stroke-linejoin="miter" fill-opacity=".92"/>
+  <!-- 上半受光面 -->
+  <path d="M40 6 48 30 74 22 58 44 40 44 22 44 6 22 32 30Z" fill="#c98a16" fill-opacity=".75"/>
+  <!-- 左右暗面 -->
+  <path d="M6 22 22 44 22 56 6 66Z" fill="#4a3608" fill-opacity=".9"/>
+  <path d="M74 22 58 44 58 56 74 66Z" fill="#2a1e04"/>
+  <!-- 下半排线 -->
+  <g clip-path="url(#rlB)" stroke="#3a2c08" stroke-width="1.2">
+    <line x1="4" y1="50" x2="76" y2="50"/>
+    <line x1="4" y1="56" x2="76" y2="56"/>
+    <line x1="4" y1="62" x2="76" y2="62"/>
+    <line x1="4" y1="68" x2="76" y2="68"/>
+  </g>
+  <!-- 明暗交界 -->
+  <path d="M8 44 72 44" stroke="#f0a41c" stroke-width="2.4"/>
+  <!-- 星芒亮边（左上两条芒线内侧） -->
+  <path d="M40 8 46 28M40 8 34 28M40 8 10 23" fill="none" stroke="#ffe9b0" stroke-width="2.2" stroke-opacity=".8"/>
+
+  <!-- 中心方核 -->
+  <rect x="33" y="37" width="14" height="14" fill="#1c1404" stroke="#fff4cc" stroke-width="2.4" fill-opacity=".9"/>
+  <path d="M33 37 47 37 40 44Z" fill="#ffb020" fill-opacity=".9"/>
+  <rect x="37" y="41" width="6" height="6" fill="#fffbe8"/>
 </svg>

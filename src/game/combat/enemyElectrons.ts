@@ -1,5 +1,6 @@
 import { MIN_ENEMY_ELECTRONS, ORBIT_CAPACITY } from './orbit';
 import type { EnemyKind } from '../data/rooms';
+import { P } from '../../config/params';
 
 /**
  * 敌人电子数基线（单位：颗）。
@@ -33,7 +34,7 @@ export const ENEMY_ELECTRONS: Record<EnemyKind, number> = {
 export const ENEMY_ELECTRON_HP_TIERS = [40, 90] as const;
 
 /** 精英怪电子基线（再叠加难度档位，最高 5 颗）。 */
-export const ELITE_ELECTRONS = 4;
+export const ELITE_ELECTRONS = P.combat.eliteElectrons;
 
 /** Boss 单层电子上限（= 轨道容量，惰化判定必须留出满容量）。 */
 export const BOSS_ELECTRON_CAP = ORBIT_CAPACITY;

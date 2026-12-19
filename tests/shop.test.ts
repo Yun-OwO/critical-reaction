@@ -12,7 +12,8 @@ import {
   spendCoupons,
   unlockedSpectrum
 } from '../src/game/data/shop';
-import { BALANCE, validateBalance } from '../src/game/data/balance';
+import { validateBalance } from '../src/game/data/balance';
+import { P } from '../src/config/params';
 import type { EventContext } from '../src/game/data/events';
 
 function seeded(seed: number): () => number {
@@ -74,7 +75,7 @@ describe('花费与结算', () => {
   it('结算取整，不产生小数样本', () => {
     const s = settleCoupons(7, true);
     expect(Number.isInteger(s)).toBe(true);
-    expect(s).toBe(Math.floor(7 * BALANCE.economy2.couponToSample));
+    expect(s).toBe(Math.floor(7 * P.merchant.couponToSample));
   });
 
   it('券为负时不折算出负样本', () => {
@@ -89,7 +90,7 @@ describe('花费与结算', () => {
 describe('定向投资（对标集成战略前瞻性投资）', () => {
   it('单次投入固定 1 券', () => {
     const r = investCoupons(0, 50, false);
-    expect(r.spent).toBe(BALANCE.economy2.investUnit);
+    expect(r.spent).toBe(P.merchant.investUnit);
     expect(r.reserve).toBe(1);
   });
 
@@ -110,14 +111,14 @@ describe('定向投资（对标集成战略前瞻性投资）', () => {
   });
 
   it('撞上上限后停止增长（不会溢出）', () => {
-    const cap = BALANCE.economy2.investReserveCap;
+    const cap = P.merchant.investReserveCap;
     const r = investCoupons(cap, 999, true);
     expect(r.reserve).toBe(cap);
     expect(r.spent).toBe(0);
   });
 
   it('接近上限时只吃掉剩余空间', () => {
-    const cap = BALANCE.economy2.investReserveCap;
+    const cap = P.merchant.investReserveCap;
     const r = investCoupons(cap - 3, 999, true);
     expect(r.spent).toBe(3);
     expect(r.reserve).toBe(cap);
@@ -161,7 +162,7 @@ describe('色谱图鉴解锁', () => {
 describe('诡商货架', () => {
   it('格数与保底稀有数符合配置', () => {
     const shop = rollShop(0, ctx(), seeded(1));
-    expect(shop).toHaveLength(BALANCE.economy2.shopSlots);
+    expect(shop).toHaveLength(P.merchant.shopSlots);
   });
 
   it('每层必有保底稀有机会（对标 Hades 骷髅房提稀有）', () => {
@@ -170,7 +171,7 @@ describe('诡商货架', () => {
         const shop = rollShop(layer, ctx(), seeded(seed));
         const rares = shop.filter((s) => s.rarity !== 'common').length;
         expect(rares, `layer=${layer} seed=${seed}`).toBeGreaterThanOrEqual(
-          BALANCE.economy2.guaranteedRarePerLayer
+          P.merchant.guaranteedRarePerLayer
         );
       }
     }
@@ -240,7 +241,7 @@ describe('平衡自检覆盖了新数值', () => {
 
   it('定价锚点被破坏时会被自检拦下（证明约束真的在生效）', () => {
     // 直接验证约束表达式本身，而不是去改只读常量
-    expect(BALANCE.economy2.prices.supply % BALANCE.economy2.priceAnchor).toBe(0);
+    expect(P.merchant.prices.supply % P.merchant.priceAnchor).toBe(0);
     expect(priceIsAnchor(25)).toBe(true);
     expect(priceIsAnchor(23)).toBe(false);
     expect(priceIsAnchor(0)).toBe(false);

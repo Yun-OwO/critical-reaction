@@ -21,6 +21,8 @@
  */
 
 /** 一次残渣圆盘（原 `scene.add.circle(...).setDepth(d)` 的替身）。 */
+import { P } from '../../config/params';
+
 export interface ResidueView {
   x: number;
   y: number;
@@ -46,16 +48,16 @@ export interface ResiduePlan {
 }
 
 /** 单次击杀撒的碎屑数量区间（含端点）。 */
-const DEBRIS_MIN = 3;
-const DEBRIS_MAX = 5;
+const DEBRIS_MIN = P.fx.debrisMin;
+const DEBRIS_MAX = P.fx.debrisMax;
 /** 焦痕寿命区间（ms）：3–5 s，肉眼能看见、又不会跨房间残留。 */
-const SCORCH_TTL_MIN_MS = 3000;
-const SCORCH_TTL_MAX_MS = 5000;
+const SCORCH_TTL_MIN_MS = P.fx.scorchTtlMinMs;
+const SCORCH_TTL_MAX_MS = P.fx.scorchTtlMaxMs;
 /** 碎屑寿命占焦痕寿命的比例：碎屑落地即止，焦痕继续留一会儿。 */
-const DEBRIS_LIFE_RATIO = 0.3;
-const DEBRIS_LIFE_MAX_MS = 1400;
+const DEBRIS_LIFE_RATIO = P.fx.debrisLifeRatio;
+const DEBRIS_LIFE_MAX_MS = P.fx.debrisLifeMaxMs;
 /** 残渣节点硬上限（碎屑 + 焦痕合计）。连杀时回收最旧的，绝不无限增长。 */
-export const RESIDUE_MAX_ACTIVE = 60;
+export const RESIDUE_MAX_ACTIVE = P.fx.residueMaxActive;
 
 function clamp01(v: number): number {
   if (!Number.isFinite(v)) return 0;
@@ -167,9 +169,9 @@ interface ResidueNode extends ResidueLifetime {
 }
 
 /** 碎屑低于这个寿命比例后开始淡出（先静下来，再慢慢消失）。 */
-const DEBRIS_FADE_RATIO = 0.5;
+const DEBRIS_FADE_RATIO = P.fx.debrisFadeRatio;
 /** 焦痕全程缓慢淡出（3–5 s 线性收尾，像被地面吸走）。 */
-const SCORCH_FADE_RATIO = 1;
+const SCORCH_FADE_RATIO = P.fx.scorchFadeRatio;
 
 /**
  * 击杀残渣表现层：一个常驻池，不逐次新建管理器。

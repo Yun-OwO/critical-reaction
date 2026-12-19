@@ -25,8 +25,9 @@
  *   - 内部分辨率/画质档与这里无关（缩放不吃 fill-rate，只是换个正交投影）。
  */
 import { DESIGN_LONG_EDGE } from '../ui/uiScale';
+import { P } from '../../config/params';
 
-export const CAMERA_ZOOM_IN = 1.05;
+export const CAMERA_ZOOM_IN = P.camera.zoomIn;
 
 /**
  * 按内部分辨率算相机缩放（**唯一正确算法**，两个场景都调它）。

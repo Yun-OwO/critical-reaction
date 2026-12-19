@@ -120,10 +120,36 @@ export function currentViewportMetrics(width: number, height: number, touch: boo
   return { width, height, cssWidth, cssHeight, touch, dpr };
 }
 
-/** FIT 缩放下 1 个设计单位对应的 CSS 像素数。 */
+/**
+ * FIT 缩放下 1 个设计单位对应的 CSS 像素数。
+ */
 export function cssPerUnit(m: ViewportMetrics): number {
   if (m.width <= 0 || m.height <= 0 || m.cssWidth <= 0 || m.cssHeight <= 0) return 0;
   return Math.min(m.cssWidth / m.width, m.cssHeight / m.height);
+}
+
+/**
+ * 把一个「希望玩家在屏幕上看到的 CSS 像素字号」换算成当前场景的 Phaser 字号。
+ *
+ * ## 为什么需要它（用户 2026-11-28）
+ *
+ * 「字号应该设为自适应的，在我的设备上大概定为 12~13px。」
+ *
+ * 原来的做法是「设计字号 × computeFontScale」，落屏大小取决于内部分辨率与窗口
+ * 的比值：同为 19px 设计字号，1600 宽窗口约 15.8 CSS px、手机可到 20+ CSS px，
+ * 换一台设备就换一个观感。要让名称稳定在 12~13 CSS px，必须反过来算：
+ *
+ *   设计字号 = 目标 CSS px ÷ (每设计单位的 CSS px × 相机 zoom)
+ *
+ * - **世界内文字**要传 `zoom`：相机放大多少，世界字号就同比放大，必须除掉；
+ * - **HUD 文字**通常已用 `setScale(1/zoom)` 抵消相机，`zoom` 保持默认 1。
+ *
+ * 目标值本身仍要受 `minReadableCssPx()` 的物理可读下限约束（见调用方）。
+ */
+export function designPxForCssPx(m: ViewportMetrics, targetCssPx: number, zoom = 1): number {
+  const per = cssPerUnit(m);
+  if (per <= 0 || zoom <= 0) return targetCssPx;
+  return targetCssPx / (per * zoom);
 }
 
 /**
@@ -245,8 +271,13 @@ export function minReadableCssPx(m: ViewportMetrics): number {
   // 单位链：mm → 英寸 → **物理** px → 再 ÷dpr 换回 **CSS** px。
   // 漏掉 ÷dpr 会把需求高估 dpr 倍（真机 2.75 倍）——函数名是 CssPx，
   // 返回的却必须是 CSS 像素，否则后续乘法则整体偏移。
+  //
+  // 2026-12-08：去掉原来的 `Math.max(MIN_READABLE_CSS_FLOOR, …)` 硬下限。
+  // 用户判断「11 CSS px 距离观感下限还有空间」，而硬夹的实际后果是：小屏上
+  // 正文与说明被顶成同一字号，层级消失、面板显笨重。现在只按物理尺寸换算，
+  // 桌面端由调用方 `metrics.touch` 判定后完全不参与（返回 0 兜底）。
   const physicalPx = (MIN_READABLE_MM / 25.4) * ppi;
-  return Math.max(MIN_READABLE_CSS_FLOOR, physicalPx / dpr);
+  return physicalPx / dpr;
 }
 
 /** 无测量数据时的参考 PPI 与典型手机对角尺寸（英寸）。 */
@@ -269,9 +300,6 @@ export function estimatePpi(m: ViewportMetrics): number {
   }
   return dpr * CSS_REFERENCE_PPI;
 }
-
-/** CSS px 的兜底下限：即使低密度屏也应保证的最小字号。 */
-export const MIN_READABLE_CSS_FLOOR = 11;
 
 /** 控件边缘留白（设计单位）：安全区与固定留白取较大者后再换算。 */
 export function controlEdgePad(m: ViewportMetrics, safeInsetCss: number): number {

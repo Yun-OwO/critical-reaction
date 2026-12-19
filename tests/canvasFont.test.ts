@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { chromium } from 'playwright';
+import { launchChromium } from './helpers/browser';
 import { FONT_STACK, FONT_STACK_NUMERIC } from '../src/game/visual/fontStack';
 
 describe('Canvas 接受最终字体，而不是静默回到10px', () => {
   it('常规/加粗/数字在14–64px均保留请求字号与族名', async () => {
-    const browser = await chromium.launch({ args:['--no-sandbox'] });
+    const { browser } = await launchChromium();
     try {
       const page = await browser.newPage();
       const results = await page.evaluate(families => {

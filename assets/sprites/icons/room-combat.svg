@@ -1,14 +1,43 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 88">
-  <!-- 房间类型图标 · combat
-    视觉语言（规格 R02/R03/R12）：
-      · 简洁几何、霓虹细勾线、明显明暗面（硬边分割）
-      · 禁止渐变、厚描边、拟物高光
+  <!--
+    房间图标 · 战斗房（2026-11-29 第三次重绘：五阶明暗梯度）
+    梯度：深底 #2a1018 → 暗面 #4a1a26 → 受光面 #b8384f → 亮边 #ffb3bd → 亮芯 #ffd2da
+    与玩家氢核同一套画法：硬边分面、贴边深色月牙交代体积、暗面等距排线。
   -->
-  <!-- 战斗房：交叉十字准星 + 中心方块（交火） -->
-  <defs><clipPath id="lc"><path d="M40 12 76 30 76 66 40 84 4 66 4 30Z"/></clipPath></defs>
-  <path d="M40 12 76 30 76 66 40 84 4 66 4 30Z" fill="#1c0c14" stroke="#ff6a7e" stroke-width="2.4" stroke-linejoin="miter" fill-opacity=".5"/>
-  <path d="M40 12 76 30 76 48 40 48 4 48 4 30Z" fill="#5a1f2e" fill-opacity=".5"/>
-  <g clip-path="url(#lc)" stroke="#3a1220" stroke-width="1.2"><path d="M4 58H76M4 66H76M4 74H76"/></g>
-  <path d="M22 48 58 48M40 30 40 66" fill="none" stroke="#ff6a7e" stroke-width="2.2" stroke-opacity=".9"/>
-  <rect x="32" y="40" width="16" height="16" fill="#0b1018" stroke="#ffd2da" stroke-width="1.6" fill-opacity=".5"/>
+  <defs>
+    <clipPath id="rcB"><path d="M40 10 74 30 74 62 40 82 6 62 6 30Z"/></clipPath>
+    <clipPath id="rcD"><path d="M6 42 74 42 74 62 40 82 6 62Z"/></clipPath>
+  </defs>
+
+  <!-- 本体（深底） -->
+  <path d="M40 10 74 30 74 62 40 82 6 62 6 30Z" fill="#2a1018" stroke="#ff6a7e" stroke-width="3.2" stroke-linejoin="miter" fill-opacity=".92"/>
+  <!-- 暗面（右下） -->
+  <path d="M6 42 74 42 74 62 40 82 6 62Z" fill="#4a1a26" fill-opacity=".9"/>
+  <!-- 受光面（左上） -->
+  <path d="M6 30 40 10 74 30 74 42 6 42Z" fill="#b8384f" fill-opacity=".75"/>
+  <!-- 贴边月牙（右侧最暗，交代体积） -->
+  <path d="M74 42 74 62 40 82 56 64 56 42Z" fill="#12070c"/>
+  <!-- 暗面等距排线 -->
+  <g clip-path="url(#rcD)" stroke="#3a1220" stroke-width="1.2">
+    <line x1="4" y1="50" x2="76" y2="50"/>
+    <line x1="4" y1="58" x2="76" y2="58"/>
+    <line x1="4" y1="66" x2="76" y2="66"/>
+    <line x1="4" y1="74" x2="76" y2="74"/>
+  </g>
+  <!-- 明暗交界 -->
+  <path d="M6 42H74" stroke="#b8475f" stroke-width="2.4"/>
+  <!-- 受光亮边（左上轮廓内侧） -->
+  <path d="M8 30 40 12 72 30" fill="none" stroke="#ffb3bd" stroke-width="2.2" stroke-opacity=".85"/>
+
+  <!-- 准星 -->
+  <g stroke="#ff6a7e" stroke-width="2.6">
+    <path d="M40 22v10M40 58v10M16 42h10M54 42h10"/>
+  </g>
+  <g stroke="#ffe6ec" stroke-width="2" stroke-opacity=".95">
+    <path d="M40 25v7M40 60v7M19 42h7M54 42h7"/>
+  </g>
+  <!-- 中心方核 -->
+  <rect x="33" y="35" width="14" height="14" fill="#160810" stroke="#ffd2da" stroke-width="2.4" fill-opacity=".9"/>
+  <path d="M33 35 47 35 40 42Z" fill="#c4475f" fill-opacity=".85"/>
+  <rect x="37" y="39" width="6" height="6" fill="#fff0f4"/>
 </svg>

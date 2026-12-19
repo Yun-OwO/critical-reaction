@@ -1,0 +1,34 @@
+name: CI
+
+# 测试门禁：任何 push / PR 都要跑类型检查 + 全量测试。
+# 故意不加 paths 过滤——测试文件（tests/**）和配置文件改动也必须触发，
+# 否则「改了测试但代码挂了」或「改了配置导致类型漂移」会静默漏过。
+# （android-apk.yml 只做构建/发版且带 paths 过滤，不覆盖测试。）
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: 安装依赖
+        run: npm ci
+
+      - name: 类型检查（产品代码）
+        run: npm run typecheck
+
+      - name: 类型检查（测试代码）
+        run: npm run typecheck:tests
+
+      - name: 全量测试
+        run: npm run test

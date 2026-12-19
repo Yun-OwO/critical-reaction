@@ -14,7 +14,9 @@
  */
 
 /** 电荷容量倍率下限：倍率被压到 0 会让单电子容量归零，故设一个下限。 */
-export const MIN_CHARGE_MULT = 0.1;
+import { P } from '../../config/params';
+
+export const MIN_CHARGE_MULT = P.combat.minChargeMult;
 
 /**
  * 计算单颗价电子的最终电荷容量。

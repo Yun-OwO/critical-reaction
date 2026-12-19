@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="80" height="88" viewBox="0 0 80 88" fill="none">
+  <g id="Frame 1" data-name="Frame 1">
+    <path id="shade" d="M20.123456 30.987654 L60.5 31.25 L60.5 60.000001 L20.123456 60.5 Z" fill="url(#paint0_linear)" fill-opacity="0.35"/>
+    <path id="facet-l" d="M20.5 33.25 L33.5 33.25 L33.5 47.75 L20.5 47.75 Z" fill="#12202e" fill-opacity="0.72"/>
+    <path id="facet-r" d="M46.5 33.25 L59.5 33.25 L59.5 47.75 L46.5 47.75 Z" fill="#0b1622" fill-opacity="0.9"/>
+    <g id="hatch" data-name="hatch">
+      <line x1="24.000001" y1="34" x2="30" y2="34" stroke="#ff6a7e" stroke-width="1.15"/>
+      <line x1="24" y1="40" x2="30" y2="40" stroke="#ff6a7e" stroke-width="1.15"/>
+      <line x1="50" y1="34" x2="56" y2="34" stroke="#ff6a7e" stroke-width="1.15"/>
+      <line x1="50" y1="40" x2="56" y2="40" stroke="#ff6a7e" stroke-width="1.15"/>
+    </g>
+    <path id="outline" d="M40.00001 10.00001 L68.00002 26.00003 L68.00002 62.00005 L40.00001 78.00007 L12 62.00005 L12 26.00003 Z" stroke="#ff6a7e" stroke-width="2.55" style="stroke-linejoin:round"/>
+    <circle cx="40" cy="44" r="4" fill="#ffd166" stroke="#ffffff" stroke-width="2" filter="url(#shadow)"/>
+    <circle id="core" cx="40" cy="44" r="1.5" fill="#ffffff"/>
+  </g>
+  <defs>
+    <linearGradient id="paint0_linear" x1="20" y1="30" x2="60" y2="60" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#ff6a7e" stop-opacity="0.6"/>
+      <stop offset="1" stop-color="#ff6a7e" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="shadow"><feDropShadow dx="0" dy="1" stdDeviation="1.5"/></filter>
+  </defs>
+</svg>

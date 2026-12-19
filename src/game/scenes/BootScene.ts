@@ -1,11 +1,14 @@
 import Phaser from 'phaser';
 import { gpuPrewarm } from '../visual/GpuPrewarm';
+import { lobbyPrewarm } from '../visual/LobbyPrewarm';
 import { bakeWorldAtlas, ENEMY_ATLAS_KEYS } from '../fx/WorldLayer';
 import { loadGameAssets } from '../utils/AssetLoader';
-import { loadProfileFromStorage } from '../state/ProfileState';
+import { acknowledgeNoSave, loadProfileFromStorage } from '../state/ProfileState';
+import { saveWarning } from '../../ui/SaveWarning';
 import { bakeIconTextures, type IconBakeReport } from '../visual/IconBaker';
 import { ensureFallbackTextures, TERRAIN_TEXTURE_KEYS } from '../utils/TextureGuard';
 import { bakeHudBitmapFont } from '../visual/bitmapFont';
+import { P } from '../../config/params';
 
 /**
  * 加载泵兜底（v0.2.3.1）：Loader 的推进完全依赖 SceneEvents.UPDATE（由 RAF 驱动）。
@@ -17,7 +20,7 @@ import { bakeHudBitmapFont } from '../visual/bitmapFont';
  *  3. 'loaderror' 事件也计入完成，单个资源 404 不再阻塞整体。
  * 遵循「游戏永不阻塞于资源」原则：缺失纹理走降级渲染（见 TextureGuard）。
  */
-const LOAD_TIMEOUT_SEC = 12;
+const LOAD_TIMEOUT_SEC = P.scene.loadTimeoutSec;
 
 export class BootScene extends Phaser.Scene {
   private settled = false;
@@ -66,9 +69,13 @@ export class BootScene extends Phaser.Scene {
 
   public create(): void {
     this.createFxTextures();
-    // HUD 读数的位图字体（同一张图集的 BitmapText，避免每个 Text 一张独立纹理）
+    // HUD 读数的位图字体（同一张图集的 BitmapText，避免每个 Text 一张独立纹理）。
+    // 必须在这里（而不是 preload）：preload 阶段渲染器还没就绪，createCanvas 建出的
+    // 图集上传后字形全是空的（实测 HUD 数字整体消失）；而 UIScene 侧有幂等兜底
+    // （见 UIScene.create 的第一行注释），所以「UIScene 抢在 BootScene 之前」的
+    // 竞态也不会再丢对象。
     bakeHudBitmapFont(this);
-    // 降级渲染兜底：任何一张地物/角色纹理没加载成功时，用 canvas 生成同尺寸的
+// 降级渲染兜底：任何一张地物/角色纹理没加载成功时，用 canvas 生成同尺寸的
     // 描边占位块顶替。缺了纹理至少还是「一块该在位置上的几何体」，
     // 而不是 Phaser 那张绿/洋红棋盘格（在暗背景下特别扎眼，且尺寸也未对齐）。
     ensureFallbackTextures(this, TERRAIN_TEXTURE_KEYS);
@@ -90,6 +97,19 @@ export class BootScene extends Phaser.Scene {
     bakeWorldAtlas(this, ENEMY_ATLAS_KEYS);
     gpuPrewarm(this);
 
+    // 大厅内容预热（用户 2026-12-11）：「开场黑幕直接用 Phaser 画游戏图标」。
+    // DOM 面板在加载期画不出来（合成器不进入 raster），但 Phaser 的内容在同一张画布上，
+    // 黑幕盖的是最终画面，渲染管线/字形图集/混合状态都是真发生的——所以这一层预热有效。
+    // `?nophasewarm` 用于 A/B 对比大厅首帧。
+    const phaseWarmEnabled = !(typeof location !== 'undefined' && /[?&]nophasewarm\b/.test(location.search));
+    if (phaseWarmEnabled) {
+      const report = lobbyPrewarm(this);
+      (window as unknown as { __phasePrewarm?: unknown }).__phasePrewarm = report;
+      if (!report.ok && report.skipped && report.skipped !== 'not-webgl') {
+        console.warn('[BootScene] 大厅预热跳过:', report.skipped);
+      }
+    }
+
     // 内置字体已移除（用户要求回退到系统默认字体，见 visual/fontStack.ts）：
     // 族名随时可用，不再需要「等字体加载完再建文本」，也就没有异步竞态。
     // 等 overlay 淡出并把档案读回来即可进大厅。
@@ -99,23 +119,59 @@ export class BootScene extends Phaser.Scene {
     // 地物渐渐出现」这段才真的有东西可揭幕。flag 未置位时（dev 直开、跳过路径、
     // 异常）走 else 分支，行为与改动前逐字节一致。
     this.time.delayedCall(800, () => {
-      void loadProfileFromStorage().catch(() => {}).then(() => {
-        if (!this.sys.isActive()) return;
-        const intro = window as unknown as {
-          __introHoldLobby?: boolean;
-          __introHoldLobbyRelease?: () => void;
-        };
-        if (intro.__introHoldLobby) {
-          intro.__introHoldLobbyRelease = () => {
-            // 兜底：重复放行（兜底轮询 / 跳过路径）只允许启动一次
-            if (this.scene.isActive('LobbyScene') || this.scene.isSleeping('LobbyScene')) return;
-            this.scene.start('LobbyScene');
-          };
+      void loadProfileFromStorage().then((result) => {
+        if (result.status === 'failed') {
+          const shown = saveWarning.show(
+            {
+              retry: () => this.retryHydration(),
+              // 不可逆：本页从此不再落盘，唯一恢复途径是整页重载
+              giveUp: () => {
+                acknowledgeNoSave();
+                this.enterLobby();
+              }
+            },
+            result.error
+          );
+          // 警告 DOM 缺失时不能停在启动遮罩后面：只能按「本次不保存」进大厅并锁写
+          if (!shown) {
+            acknowledgeNoSave();
+            this.enterLobby();
+          }
           return;
         }
-        this.scene.start('LobbyScene');
+        this.enterLobby();
       });
     });
+  }
+
+  /** 警告里的「重试读取」：进入游戏前允许重新水合；成功才关面板放行大厅。 */
+  private retryHydration(): void {
+    void loadProfileFromStorage().then((result) => {
+      if (result.status === 'failed') {
+        saveWarning.settle(result.error);
+        return;
+      }
+      saveWarning.settle(null);
+      this.enterLobby();
+    });
+  }
+
+  /** 读档成功后进大厅：开场过场的放行钩子优先，否则直接切场景。 */
+  private enterLobby(): void {
+    if (!this.sys.isActive()) return;
+    const intro = window as unknown as {
+      __introHoldLobby?: boolean;
+      __introHoldLobbyRelease?: () => void;
+    };
+    if (intro.__introHoldLobby) {
+      intro.__introHoldLobbyRelease = () => {
+        // 兜底：重复放行（兜底轮询 / 跳过路径）只允许启动一次
+        if (this.scene.isActive('LobbyScene') || this.scene.isSleeping('LobbyScene')) return;
+        this.scene.start('LobbyScene');
+      };
+      return;
+    }
+    this.scene.start('LobbyScene');
   }
 
   /**

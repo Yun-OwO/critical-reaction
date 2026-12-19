@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { CAMERA_ZOOM_IN, cameraZoomFor } from '../src/game/visual/cameraZoom';
 import { DESIGN_LONG_EDGE } from '../src/game/ui/uiScale';
+import { P } from '../src/config/params';
 
 /**
  * 相机基准缩放的守护。
@@ -13,10 +14,10 @@ import { DESIGN_LONG_EDGE } from '../src/game/ui/uiScale';
  * 会被放大或缩小（用户 2026-11-01「切换分辨率后缩放会出现问题」）。
  */
 describe('相机基准缩放', () => {
-  it('拉近倍率是 > 1 的有限数（1.05 = 拉近 5%，2026-11-01 从 1.5 减 30%）', () => {
+  it('拉近倍率是 > 1 的有限数，且等于 params.camera.zoomIn（用户口径）', () => {
     expect(Number.isFinite(CAMERA_ZOOM_IN)).toBe(true);
     expect(CAMERA_ZOOM_IN).toBeGreaterThan(1);
-    expect(CAMERA_ZOOM_IN).toBeCloseTo(1.05, 6);
+    expect(CAMERA_ZOOM_IN).toBeCloseTo(P.camera.zoomIn, 6);
   });
 
   it('相同内部分辨率下，可见世界范围恒定（切换分辨率不改视野）', () => {

@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { BALANCE } from '../src/game/data/balance';
+import { P } from '../src/config/params';
 import {
   MAX_WEAPON_LEVEL,
+  WEAPON_LEVEL_COOLDOWN_BONUS,
+  WEAPON_LEVEL_DAMAGE_BONUS,
   getWeapon,
   resolveWeaponModifiers,
   unlockedForm,
@@ -20,27 +22,33 @@ describe('武器系统（§7）', () => {
     }
   });
 
-  it('等级收益：每级 +5% 伤害、+3% 攻速（§7.3）', () => {
+  // 2026-12-10 用户调整 params：满级 3→5、每级攻速 3%→1%（伤害仍 5%/级），
+  // 断言改由常量驱动，避免再手抄一份数字。
+  it('等级收益：每级 +5% 伤害、+1% 攻速（§7.3，随 params 调整）', () => {
     expect(weaponLevelBonus(1)).toEqual({ damageMult: 1, cooldownMult: 1 });
-    expect(weaponLevelBonus(2).damageMult).toBeCloseTo(1.05, 6);
-    expect(weaponLevelBonus(3).damageMult).toBeCloseTo(1.1, 6);
-    expect(weaponLevelBonus(3).cooldownMult).toBeCloseTo(0.94, 6);
-    // 越级输入被夹取
-    expect(weaponLevelBonus(99).damageMult).toBeCloseTo(1.1, 6);
+    expect(weaponLevelBonus(2).damageMult).toBeCloseTo(1 + WEAPON_LEVEL_DAMAGE_BONUS, 6);
+    expect(weaponLevelBonus(3).damageMult).toBeCloseTo(1 + 2 * WEAPON_LEVEL_DAMAGE_BONUS, 6);
+    expect(weaponLevelBonus(3).cooldownMult).toBeCloseTo(1 - 2 * WEAPON_LEVEL_COOLDOWN_BONUS, 6);
+    // 越级输入被夹取到满级
+    expect(weaponLevelBonus(99).damageMult).toBeCloseTo(
+      1 + (MAX_WEAPON_LEVEL - 1) * WEAPON_LEVEL_DAMAGE_BONUS,
+      6
+    );
     expect(weaponLevelBonus(0).damageMult).toBe(1);
   });
 
   it('升级消耗：满级返回 null，供 UI 禁用按钮', () => {
-    expect(weaponUpgradeCost(1)).toBe(8);
-    expect(weaponUpgradeCost(2)).toBe(20);
+    // 花费来自 P.progression.weaponUpgradeCosts：改配置这里跟着变，不再抄数字
+    expect(weaponUpgradeCost(1)).toBe(P.progression.weaponUpgradeCosts[0]);
+    expect(weaponUpgradeCost(2)).toBe(P.progression.weaponUpgradeCosts[1]);
     expect(weaponUpgradeCost(MAX_WEAPON_LEVEL)).toBeNull();
   });
 
   it('形态必须满级才解锁（§7.3）', () => {
-    expect(unlockedForm('platinum-knife', 'curie', 2)).toBeNull();
-    expect(unlockedForm('platinum-knife', 'curie', 3)).not.toBeNull();
-    expect(unlockedForm('platinum-knife', null, 3)).toBeNull();
-    expect(unlockedForm('platinum-knife', '不存在的形态', 3)).toBeNull();
+    expect(unlockedForm('platinum-knife', 'curie', MAX_WEAPON_LEVEL - 1)).toBeNull();
+    expect(unlockedForm('platinum-knife', 'curie', MAX_WEAPON_LEVEL)).not.toBeNull();
+    expect(unlockedForm('platinum-knife', null, MAX_WEAPON_LEVEL)).toBeNull();
+    expect(unlockedForm('platinum-knife', '不存在的形态', MAX_WEAPON_LEVEL)).toBeNull();
   });
 
   it('未满级 / 未选形态时不产生任何形态修正', () => {
@@ -54,35 +62,38 @@ describe('武器系统（§7）', () => {
   });
 
   it('形态修正与等级收益叠乘', () => {
-    const mods = resolveWeaponModifiers('platinum-knife', 3, 'curie', 0);
-    // 等级 1.1 × 居里 1.3
-    expect(mods.damageMult).toBeCloseTo(1.43, 6);
+    const mods = resolveWeaponModifiers('platinum-knife', MAX_WEAPON_LEVEL, 'curie', 0);
+    // 满级等级收益 × 居里 1.3
+    const maxLevelMult = 1 + (MAX_WEAPON_LEVEL - 1) * WEAPON_LEVEL_DAMAGE_BONUS;
+    expect(mods.damageMult).toBeCloseTo(maxLevelMult * 1.3, 6);
     expect(mods.selfDamagePerSec).toBe(3);
   });
 
   it('拉瓦锡：氧化加成与还原减益分别生效', () => {
-    const mods = resolveWeaponModifiers('platinum-knife', 3, 'lavoisier', 0);
+    const mods = resolveWeaponModifiers('platinum-knife', MAX_WEAPON_LEVEL, 'lavoisier', 0);
     expect(mods.oxidizeMult).toBeCloseTo(1.35, 6);
     expect(mods.reduceMult).toBeCloseTo(0.8, 6);
   });
 
   it('道尔顿：伤害随负载提升，负载为 0 时不额外加成', () => {
-    const empty = resolveWeaponModifiers('platinum-knife', 3, 'dalton', 0);
-    const heavy = resolveWeaponModifiers('platinum-knife', 3, 'dalton', 1);
-    expect(empty.damageMult).toBeCloseTo(1.1, 6);
-    expect(heavy.damageMult).toBeCloseTo(1.1 * 1.6, 6);
+    const maxLevelMult = 1 + (MAX_WEAPON_LEVEL - 1) * WEAPON_LEVEL_DAMAGE_BONUS;
+    const empty = resolveWeaponModifiers('platinum-knife', MAX_WEAPON_LEVEL, 'dalton', 0);
+    const heavy = resolveWeaponModifiers('platinum-knife', MAX_WEAPON_LEVEL, 'dalton', 1);
+    expect(empty.damageMult).toBeCloseTo(maxLevelMult, 6);
+    expect(heavy.damageMult).toBeCloseTo(maxLevelMult * 1.6, 6);
     // 超载不会无限增长（比值被 max(0) 保护，但允许 >1 的收益）
-    expect(Number.isFinite(resolveWeaponModifiers('platinum-knife', 3, 'dalton', 5).damageMult)).toBe(true);
+    expect(Number.isFinite(resolveWeaponModifiers('platinum-knife', MAX_WEAPON_LEVEL, 'dalton', 5).damageMult)).toBe(true);
   });
 
   it('本生灯提高升温倍率（放热的代价）', () => {
-    const mods = resolveWeaponModifiers('reaction-cannon', 3, 'bunsen', 0);
+    const maxLevelMult = 1 + (MAX_WEAPON_LEVEL - 1) * WEAPON_LEVEL_DAMAGE_BONUS;
+    const mods = resolveWeaponModifiers('reaction-cannon', MAX_WEAPON_LEVEL, 'bunsen', 0);
     expect(mods.heatMult).toBeCloseTo(1.5, 6);
-    expect(mods.damageMult).toBeCloseTo(1.1 * 1.2, 6);
+    expect(mods.damageMult).toBeCloseTo(maxLevelMult * 1.2, 6);
   });
 
   it('氧炔扩大范围与射程', () => {
-    const mods = resolveWeaponModifiers('reaction-cannon', 3, 'oxyacetylene', 0);
+    const mods = resolveWeaponModifiers('reaction-cannon', MAX_WEAPON_LEVEL, 'oxyacetylene', 0);
     expect(mods.aoeMult).toBeCloseTo(1.3, 6);
     expect(mods.rangeMult).toBeCloseTo(1.1, 6);
   });
@@ -98,8 +109,8 @@ describe('武器系统（§7）', () => {
     expect(knife.baseDamage).toBeGreaterThan(cannon.baseDamage);
     // 用户 m18021 第 3 条：CD 分别 = baseAttackInterval × weaponCooldownMult[type]
     //（近战 0.34s / 远程 0.44s），近距离更快、远程略慢。
-    expect(knife.cooldown).toBeCloseTo(BALANCE.combat.baseAttackInterval * BALANCE.combat.weaponCooldownMult.melee, 6);
-    expect(cannon.cooldown).toBeCloseTo(BALANCE.combat.baseAttackInterval * BALANCE.combat.weaponCooldownMult.ranged, 6);
+    expect(knife.cooldown).toBeCloseTo(P.combat.baseAttackIntervalSec * P.combat.weaponCooldownMultMelee, 6);
+    expect(cannon.cooldown).toBeCloseTo(P.combat.baseAttackIntervalSec * P.combat.weaponCooldownMultRanged, 6);
     expect(cannon.range).toBeGreaterThan(knife.range);
   });
 });

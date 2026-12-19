@@ -13,9 +13,13 @@
  * （实测 headless 无 GPU 下 2.7 秒真实时间只跑了 6 帧、Clock 只推进 150ms）。
  * 也就是说「卡顿」既是泄漏的诱因，又会让 delayedCall 兜底失效 —— 两者负相关。
  *
- * 因此这里改成**墙钟**判据：登记时记下 `performance.now() + ttl`，之后每次
- * `sweep(now)` 只比较时间戳。它不依赖帧数、不依赖 delta 累加 —— 节流后只要
- * 有**任意一帧**恢复，过期对象就会被清掉。
+ * 因此这里不自己读时钟：登记时记下「调用方时钟 + ttl」，之后每次 `sweep(now)`
+ * 只比较时间戳。调用方（`GameScene`）给 `add` 和 `sweep` 传同一个 `fxClock()` ——
+ * 与 tween 的 timeScale 同域：慢动作时不提前清，场景暂停/睡眠时冻结，恢复后的
+ * 第一帧统一清掉过期对象。
+ *
+ * 关键纪律：**`add` 与 `sweep` 必须处于同一时钟域**。登记用墙钟 epoch、清扫用
+ * 表现时钟（或反过来）会直接错杀或永久漏杀 —— 时间戳本身不携带单位与原点。
  */
 
 interface EphemeralEntry {
@@ -26,7 +30,7 @@ interface EphemeralEntry {
 export class EphemeralSweep {
   private readonly entries: EphemeralEntry[] = [];
 
-  /** 登记一个对象，`ttlMs` 后（按墙钟）若它仍然 `active` 就销毁。 */
+  /** 登记一个对象，调用方时钟前进 `ttlMs` 后若它仍然 `active` 就销毁。 */
   public add<T extends { readonly active: boolean; destroy(...args: never[]): unknown }>(
     obj: T,
     ttlMs: number,
@@ -37,8 +41,8 @@ export class EphemeralSweep {
   }
 
   /**
-   * 清扫到期对象。`now` 由调用方传入（通常是 `performance.now()`），
-   * 这样测试可以直接喂假时间，不需要任何计时器。
+   * 清扫到期对象。`now` 必须与 `add` 的 `now` 同域（GameScene 传 `fxClock()`），
+   * 这样测试可以直接喂假时间，生产代码则随暂停/慢动作一起冻结。
    */
   public sweep(now: number): number {
     const list = this.entries;

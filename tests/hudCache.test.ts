@@ -193,7 +193,7 @@ describe('HudCache 成员管理', () => {
 
 describe('buildHudSignature 量化粒度（纯函数）', () => {
   const base = {
-    charge: 100, chargeCapacity: 106, shieldElectrons: 0, valence: 1, maxValence: 5,
+    charge: 100, chargeCapacity: 106, shieldCharge: 0, valence: 1, maxValence: 5,
     freeElectrons: 0, maxFreeElectrons: 5, mode: 'reduced', coupons: 0,
     temperature: 20, samples: 0, bagCapacity: 120, carriedGearCount: 0,
     reactionLayers: 0, location: '第一层 · 反应室', wave: '', boonChipKey: '', bossSig: ''
@@ -218,11 +218,18 @@ describe('buildHudSignature 量化粒度（纯函数）', () => {
       .not.toBe(buildHudSignature(base));
   });
 
-  it('电荷向上取整、护盾电子按整数进签名（与显示一致）', () => {
+  it('电荷/护盾按 0.1 粒度进签名（与一位小数显示一致）', () => {
+    // 0.1 桶内抖动同一签
     expect(buildHudSignature({ ...base, charge: 99.2 }))
-      .toBe(buildHudSignature({ ...base, charge: 99.9 }));
-    expect(buildHudSignature({ ...base, shieldElectrons: 0 }))
-      .not.toBe(buildHudSignature({ ...base, shieldElectrons: 1 }));
+      .toBe(buildHudSignature({ ...base, charge: 99.24 }));
+    // 跨 0.1 桶不同签
+    expect(buildHudSignature({ ...base, charge: 99.2 }))
+      .not.toBe(buildHudSignature({ ...base, charge: 99.4 }));
+    // 护盾 0.1 与 0.4 落在不同 0.1 桶（不再被向上取整抹平）
+    expect(buildHudSignature({ ...base, shieldCharge: 0.1 }))
+      .not.toBe(buildHudSignature({ ...base, shieldCharge: 0.4 }));
+    expect(buildHudSignature({ ...base, shieldCharge: 0.1 }))
+      .toBe(buildHudSignature({ ...base, shieldCharge: 0.14 }));
   });
 
   it('每个驱动字段都参与签名（改任一字段必变）', () => {

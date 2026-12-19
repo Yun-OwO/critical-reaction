@@ -6,11 +6,11 @@
  *   - 氧化态（失去价电子）：伤害 +10%/电子，移速 +5%/电子，越残越猛
  *   - 还原态（持有自由电子）：冷却 -10%/电子，护盾上限 +10%/电子
  *   - 过氧化（只剩最后 1 颗价电子）：濒死，一次失误即终结
- *   - 过载：温度超过第二阈值（BALANCE.overload.tempThreshold）后的灼烧状态，
+ *   - 过载：温度超过第二阈值（P.overload.tempThreshold）后的灼烧状态，
  *     每秒自损换取伤害强化。触发条件由调用方按温度判定后传入本模块，
  *     「自由电子满仓 = 过载」的旧规则已移除（满仓现在只受冷却/护盾加成封顶约束）。
  *
- * 全部为纯函数，便于单测与后续平衡调整；数值集中在 ELECTRON_STATE_RULES 与 BALANCE。
+ * 全部为纯函数，便于单测与后续平衡调整；数值集中在 ELECTRON_STATE_RULES 与 P.combat / P.overload。
  */
 
 export interface ElectronStateRules {
@@ -22,7 +22,7 @@ export interface ElectronStateRules {
   cdPerExtra: number;
   /** 每持有 1 颗自由电子，护盾上限提升百分比 */
   shieldPerExtra: number;
-  /** 过载时的额外伤害倍率（自损速率在 BALANCE.overload.selfDamagePerSec） */
+  /** 过载时的额外伤害倍率（自损速率在 P.overload.selfDamagePerSec） */
   overloadDamageMult: number;
 }
 
@@ -49,7 +49,7 @@ export interface ElectronState {
   shieldBonusPct: number;
   /** 过氧化：濒死（只剩最后一颗价电子） */
   overOxidized: boolean;
-  /** 过载：温度超限（每秒自损，伤害强化；判定在 BALANCE.overload.tempThreshold） */
+  /** 过载：温度超限（每秒自损，伤害强化；判定在 P.overload.tempThreshold） */
   overloaded: boolean;
   /** 展示用状态名 */
   label: '基态' | '氧化态' | '还原态' | '过氧化' | '过载';
@@ -58,7 +58,7 @@ export interface ElectronState {
 /**
  * 由当前电子账目推导状态修正。
  * 参数全部夹取为非负整数，避免负血/负上限等异常输入产生反向加成。
- * @param overloaded 温度是否已超过过载阈值（由调用方按 BALANCE.overload 判定）
+ * @param overloaded 温度是否已超过过载阈值（由调用方按 P.overload.tempThreshold 判定）
  */
 export function describeElectronState(
   valence: number,

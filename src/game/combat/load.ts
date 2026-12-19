@@ -7,6 +7,8 @@
  * 负载 = 携带样本 / 背包容量；分段倍率严格按 §4.3 表格实现。
  */
 
+import { P } from '../../config/params';
+
 export interface LoadBand {
   /** 该档位对应的负载上限（比值，>1 用 Infinity 表示） */
   maxRatio: number;
@@ -33,10 +35,10 @@ export const LOAD_BANDS: readonly LoadBand[] = [
  * 精英房 5+2×层、撤离奖励），因此典型局会落在「常载—重载」区间，
  * 只有贪到第三层还不撤才会进入「满仓」，惩罚曲线才成立而不是一路挨罚。
  */
-export const BASE_BAG_CAPACITY = 120;
+export const BASE_BAG_CAPACITY = P.economy.baseBagCapacity;
 /** 催化剂台「扩容背包」单次提升量与售价。 */
-export const BAG_UPGRADE_AMOUNT = 20;
-export const BAG_UPGRADE_COST = 6;
+export const BAG_UPGRADE_AMOUNT = P.economy.bagUpgradeAmount;
+export const BAG_UPGRADE_COST = P.economy.bagUpgradeCost;
 
 export interface LoadState {
   /** 携带样本 */

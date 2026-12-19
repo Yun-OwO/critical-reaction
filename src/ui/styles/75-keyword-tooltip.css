@@ -1,0 +1,25 @@
+/** 特殊名词提示框（术语下划线 + 悬停/点按展开）。
+ *
+ * 单独成文件：这是最需要手动调视觉的一块（颜色/圆角/阴影/最大宽度都在这里）。
+ * 改完保存即可在浏览器里热更新，配合 `npm run ui:preview` 的预览页调最省事。
+ */
+/* 特殊名词：悬停 / 键盘聚焦 / 点按展开解释（杀戮尖塔式，用户 2026-12-12） */
+.kw {
+  color: var(--cr-mint);
+  border-bottom: var(--cr-bw-1) dotted currentColor;
+  cursor: help;
+}
+.kw-active { background: rgba(var(--cr-rgb-mint), 0.14); }
+.kw:focus-visible { outline: var(--cr-bw-1) solid var(--cr-mint); outline-offset: 2px; }
+#kw-tooltip {
+  position: fixed; z-index: var(--cr-z-critical);
+  max-width: 20rem; padding: 0.5rem 0.625rem;
+  border-radius: calc(var(--cr-r-s) * 2); border: var(--cr-bd-soft);
+  background: var(--cr-bg-0); box-shadow: var(--cr-elev-3);
+  font-family: var(--cr-font-body); font-size: 0.75rem; line-height: 1.5;
+  color: var(--cr-text-lo); pointer-events: none;
+}
+#kw-tooltip .kw-tooltip-name {
+  display: block; margin-bottom: 0.25rem;
+  color: var(--cr-mint); font-size: 0.8125rem;
+}

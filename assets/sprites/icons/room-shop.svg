@@ -1,16 +1,39 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 88">
-  <!-- 房间类型图标 · shop
-    视觉语言（规格 R02/R03/R12）：
-      · 简洁几何、霓虹细勾线、明显明暗面（硬边分割）
-      · 禁止渐变、厚描边、拟物高光
+  <!--
+    房间图标 · 商店房（2026-11-29 第三次重绘：五阶明暗梯度）
+    梯度：深底 #221436 → 暗面 #3a2a62 → 受光面 #7d6ac6 → 亮边 #e2d9ff → 亮芯 #ffffff
   -->
-  <!-- 商店房：天平（两侧托盘 + 中柱） -->
-  <path d="M40 14 46 20 46 70 34 70 34 20Z" fill="#1a1030" stroke="#a78bfa" stroke-width="2.2" stroke-linejoin="miter" fill-opacity=".5"/>
-  <path d="M40 14 46 20 46 40 40 40Z" fill="#4a3080" fill-opacity=".62"/>
-  <path d="M12 30 68 30" fill="none" stroke="#a78bfa" stroke-width="2.2"/>
-  <path d="M4 44 28 44 22 62 10 62Z" fill="#1a1030" stroke="#a78bfa" stroke-width="2" stroke-linejoin="miter" fill-opacity=".5"/>
-  <path d="M4 44 28 44 28 52 4 52Z" fill="#4a3080" fill-opacity=".62"/>
-  <path d="M52 44 76 44 70 62 58 62Z" fill="#1a1030" stroke="#a78bfa" stroke-width="2" stroke-linejoin="miter" fill-opacity=".5"/>
-  <path d="M52 44 76 44 76 52 52 52Z" fill="#4a3080" fill-opacity=".62"/>
-  <rect x="22" y="68" width="36" height="10" fill="#1a1030" stroke="#a78bfa" stroke-width="2" fill-opacity=".5"/>
+  <defs>
+    <clipPath id="rsB"><path d="M30 40 50 40 54 74 26 74Z"/></clipPath>
+  </defs>
+
+  <!-- 中柱 -->
+  <path d="M36 16 44 16 50 74 30 74Z" fill="#221436" stroke="#a78bfa" stroke-width="3.2" stroke-linejoin="miter" fill-opacity=".92"/>
+  <path d="M36 16 40 16 34 74 30 74Z" fill="#3a2a62" fill-opacity=".9"/>
+  <path d="M36 16 44 16 46 34 38 34Z" fill="#7d6ac6" fill-opacity=".8"/>
+  <g clip-path="url(#rsB)" stroke="#2a1c4a" stroke-width="1.2">
+    <line x1="26" y1="46" x2="54" y2="46"/>
+    <line x1="26" y1="54" x2="54" y2="54"/>
+    <line x1="26" y1="62" x2="54" y2="62"/>
+    <line x1="26" y1="70" x2="54" y2="70"/>
+  </g>
+
+  <!-- 横梁（亮） -->
+  <path d="M8 24 72 24" stroke="#c4b5fd" stroke-width="3" stroke-linecap="round"/>
+  <path d="M8 24 72 24" stroke="#ffffff" stroke-width="1.4" stroke-opacity=".7" stroke-linecap="round"/>
+  <!-- 吊线 -->
+  <g stroke="#7d6ac6" stroke-width="2.4">
+    <path d="M8 24 4 38M8 24 12 38M72 24 68 38M72 24 76 38"/>
+  </g>
+
+  <!-- 托盘 -->
+  <path d="M2 38 14 38 12 50 4 50Z" fill="#221436" stroke="#c4b5fd" stroke-width="2.6" stroke-linejoin="miter" fill-opacity=".92"/>
+  <path d="M2 38 14 38 14 43 2 43Z" fill="#7d6ac6" fill-opacity=".85"/>
+  <path d="M66 38 78 38 76 50 68 50Z" fill="#221436" stroke="#c4b5fd" stroke-width="2.6" stroke-linejoin="miter" fill-opacity=".92"/>
+  <path d="M66 38 78 38 78 43 66 43Z" fill="#7d6ac6" fill-opacity=".85"/>
+  <!-- 底座 -->
+  <path d="M24 74 56 74 52 80 28 80Z" fill="#221436" stroke="#a78bfa" stroke-width="2.4" stroke-linejoin="miter" fill-opacity=".92"/>
+  <path d="M24 74 56 74 56 77 24 77Z" fill="#5c46a0" fill-opacity=".8"/>
+  <!-- 天平中心亮芯 -->
+  <circle cx="40" cy="24" r="3.2" fill="#ffffff"/>
 </svg>

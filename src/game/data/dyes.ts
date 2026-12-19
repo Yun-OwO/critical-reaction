@@ -5,6 +5,8 @@
  * 混色系统：任意主副搭配都会混色 —— 6 条特殊配方优先，其余走 RGB 均值通用混色。
  */
 
+import { P } from '../../config/params';
+
 export type DyeEffectType = 'electron_ox' | 'electron_re' | 'speed' | 'dot' | 'cd' | 'crit_bonus' | 'armor_break' | 'aoe' | 'temp';
 
 /** 单条染料效果（混色染料可同时携带两条）。 */
@@ -38,8 +40,10 @@ export const dyes: DyeData[] = [
   { id: 'D05', name: '青染', color: '#06B6D4', hex: 0x06B6D4, wavelength: '495-520nm', purity: 1, effect: '还原夺取+1', effectType: 'electron_re', effectValue: 1 },
   { id: 'D06', name: '蓝染', color: '#3B82F6', hex: 0x3B82F6, wavelength: '450-495nm', purity: 1, effect: 'CD-15%', effectType: 'cd', effectValue: 15 },
   { id: 'D07', name: '紫染', color: '#8B5CF6', hex: 0x8B5CF6, wavelength: '380-450nm', purity: 1, effect: '暴击额外夺取+5', effectType: 'crit_bonus', effectValue: 5 },
-  { id: 'D08', name: '紫外染', color: '#6A0DAD', hex: 0x6A0DAD, wavelength: '<380nm', purity: 1, effect: '破甲：氧化额外夺取+2', effectType: 'armor_break', effectValue: 2 },
-  { id: 'D09', name: '红外染', color: '#991B1B', hex: 0x991B1B, wavelength: '>750nm', purity: 1, effect: '暴击额外夺取+8', effectType: 'crit_bonus', effectValue: 8 }
+  // D08/D09 原值 #6A0DAD / #991B1B 在面板底 #06131e 上仅 2.03:1 / 2.26:1，
+  // 低于非文本 UI 组件 3:1 底线（Menu.ts 把 color 写进 --dc 渲染染料色点），已提亮。
+  { id: 'D08', name: '紫外染', color: '#7C3AED', hex: 0x7C3AED, wavelength: '<380nm', purity: 1, effect: '破甲：氧化额外夺取+2', effectType: 'armor_break', effectValue: 2 },
+  { id: 'D09', name: '红外染', color: '#DC2626', hex: 0xDC2626, wavelength: '>750nm', purity: 1, effect: '暴击额外夺取+8', effectType: 'crit_bonus', effectValue: 8 }
 ];
 
 /** 混色配方：主色+副色→结果 */
@@ -73,8 +77,15 @@ export const COMPLEMENTARY: Record<string, string> = {
   D04: 'D07', D07: 'D04',
 };
 
-/** 染色槽：主100%/副50%/底25% */
-export const DYE_SLOT_MULTIPLIERS = [1.0, 0.5, 0.25] as const;
+/**
+ * 染色槽：主100%/副50%/底25%。
+ *
+ * 为什么是配置而不是内容：这不是「某个染料什么颜色」（那是 `dyes` 表），而是**槽位权重**——
+ * 同一颗染料放主槽还是底槽，收益差 4 倍；它同时被混色、进化材料结算与面板纯度条读取，
+ * 三处必须同一个数，否则「预览强度」与「实战强度」会对不上。真源在 `P.dye.slotMultipliers`，
+ * 这里只取别名（保持调用方 `DYE_SLOT_MULTIPLIERS[i]` 与 `.length` 的用法不变）。
+ */
+export const DYE_SLOT_MULTIPLIERS = P.dye.slotMultipliers;
 
 /** 特殊配方的具名混色染料（结果色无对应基础染料时使用）。 */
 const NAMED_MIX_DYES: Record<string, DyeData> = {

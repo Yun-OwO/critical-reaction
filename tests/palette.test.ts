@@ -3,6 +3,7 @@ import { dyes } from '../src/game/data/dyes';
 import {
   BASE_COLORS,
   ELEMENT_COLORS,
+  MIX_COLORS,
   SPECTRUM_COLORS,
   STATE_COLORS,
   contrastRatio,
@@ -57,6 +58,35 @@ describe('视觉基础层：调色板（§15）', () => {
 
   it('UI 描边/图标等非文本元素达到 3:1', () => {
     expect(contrastRatio(BASE_COLORS.panelEdge, BASE_COLORS.panel)).toBeGreaterThanOrEqual(3);
+  });
+
+  it('所有实际渲染的颜色表在面板底色上达到非文本组件 3:1', () => {
+    // 消费路径：Menu.ts:334 把 dye.color 写进 --dc，渲染 11px 染料色点与混色外环，
+    // 色点就是染料身份组件，因此染料色值本身必须满足 3:1。
+    for (const dye of dyes) {
+      expect(contrastRatio(dye.hex, BASE_COLORS.panel), `${dye.id} ${dye.name} 色点对比度`).toBeGreaterThanOrEqual(3);
+    }
+    // 光谱表与 dyes 同源（上方同步测试已锁定），这里独立守住 SPECTRUM_COLORS 自身的色值。
+    for (const [id, spectrum] of Object.entries(SPECTRUM_COLORS)) {
+      expect(contrastRatio(spectrum.color, BASE_COLORS.panel), `${id} 光谱色对比度`).toBeGreaterThanOrEqual(3);
+    }
+    // 温度条等由 UIScene 直接渲染 STATE_COLORS。
+    for (const [key, color] of Object.entries(STATE_COLORS)) {
+      expect(contrastRatio(color, BASE_COLORS.panel), `STATE_COLORS.${key} 对比度`).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  it('无渲染消费者的调色板只锁定存在性（显式豁免对比度断言）', () => {
+    // ELEMENT_COLORS / MIX_COLORS 目前没有任何渲染消费者（全仓仅 palette.ts 与测试读取），
+    // 且条目语义要求保持深色（碳 0x3d3d4a、暗 0x1a0a2e、热 0x7f1d1d 等），
+    // 提亮到 3:1 会破坏「碳 / 暗」的语义，故显式豁免对比度断言而不是静默跳过。
+    // 若将来出现消费者把它们画到面板上，应改为 3:1 断言，而不是继续放宽。
+    for (const [id, entry] of Object.entries(ELEMENT_COLORS)) {
+      expect(entry.name, `元素 ${id} 缺少名称`).not.toBe('');
+    }
+    for (const [key, entry] of Object.entries(MIX_COLORS)) {
+      expect(entry.name, `混色 ${key} 缺少名称`).not.toBe('');
+    }
   });
 
   it('相对亮度与对比度计算符合 WCAG 定义', () => {

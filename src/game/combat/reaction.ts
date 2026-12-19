@@ -7,7 +7,7 @@
  * 3. isRunawayCancel  —— 失控取消（借鉴「单发 ≥30 万伤害直接归零」：对高血量目标
  *    单发夺取超限 → 整击取消。戏剧化为临界反应主题规则：过量试剂加入会让反应失控湮灭）。
  *
- * 全部为纯函数，便于单测与平衡调整；数值默认值在 BALANCE.reaction / BALANCE.combat。
+ * 全部为纯函数，便于单测与平衡调整；数值默认值在 P.reaction / P.combat。
  */
 
 export interface LayerMilestone {

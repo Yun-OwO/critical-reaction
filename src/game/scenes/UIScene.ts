@@ -1,22 +1,29 @@
 import Phaser from 'phaser';
 import { on } from '../events/EventBus';
 import { gameState, playerEnergyRatio, playerTotalCharge } from '../state/GameState';
-import { mobileInput } from '../input/mobileInput';
+import { mobileInput, resetMobileInput } from '../input/mobileInput';
 import { degradedTextureKeys } from '../utils/TextureGuard';
 import { getWeapon } from '../data/weapons';
 import { ROOM_THEMES, getLayerName } from '../data/rooms';
+import {
+  INDICATOR_MARGIN,
+  planOffscreenIndicators
+} from '../visual/offscreenIndicators';
+import type { IndicatorCandidate, IndicatorSpec, ScreenIndicator } from '../visual/offscreenIndicators';
+import { P } from '../../config/params';
 import type { RoomDef } from '../data/rooms';
 import { BASE_COLORS, STATE_COLORS, hexString } from '../visual/palette';
 import { computeHealthBarGeometry } from '../ui/hudHealthBar';
 import { describeElectronState } from '../combat/electronState';
-import { SCHOOL_COLORS, getBoonDef } from '../data/upgrades';
+import { computeShieldCap } from '../combat/shield';
+import { SCHOOL_COLORS, SCHOOL_NAMES, RARITY_LABELS, SLOT_NAMES, boonRarityValue, getBoonDef } from '../data/upgrades';
 import { iconTextureKey } from '../visual/IconBaker';
 import { resolveIconName } from '../visual/iconPaths';
-import { BALANCE } from '../data/balance';
 import { getSettings } from '../state/SettingsState';
 import { describeLoad } from '../combat/load';
-import { HUD_FONT } from '../visual/bitmapFont';
+import { HUD_FONT, bakeHudBitmapFont } from '../visual/bitmapFont';
 import { HudCache, buildHudSignature } from '../ui/HudCache';
+import { composeTempStateLabel } from '../../ui/hudSnapshot';
 import { APP_VERSION } from '../version';
 import {
   computeGeometryScale,
@@ -86,6 +93,8 @@ interface GameSceneRef {
   scene: Phaser.Scenes.ScenePlugin;
   /** 熔毁倒计时剩余秒数（温度 <95 时恒为满值 15，UI 据此判断是否显示读秒）。 */
   meltdownSecondsLeft?: number;
+  /** 当前护盾上限（点数）：护盾条按此归一，避免以固定电子数误判满盾。 */
+  shieldCapPoints?: number;
 }
 
 /** 温度状态分段（设计文档 §6.1 温度标度，色值取自 STATE_COLORS）。 */
@@ -106,10 +115,14 @@ const SHIELD_DOT_COLOR = 0xfbbf24;
 export class UIScene extends Phaser.Scene {
   private freeElectronText!: Phaser.GameObjects.Text;
   private bossNameText!: Phaser.GameObjects.Text;
-  /** 当前武器名（常驻读数，原「[武器名]」飘字的位置与语义替代）。 */
+  /** 当前武器名（换武器/进场时短暂出现，随后淡出——用户 2026-11-28：地图文字太多）。 */
   private weaponValText!: Phaser.GameObjects.Text;
-  /** 定位读数（层 · 房间）。原「事件横幅」的替代：常驻、不浮动、不淡出。 */
+  /** 定位读数（层 · 房间）：换房/换波时出现数秒后淡出，不常驻。 */
   private locationText!: Phaser.GameObjects.Text;
+  /** 定位读数上一次写入的内容：变化才重新显示并启动淡出。 */
+  private lastLocationText = '';
+  /** 武器名上一次写入的内容：变化才重新显示并启动淡出。 */
+  private lastWeaponText = '';
   /** 波次读数后缀（'波 1/2'）；非波次房间为空。与定位读数同一行，避免多一行文字。 */
   private locationSuffix = '';
   /** 哈迪斯式紧凑数值：电子数 / 模式芯片 / 右下样本负载催化 */
@@ -123,6 +136,12 @@ export class UIScene extends Phaser.Scene {
   /** 祝福图标芯片列（左缘）：菱形底 + 图标 + 等级徽标 */
   private boonChipLayer!: Phaser.GameObjects.Container;
   private boonChipKey = '';
+  /** 详情卡片层（点击左缘祝福芯片展开）。 */
+  private boonDetailLayer!: Phaser.GameObjects.Container;
+  /** 当前展开详情的祝福 id；null = 未展开。 */
+  private boonDetailId: string | null = null;
+  /** 打开详情的那颗芯片的屏幕 Y（卡片与它垂直对齐）。 */
+  private boonDetailY = 0;
   private hudRightVal = 0;
   /**
    * HUD 缓存纹理（渲染重构 M2）：静态面板部件收进一张 DynamicTexture，
@@ -144,6 +163,8 @@ export class UIScene extends Phaser.Scene {
   private thermoH = 1;
   private tempLabel!: Phaser.GameObjects.BitmapText;
   private tempStateLabel!: Phaser.GameObjects.Text;
+  /** 清房升温披露（"+N°"）：本房清空到下一房清空前显示，见 on('room') 监听。 */
+  private pacingRiseToShow: number | null = null;
   // ---- 连续血条（用户 m18021 第 4 条：外框=上限、填充=当前血量、浅色段=护盾）----
   /** 血条绘制器：动态件，不进 hudCache（DynamicTexture 只在脏时重画），每帧 clear 后重画。 */
   private hpBarGfx!: Phaser.GameObjects.Graphics;
@@ -215,6 +236,11 @@ export class UIScene extends Phaser.Scene {
   }
 
   public create(): void {
+    // 兜底：hud-mono 位图字体由 BootScene.preload 烘焙，正常路径到这里一定已就绪。
+    // 但 UIScene 的生命周期由别的场景 launch，一旦将来有人调换启动顺序（或官方模板
+    // 改成 UIScene 先起），缺字体的表现是「读数对象根本没建出来」——静默且难查。
+    // bakeHudBitmapFont 幂等，就绪时只做一次 has() 判断。
+    bakeHudBitmapFont(this);
     // UIScene 会被 LobbyScene 与 GameScene 各 launch 一次，同一实例的 create 会重复执行，
     // 而这些数组/指针字段不会随 shutdown 复位。若不显式清空，会累积上一轮已销毁的显示对象，
     // 之后 refreshDyeChips 等对其调用 setText 会因 canvas 已释放抛异常（drawImage of null），
@@ -368,19 +394,24 @@ export class UIScene extends Phaser.Scene {
       this.bossPhasePips.push(pip);
     }
 
-    // ---- 常驻读数（不是飘字）----
-    // 事件横幅已整体删除（用户 2026-10-31 第二轮：中央上部的「温度上升」等字样仍算飘字）。
-    // 定位/波次改成左上角的**常驻**读数：只在换层/换房/进下一波时改写，不淡出、不浮动。
-    this.locationText = hc.add(this.add.text(40 * s, 22 * s, '', {
+    // ---- 瞬时读数（不是飘字，也不常驻）----
+    // 用户 2026-11-28：地图上的文字太多破坏沉浸感。定位/武器名只在**变化时**出现
+    // 3~4 秒再淡出，其余时间画面里不保留这两行字；信息仍可在状态面板里查。
+    // 这两件不放进 HudCache：缓存会把 alpha 冻在盖章那一刻，淡出需要逐帧改透明度。
+    this.locationText = this.add.text(40 * s, 22 * s, '', {
       color: '#9FD8E8', fontFamily: 'monospace', fontSize: `${Math.round(13 * fs)}px`
-    }).setOrigin(0, 0).setDepth(12));
-    // 当前武器名：原「[武器名]」是出场即淡出的飘字，改成常驻小字（换武器时只脉冲不自显）。
-    this.weaponValText = hc.add(this.add.text(W / 2, H - 34 * s, '', {
+    }).setOrigin(0, 0).setDepth(12).setAlpha(0);
+    this.weaponValText = this.add.text(W / 2, H - 34 * s, '', {
       color: '#A0A0A0', fontFamily: 'monospace', fontSize: `${Math.round(14 * fs)}px`
-    }).setOrigin(0.5, 1).setDepth(12));
-    // 哈迪斯式祝福列：左缘垂直图标芯片（菱形底 + 图标 + 等级徽标）
-    this.boonChipLayer = hc.add(this.add.container(0, 0).setDepth(12));
+    }).setOrigin(0.5, 1).setDepth(12).setAlpha(0);
+    // 哈迪斯式祝福列：左缘垂直图标芯片（菱形底 + 图标 + 等级徽标）。
+    // **不进 HudCache**：芯片现在可点击展开详情（用户 2026-11-29），
+    // 而 HudCache 会把成员移出显示列表（见 HudCache 注释「交互件必须留在缓存外」），
+    // 移出后没有 hit area 参与命中测试，点击永远不会触发。
+    this.boonChipLayer = this.add.container(0, 0).setDepth(12);
     this.boonChipKey = '';
+    // 详情卡片层：比芯片高一层，点击芯片时显示名称/学派/等级/效果描述。
+    this.boonDetailLayer = this.add.container(0, 0).setDepth(13);
     // 哈迪斯式右下数值行：样本 ◆ / 负载 ▲ / 催化 ✦（右对齐链，图标+数值）
     this.sampleValText = hc.add(this.add.bitmapText(this.hudRightVal, H - 22 * s, HUD_FONT, '', Math.round(14 * fs))
       .setOrigin(1, 1).setDepth(12).setTint(0xfde047));
@@ -433,7 +464,13 @@ export class UIScene extends Phaser.Scene {
         this.pulseHud('electron', data.delta > 0 ? 1 : -1);
       }),
       // 房间清空：出口解锁——出口本身由屏幕外指示器（菱形）与门的常驻光带表达。
-      on('room', () => {
+      on('room', (payload) => {
+        const data = payload as { type?: string; pacingRise?: number };
+        // 清房升温披露：仅当本次清房带回实际升温时记录并显示 +N°；
+        // 其它 room 事件（新房间开始）清空，使披露只持续到下一次清房。
+        this.pacingRiseToShow = data?.type === 'cleared' && typeof data.pacingRise === 'number'
+          ? data.pacingRise
+          : null;
         this.pulseHud('sample');
       }),
       // 房间/波次横幅：改写成左上角常驻定位读数（见 locationText），
@@ -460,6 +497,11 @@ export class UIScene extends Phaser.Scene {
       this.unlisten.forEach((off) => off());
       this.unlisten = [];
       this.scale.off(Phaser.Scale.Events.RESIZE, this.onGameResize, this);
+      // #101：共享触屏状态不属于本场景，关闭时必须整体中立化，
+      // 否则新 Lobby/Game 场景会沿用旧方向/攻击按住并补发旧的单次动作。
+      // 注意：SLEEP/PAUSE 不触发 SHUTDOWN；当前没有任何地方 sleep/pause UIScene，
+      // 若将来新增休眠路径，必须在这里同步中立化。
+      resetMobileInput();
     });
     this.buildTouchControls();
     this.setTouchControlsVisible(persistentTouchEnabled);
@@ -481,6 +523,11 @@ export class UIScene extends Phaser.Scene {
       this.time.delayedCall(3000, showHud);
       this.unlisten.push(() => {
         this.game.events.off('cr-reveal-hud', showHud);
+        // 光靠复位相机不够：__introHudHold 是跨场景的全局标记，留着 true 的话
+        // 下一块 HUD（战斗/重开的大厅）会再次走进「先隐形等揭幕」分支，
+        // 而那个场景根本不会收到大厅的 cr-reveal-hud，只能等 3 秒兜底 timer ——
+        // 玩家在这段时间里看不到血条与读数。这里一并清掉。
+        introFlags.__introHudHold = false;
         // SHUTDOWN 时相机已随场景销毁，这里只是兜底复位，必须容错
         this.cameras?.main?.setAlpha(1);
       });
@@ -550,11 +597,22 @@ export class UIScene extends Phaser.Scene {
     const chargeCapacity = Math.max(1, gameState.chargeCapacity);
     const chargeRatio = Phaser.Math.Clamp(gameState.charge / chargeCapacity, 0, 1);
     const hpFillColor = chargeRatio > 0.55 ? STATE_COLORS.tempCold : chargeRatio > 0.28 ? STATE_COLORS.tempOverheat : STATE_COLORS.tempMeltdown;
+    // §2.1 电子态 + GameScene 运行时引用先算：护盾条要按「当前上限」归一，cap 随装备/遗物变化
+    const es = describeElectronState(
+      gameState.valence,
+      gameState.maxValence,
+      gameState.freeElectrons,
+      gameState.maxFreeElectrons,
+      gameState.temperature >= P.overload.tempThreshold
+    );
+    const gsRef = this.scene.get('GameScene') as unknown as GameSceneRef | null;
+    const shieldCap = Math.max(0, gsRef?.shieldCapPoints ?? computeShieldCap(P.shield.baseMax, 0, 0, es.shieldBonusPct));
     const geo = computeHealthBarGeometry({
       total: playerTotalCharge(),
       max: maxValence * chargeCapacity,
       maxValence,
-      shieldElectrons: Math.max(0, Math.floor(gameState.shieldElectrons)),
+      shieldCharge: Math.max(0, gameState.shieldCharge),
+      shieldCap,
       scale: this.s,
       maxFrameW: this.barMaxW
     });
@@ -578,19 +636,12 @@ export class UIScene extends Phaser.Scene {
     }
     setTextSafe(this.electronValText, `${gameState.freeElectrons}/${gameState.maxFreeElectrons}`);
     // §2.1 电子态：把真实生效的修正直接写出来，避免玩家只能靠猜
-    const es = describeElectronState(
-      gameState.valence,
-      gameState.maxValence,
-      gameState.freeElectrons,
-      gameState.maxFreeElectrons,
-      gameState.temperature >= BALANCE.overload.tempThreshold
-    );
     const parts: string[] = [];
     if (es.damageMult > 1) parts.push(`伤害 ×${es.damageMult.toFixed(2)}`);
     if (es.moveSpeedBonus > 0) parts.push(`移速 +${es.moveSpeedBonus}%`);
     if (es.cdReduction > 0) parts.push(`冷却 -${es.cdReduction}%`);
     if (es.shieldBonusPct > 0) parts.push(`护盾上限 +${es.shieldBonusPct}%`);
-    if (es.overloaded) parts.push(`过载 ${BALANCE.overload.selfDamagePerSec}/s（温度超限 · 还原态降温解除）`);
+    if (es.overloaded) parts.push(`过载 ${P.overload.selfDamagePerSec}/s（温度超限 · 还原态降温解除）`);
     // 过载/濒死仅以颜色告警，细节在状态面板
     setColorSafe(this.electronValText, es.overloaded ? '#FF5C7A' : es.overOxidized ? '#FF4D6D' : '#FFFFFF');
     setTextSafe(this.modeChipText, gameState.mode === 'oxidized' ? '◆ 氧化' : '◆ 还原');
@@ -620,16 +671,17 @@ export class UIScene extends Phaser.Scene {
 
     if (textDue) setTextSafe(this.tempLabel, `${Math.round(gameState.temperature)}°`);
     setColorSafe(this.tempLabel, tempState.color);
-    // 熔毁读秒（Hades 复盘 P1-8）：把剩余秒数直接写进状态标签本身，不新建 Text、
-    // 不动布局 —— 移动端温度计下方的空间是按「一行状态文字」预留的，多加一行会压到按钮组。
-    if (textDue) setTextSafe(this.tempStateLabel, tempState.label);
     let tempStateColor = tempState.color;
-    const gsRef = this.scene.get('GameScene') as unknown as GameSceneRef | null;
     const meltdownLeft = gsRef?.meltdownSecondsLeft;
-    if (gameState.temperature >= 95 && typeof meltdownLeft === 'number') {
-      if (textDue) setTextSafe(this.tempStateLabel, `${tempState.label} ${Math.max(0, meltdownLeft).toFixed(1)}s`);
-      // 最后 3s 转白：读作"马上就要炸了"
-      if (meltdownLeft <= 3) tempStateColor = '#FFFFFF';
+    const meltdownText = gameState.temperature >= 95 && typeof meltdownLeft === 'number'
+      ? `${tempState.label} ${Math.max(0, meltdownLeft).toFixed(1)}s`
+      : null;
+    const pacingText = this.pacingRiseToShow !== null ? `+${this.pacingRiseToShow}°` : null;
+    // 状态标签用合成函数：熔毁优先且互斥，否则追加清房升温 +N°。
+    if (textDue) setTextSafe(this.tempStateLabel, composeTempStateLabel(tempState.label, meltdownText, pacingText));
+    // 最后 3s 转白：读作"马上就要炸了"
+    if (gameState.temperature >= 95 && typeof meltdownLeft === 'number' && meltdownLeft <= 3) {
+      tempStateColor = '#FFFFFF';
     }
     setColorSafe(this.tempStateLabel, tempStateColor);
     if (gameState.temperature >= 80) {
@@ -664,7 +716,7 @@ export class UIScene extends Phaser.Scene {
     setTextSafe(this.modeChipText, gameState.mode === 'oxidized' ? '◆ 氧化' : '◆ 还原');
     setColorSafe(this.modeChipText, gameState.mode === 'oxidized' ? '#FF8A4C' : '#FDE047');
     // 过载/濒死仅以颜色告警
-    const esHud = describeElectronState(gameState.valence, gameState.maxValence, gameState.freeElectrons, gameState.maxFreeElectrons, gameState.temperature >= BALANCE.overload.tempThreshold);
+    const esHud = describeElectronState(gameState.valence, gameState.maxValence, gameState.freeElectrons, gameState.maxFreeElectrons, gameState.temperature >= P.overload.tempThreshold);
     setColorSafe(this.electronValText, esHud.overloaded ? '#FF5C7A' : esHud.overOxidized ? '#FF4D6D' : '#FFFFFF');
     const theme = ROOM_THEMES[gameState.currentRoomType];
     const layerStr = gameState.currentRoomType === 'finalBoss' ? '最终决战' : getLayerName(gameState.layer);
@@ -676,8 +728,18 @@ export class UIScene extends Phaser.Scene {
     // 有重叠字符」）。判据与调试叠层的「战斗 / 大厅」一致：GameScene 不 active 即大厅。
     const battleActive = (this.scene.get('GameScene') as Phaser.Scene | null)?.scene?.isActive() === true;
     if (textDue) {
-      setTextSafe(this.locationText, battleActive ? (this.locationSuffix ? `${loc}  ${this.locationSuffix}` : loc) : '');
-      setTextSafe(this.weaponValText, battleActive ? `[${getWeapon(gameState.currentWeapon).name}]` : '');
+      const locText = battleActive ? (this.locationSuffix ? `${loc}  ${this.locationSuffix}` : loc) : '';
+      if (locText !== this.lastLocationText) {
+        this.lastLocationText = locText;
+        setTextSafe(this.locationText, locText);
+        if (locText) this.flashLocationReadout();
+      }
+      const weaponText = battleActive ? `[${getWeapon(gameState.currentWeapon).name}]` : '';
+      if (weaponText !== this.lastWeaponText) {
+        this.lastWeaponText = weaponText;
+        setTextSafe(this.weaponValText, weaponText);
+        if (weaponText) this.flashWeaponReadout();
+      }
     }
     // 小地图只用图标：层名/房间文字已删（纯图标 + 颜色语义）
 
@@ -687,14 +749,26 @@ export class UIScene extends Phaser.Scene {
       if (chipKey !== this.boonChipKey) {
         this.boonChipKey = chipKey;
         this.boonChipLayer.removeAll(true);
+        // 芯片列表变了：上一次展开的详情可能指向已不存在的祝福，关掉重画。
+        if (this.boonDetailId && !gameState.equippedBoons.some((b) => b.id === this.boonDetailId)) {
+          this.boonDetailId = null;
+        }
         let cy = 150 * this.s;
         const cx = 34 * this.s;
         for (const b of gameState.equippedBoons) {
           const def = getBoonDef(b.id);
           const color = def ? SCHOOL_COLORS[def.school].light : '#67e8f9';
           const tintColor = Phaser.Display.Color.HexStringToColor(color).color;
+          const chipY = cy;
           const bg = this.add.rectangle(cx, cy, 30 * this.s, 30 * this.s, 0x0b1e2d, 0.85)
             .setAngle(45).setStrokeStyle(2, tintColor, 0.95);
+          // 点击展开/收起详情（用户 2026-11-29）。命中区用旋转后的菱形外接正方形，
+          // 比精确菱形宽容一点：芯片只有 30 设计像素，手机上按不准会直接漏点。
+          bg.setInteractive(new Phaser.Geom.Rectangle(0, 0, 30 * this.s, 30 * this.s), Phaser.Geom.Rectangle.Contains)
+            .on('pointerdown', (_pointer: Phaser.Input.Pointer, _x: number, _y: number, ev: Phaser.Types.Input.EventData) => {
+              ev?.stopPropagation?.();
+              this.toggleBoonDetail(b.id, chipY);
+            });
           // 图标必须用**烘焙纹理**，不能 add.text(b.icon)：
           // b.icon 是图标名（'vitality' / 'schoolH' 这类技术键名），
           // 当文字渲染时左缘就会直接印出英文键名。
@@ -720,6 +794,8 @@ export class UIScene extends Phaser.Scene {
           this.boonChipLayer.add(parts);
         }
       }
+      // 详情卡片的生命周期：只在需要时重建（芯片重建后也要跟一次，位置可能变）
+      if (this.boonDetailId) this.renderBoonDetail();
     }
 
     // ---- HUD 缓存的脏标记：签名比对（见 fx 上方 HudCache 注释）----
@@ -729,7 +805,7 @@ export class UIScene extends Phaser.Scene {
     const sig = buildHudSignature({
       charge: gameState.charge,
       chargeCapacity: gameState.chargeCapacity,
-      shieldElectrons: gameState.shieldElectrons,
+      shieldCharge: gameState.shieldCharge,
       valence: gameState.valence,
       maxValence: gameState.maxValence,
       freeElectrons: gameState.freeElectrons,
@@ -887,18 +963,18 @@ export class UIScene extends Phaser.Scene {
     const disp = this.children?.list.length ?? 0;
     const twMgr = (game && game.scene && (game.scene as unknown as { tweens?: { getTweens?: () => unknown[] } }).tweens) || null;
     const twCount = twMgr?.getTweens?.().length ?? 0;
-    // 供给诊断（天玑 9400 报告）：supply=原始 rAF 频率 / step=实际步进频率。
-    // supply≈step 且都低 → 步进成本（游戏/GPU）；supply 高 step 低 → 分频；
-    // supply 本身低 → 平台供给（面板档/合成器）。
-    const pacer = (window as unknown as { __framePacer?: { rafFps: number; stepFps: number } }).__framePacer;
-    const supply = pacer ? `\n供给 ${pacer.rafFps.toFixed(0)} · 步进 ${pacer.stepFps.toFixed(0)}` : '';
+    // 限帧读数：战斗由 Phaser TimeStep.fpsLimit 限制（0 = 无上限），大厅恒 0。
+    // 2026-11-28 移除自定义分频后，不再有「供给 / 步进」拆分——
+    // 那套分频已不存在，直接读引擎的限帧值更不容易误读。
+    const fpsLimit = this.game.loop.fpsLimit;
+    const cap = ` · 限帧 ${fpsLimit > 0 ? fpsLimit : '无'}`;
     // 纹理降级计数：>0 时把最后一个 key 也打出来，一次截图即可定位缺哪张图。
     const degraded = degradedTextureKeys();
     setTextSafe(
       this.devOverlayText,
       `FPS ${afps}/${ufps} · ${active}\n敌 ${alive} · Boss ${boss}\n` +
       `粒子 ${poolSize} · 碰撞箱 ${hitbox}\n` +
-      `对象 ${disp} · tween ${twCount}\n种子 ${seed} · v${APP_VERSION}` + supply +
+      `对象 ${disp} · tween ${twCount}\n种子 ${seed} · v${APP_VERSION}` + cap +
       (degraded.length > 0
         ? `\n纹缺 ${degraded.length}: ${degraded[degraded.length - 1]}`
         : '')
@@ -913,66 +989,78 @@ export class UIScene extends Phaser.Scene {
     const view = cam.worldView;
     const W = this.scale.width;
     const H = this.scale.height;
-    const cx = W / 2;
-    const cy = H / 2;
-    const margin = 44;
-    const maxX = W - margin;
-    const maxY = H - margin;
+    const margin = INDICATOR_MARGIN;
 
-    const plot = (wx: number, wy: number, color: number, size: number, diamond: boolean, alpha: number): void => {
-      if (view.contains(wx, wy)) return;
-      const dx = wx - view.centerX;
-      const dy = wy - view.centerY;
-      const ang = Math.atan2(dy, dx);
-      const cos = Math.abs(Math.cos(ang)) < 1e-4 ? 1e-4 : Math.abs(Math.cos(ang));
-      const sin = Math.abs(Math.sin(ang)) < 1e-4 ? 1e-4 : Math.abs(Math.sin(ang));
-      const t = Math.min((maxX - cx) / cos, (maxY - cy) / sin);
-      const ex = cx + Math.cos(ang) * t;
-      const ey = cy + Math.sin(ang) * t;
-      this.indicatorGfx.fillStyle(color, alpha);
+    /**
+     * 画一条指示。
+     *
+     * **这里只能拿规划好的结果，不许再算一次。** 旧实现是 `plot(ind.x, ind.y, spec)`
+     * 然后在 plot 里又跑一遍 `clampToScreenEdge(wx, wy, view, …)` 和
+     * `atan2(wy - 视野中心, wx - 视野中心)` —— 而 `ind.x/ind.y` 已经是**屏幕**坐标，
+     * 于是「屏幕坐标 − 世界坐标中心的差」被当成世界方向去求角度，箭头方向整体跑偏；
+     * 位置也被 clamp 了第二次（越靠近角的越偏）。方向由 planOffscreenIndicators 在
+     * 世界坐标系里算好随结果一起给出（`ind.angle`）。
+     */
+    const plot = (ind: ScreenIndicator): void => {
+      const { x, y, spec } = ind;
+      const ang = ind.angle;
+      const { size, diamond } = spec;
+      this.indicatorGfx.fillStyle(spec.color, spec.alpha);
+      this.indicatorGfx.save();
+      this.indicatorGfx.translateCanvas(x, y);
       if (diamond) {
-        this.indicatorGfx.save();
-        this.indicatorGfx.translateCanvas(ex, ey);
+        // 方块转 45° 读作菱形（形状不表达方向，方向由位置表达）
         this.indicatorGfx.rotateCanvas(ang + Math.PI / 4);
         this.indicatorGfx.fillRect(-size, -size, size * 2, size * 2);
-        this.indicatorGfx.restore();
       } else {
-        this.indicatorGfx.save();
-        this.indicatorGfx.translateCanvas(ex, ey);
         this.indicatorGfx.rotateCanvas(ang);
-        this.indicatorGfx.fillTriangle(size * 1.4, 0, -size * 0.8, -size, -size * 0.8, size);
-        this.indicatorGfx.restore();
+        this.indicatorGfx.fillTriangle(
+          size * P.indicator.arrowTip, 0,
+          -size * P.indicator.arrowTail, -size,
+          -size * P.indicator.arrowTail, size
+        );
       }
-      this.indicatorGfx.lineStyle(1.5, 0xffffff, alpha * 0.5);
+      this.indicatorGfx.restore();
       if (diamond) {
+        this.indicatorGfx.lineStyle(P.indicator.strokeWidth, 0xffffff, spec.alpha * P.indicator.strokeAlphaFactor);
         this.indicatorGfx.save();
-        this.indicatorGfx.translateCanvas(ex, ey);
+        this.indicatorGfx.translateCanvas(x, y);
         this.indicatorGfx.rotateCanvas(ang + Math.PI / 4);
         this.indicatorGfx.strokeRect(-size, -size, size * 2, size * 2);
         this.indicatorGfx.restore();
       }
     };
 
-    let drawn = 0;
+    // 候选收集：可见性与类别预算都在纯函数里统一判定（敌 → Boss → 门 →
+    // 祝福 → 掉落 → 撤离，后者只占剩余预算）。门的颜色随房间主题，故记在候选上。
+    const candidates: IndicatorCandidate[] = [];
     for (const enemy of gs.enemies) {
-      if (drawn >= 14) break;
-      if (!enemy.view.visible) continue;
-      plot(enemy.view.x, enemy.view.y, 0xff5c7a, 7, false, 0.75);
-      drawn += 1;
+      if (enemy.view.visible) candidates.push({ kind: 'enemy', x: enemy.view.x, y: enemy.view.y });
     }
     if (gs.boss && gs.boss.view.visible) {
-      plot(gs.boss.view.x, gs.boss.view.y, 0xc084fc, 12, false, 0.95);
+      candidates.push({ kind: 'boss', x: gs.boss.view.x, y: gs.boss.view.y });
     }
     for (const door of gs.roomDoors) {
-      const theme = ROOM_THEMES[door.target.type];
-      plot(door.x, door.y, theme.boundary, 8, true, 0.85);
+      candidates.push({ kind: 'door', x: door.x, y: door.y, color: ROOM_THEMES[door.target.type].boundary });
     }
-    // 祝福交互点（用户 m05393）：与出口门同源的屏外指示。
-    // 用金色三角而不是菱形——形状区分「可拾取」与「可离开」，
-    // 颜色沿用祝福卡片的金色（0xfde047），玩家不用读文字也知道往哪走。
+    // 祝福交互点（用户 m05393）：金色三角而不是菱形——形状区分「可拾取」与「可离开」。
     if (gs.boonPickup && gs.boonPickup.glow.visible) {
-      plot(gs.boonPickup.glow.x, gs.boonPickup.glow.y, 0xfde047, 9, false, 0.92);
+      candidates.push({ kind: 'boon', x: gs.boonPickup.glow.x, y: gs.boonPickup.glow.y });
     }
+    // 装备掉落与撤离点：屏外也要有方向感，否则搜打撤里容易漏掉有东西的房间。
+    const gsGame = this.scene.get('GameScene') as unknown as {
+      extractZonePoint?: { x: number; y: number } | null;
+      gearDropPoints?: ReadonlyArray<{ x: number; y: number }>;
+    };
+    for (const drop of gsGame.gearDropPoints ?? []) {
+      candidates.push({ kind: 'gearDrop', x: drop.x, y: drop.y });
+    }
+    const extract = gsGame.extractZonePoint ?? null;
+    if (extract) {
+      candidates.push({ kind: 'extraction', x: extract.x, y: extract.y });
+    }
+
+    for (const ind of planOffscreenIndicators(candidates, view, W, H, margin)) plot(ind);
   }
 
   /**
@@ -983,6 +1071,73 @@ export class UIScene extends Phaser.Scene {
    * 只有「定位类」文本（层·房间 / 波次）进这里；事件类（通关、清空、Boss 击败）
    * 一律只走 pulseHud，不写字——否则一句话会把当前定位覆盖掉。
    */
+  /**
+   * 左缘祝福芯片点击：展开/收起详情卡片（用户 2026-11-29「增加左侧祝福图标点击可展开
+   * 显示详细信息」）。再点同一颗收起；点另一颗切换。卡片内容取自祝福定义本身
+   * （名称/学派/稀有度/槽位 + 当前等级的实际数值描述），不引入第二份文案。
+   */
+  private toggleBoonDetail(id: string, chipY: number): void {
+    this.boonDetailId = this.boonDetailId === id ? null : id;
+    this.boonDetailY = chipY;
+    this.renderBoonDetail();
+  }
+
+  /** 重画详情卡片（`boonDetailId` 为空时只清空）。 */
+  private renderBoonDetail(): void {
+    this.boonDetailLayer.removeAll(true);
+    const id = this.boonDetailId;
+    if (!id) return;
+    const entry = gameState.equippedBoons.find((b) => b.id === id);
+    const def = entry ? getBoonDef(id) : null;
+    if (!entry || !def) {
+      this.boonDetailId = null;
+      return;
+    }
+    const s = this.s;
+    const school = SCHOOL_COLORS[def.school];
+    const tint = Phaser.Display.Color.HexStringToColor(school.light).color;
+    const level = entry.level;
+    // 数值按当前等级换算：描述里的 {n}/{pct} 用这一级的实际值填，避免显示基础数值
+    const value = boonRarityValue(def, level);
+    const weaponType = getWeapon(gameState.currentWeapon).type;
+    const source = def.weaponDesc?.[weaponType] ?? def.desc;
+    let desc = source
+      .replace(/\{n\}/g, String(Math.round(value)))
+      .replace(/\{pct\}/g, String(Math.round(value)));
+    if (def.id === 'c-sp-fortify') desc = desc.replace(/\{v\}/g, String(value * 80));
+
+    const padX = 12 * s;
+    const padY = 9 * s;
+    const width = Math.min(244 * s, this.scale.width * 0.58);
+    const title = this.add.text(padX, padY, level > 0 ? `${def.name} · Lv.${level + 1}` : def.name, {
+      color: school.light, fontFamily: 'monospace',
+      fontSize: `${Math.round(14 * s)}px`, fontStyle: 'bold'
+    }).setOrigin(0, 0);
+    const meta = this.add.text(padX, padY + title.height + 3 * s,
+      `${SCHOOL_NAMES[def.school]} · ${RARITY_LABELS[def.rarity]} · ${SLOT_NAMES[def.slot]}`, {
+        color: '#8FA8B8', fontFamily: 'monospace', fontSize: `${Math.round(10 * s)}px`
+      }).setOrigin(0, 0);
+    const body = this.add.text(padX, 0, desc, {
+      color: '#D7E6EF', fontFamily: 'monospace', fontSize: `${Math.round(11 * s)}px`,
+      lineSpacing: Math.round(3 * s), wordWrap: { width: width - padX * 2 }
+    }).setOrigin(0, 0);
+    body.setY(meta.y + meta.height + 5 * s);
+    const height = body.y + body.height + padY;
+    const bg = this.add.rectangle(0, 0, width, height, 0x061620, 0.94)
+      .setOrigin(0, 0).setStrokeStyle(1.5, tint, 0.9);
+    // 位置：芯片右缘起、垂直居中于被点的芯片，并夹在屏幕内
+    const cardX = 34 * s + 22 * s + 10 * s;
+    // 上界让开左上角的定位读数（40*s,22*s 起的两行），否则卡片会压住「层·房间 / 波次」。
+    const minY = 60 * s;
+    const cardY = Phaser.Math.Clamp(
+      this.boonDetailY - height / 2,
+      minY,
+      Math.max(minY, this.scale.height - height - 8 * s)
+    );
+    const card = this.add.container(cardX, cardY, [bg, title, meta, body]);
+    this.boonDetailLayer.add(card);
+  }
+
   private setLocation(text: string): void {
     // 波次横幅形如「第 2/3 波 · 还原层」：只取「波」这一段做后缀，层·房间由 refresh() 每帧给出。
     // 旧写法依赖前缀 ⚡（emoji，用户 m04367 已清掉），改为按「第 N/M 波」解析。
@@ -1030,19 +1185,44 @@ export class UIScene extends Phaser.Scene {
     }
   }
 
-  /** 换武器：常驻武器名读数脉冲一次（原为出场即淡出的「[武器名]」飘字）。 */
+  /** 换武器：武器名短暂出现并淡出（用户 2026-11-28：不再常驻）。 */
   private flashWeaponName(): void {
     const w = getWeapon(gameState.currentWeapon);
-    setTextSafe(this.weaponValText, `[${w.name}]`);
-    this.tweens.killTweensOf(this.weaponValText);
-    this.weaponValText.setAlpha(1);
+    this.lastWeaponText = `[${w.name}]`;
+    setTextSafe(this.weaponValText, this.lastWeaponText);
+    this.flashWeaponReadout();
     this.tweens.add({
       targets: this.weaponValText,
       scale: { from: 1.12, to: 1 },
       duration: 160,
       ease: 'Sine.out',
-      onUpdate: () => this.hudCache.markDirty(),
-      onComplete: () => { this.weaponValText.setScale(1); this.hudCache.markDirty(); }
+      onComplete: () => this.weaponValText.setScale(1)
+    });
+  }
+
+  /** 定位读数：换层/换房/进波时出现 4.2s，然后淡出。 */
+  private flashLocationReadout(): void {
+    this.tweens.killTweensOf(this.locationText);
+    this.locationText.setAlpha(1);
+    this.tweens.add({
+      targets: this.locationText,
+      alpha: 0,
+      delay: 4200,
+      duration: 700,
+      ease: 'Sine.in'
+    });
+  }
+
+  /** 武器名：进场/换武器时出现 3s，然后淡出。 */
+  private flashWeaponReadout(): void {
+    this.tweens.killTweensOf(this.weaponValText);
+    this.weaponValText.setAlpha(1);
+    this.tweens.add({
+      targets: this.weaponValText,
+      alpha: 0,
+      delay: 3000,
+      duration: 600,
+      ease: 'Sine.in'
     });
   }
 
@@ -1100,12 +1280,24 @@ export class UIScene extends Phaser.Scene {
       .setDepth(21);
     this.touchControls.push(this.joystickBase, this.joystickThumb);
 
+    // 点空白处收起祝福详情。判据用命中测试而不是「谁先跑」的守卫标记：
+    // 指针下压着任何 HUD 交互件（芯片/触控按钮）就交给它们处理，否则视为点空白。
+    // （先后顺序守卫踩过坑：芯片 handler 若在场景 handler 之后跑，标记会留到下一次点击。）
+    this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+      if (!this.boonDetailId) return;
+      if (this.input.hitTestPointer(pointer).length > 0) return;
+      this.boonDetailId = null;
+      this.renderBoonDetail();
+    });
     this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
       if (!pointer.wasTouch) return;
       if (!persistentTouchEnabled) {
         persistentTouchEnabled = true;
         this.setTouchControlsVisible(true);
       }
+      // 落在 HUD 交互件（祝福芯片/触控按钮）上的按下不算摇杆：芯片在左缘，
+      // 正好落在摇杆区内，不拦的话点开详情的同时角色会往左走（用户 2026-11-29）。
+      if (this.input.hitTestPointer(pointer).length > 0) return;
       if (pointer.x < layout.joystickZoneRight && this.joystickPointerId === -1) {
         this.joystickPointerId = pointer.id;
         this.updateJoystick(pointer);

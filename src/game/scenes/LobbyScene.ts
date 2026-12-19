@@ -6,12 +6,13 @@ import { getVisualProfile } from '../visual/quality';
 import { projectXZ, depthFromXZ } from '../utils/projection';
 import { isometricLatticeSegments } from '../world/lattice';
 import { mobileInput, resetQueuedActions } from '../input/mobileInput';
-import { computeUiScale, currentViewportMetrics, isTouchDevice } from '../ui/uiScale';
+import { computeFontScale, computeUiScale, currentViewportMetrics, designPxForCssPx, isTouchDevice, minReadableCssPx } from '../ui/uiScale';
 import { SCENE_TRANSITION } from '../../ui/motion';
+import { curtainUp } from '../../ui/sceneCurtain';
 import { TutorialController } from '../tutorial/TutorialController';
 import { BgmManager } from '../utils/BgmManager';
 import { FONT_STACK } from '../visual/fontStack';
-import { hudPlacement } from '../visual/hudSpace';
+import { hudPlacement, hudStackedLineY } from '../visual/hudSpace';
 import { LightPool, PLAYER_LIGHT_POOL, createLightPoolTexture } from '../visual/LightPool';
 import { WorldPostFx } from '../visual/WorldPostFx';
 import { contactShadow } from '../visual/AoBaker';
@@ -54,8 +55,10 @@ interface LobbyPoint {
 
 export class LobbyScene extends Phaser.Scene {
   private bgm: BgmManager | null = null;
-  /** UI 缩放：移动端屏幕小、PPI 高，等比缩放后文字不可读，需按 CSS 像素密度补偿放大。 */
+  /** UI 几何缩放：只作用于布局（间距、面板占位），**不决定字号**（见 uiScale.computeUiScale）。 */
   private uiScale = 1;
+  /** 字号缩放因子：只作用于文字，与 uiScale 分离；口径同 GameScene（uiScale.computeFontScale）。 */
+  private fontScale = 1;
   /** create 时的内部分辨率：用于判断 resize 是否真的改变了比例（FIT 窗口缩放不算） */
   private createdW = 0;
   private createdH = 0;
@@ -120,23 +123,16 @@ export class LobbyScene extends Phaser.Scene {
     this.cameras.main.setBackgroundColor('#071522');
     this.physics.world.setBounds(0, 0, this.worldWidth, this.worldHeight);
     this.drawIsometricGrid();
-    // 先算缩放：任何创建文本的调用都依赖 this.uiScale。
+    // 先算缩放：文本字号走 this.fontScale，this.uiScale 只管布局（间距、hudPlacement 坐标）。
     // 真实缺陷：这两个值原先在 createInteractionPoints() **之后**才赋值，
     // 于是交互点标签读到的是初始值 1，字号补偿对它们完全不生效
     // （表现为「别的字变大了、地上的标签还是很小」）。
     this.computeScales();
 
-    // 【帧率策略 2026-10-25 修订（用户指令）】大厅目标 60fps 写成限制，确保稳定。
-    // 实现走 FramePacer（visual/FramePacer.ts）的确定性分频：每 2 个 rAF 拍
-    // 步进一次 = 稳定 60fps 呈现。不用 setFPSLimit——它的累加器+取模在
-    // 120Hz rAF 网格上锁 60 会产生 2 拍/3 拍翻转与拍频抖动（实测
-    // p90 24.8ms、~18% 超 16.7，偏置限制值也救不回来）。
-    // 余量原则（用户定）：无限制态帧率须高于目标——大厅未受限 ≈115fps ✓。
-    // 大厅帧上限 = min(60, 设置帧上限)（用户 2026-10-25：统一 60，设置低于 60 时跟随）
-    const pacer = (window as unknown as { __framePacer?: { setCapFps(fps: number): void } }).__framePacer;
-    // 无上限（0）在大厅也收敛到 60：大厅只需 60，省电且与过场动画节奏一致。
-    const lobbyCap = getSettings().frameCap;
-    pacer?.setCapFps(lobbyCap === 0 ? 60 : Math.min(60, lobbyCap));
+    // 【帧率策略 2026-11-28 三轮修订（用户指令）】大厅与战斗共用同一帧上限：
+    // 直接应用设置档位（30/45/60/90/120，0 = 无上限），不再有「大厅 ≤60」的夹取，
+    // 也不再有「战斗限帧带进大厅」的问题——两处读的是同一个设置值。
+    this.game.loop.setFPSLimit(getSettings().frameCap);
 
     this.drawDiamondBoundary();
     this.createAtmosphere();
@@ -176,19 +172,39 @@ export class LobbyScene extends Phaser.Scene {
       this.tutorial = null;
     });
     const hudStart = this.children.list.length;
-    this.prompt = this.add.text(this.cx, this.worldHeight - 60, '', {
-      color: '#FDE047', fontFamily: FONT_STACK, fontSize: `${Math.round(20 * this.uiScale)}px`
-    }).setOrigin(0.5).setDepth(9999);
+    // 交互提示必须钉在屏幕上：原实现放在世界坐标 (cx, worldHeight-60)，相机跟随玩家后
+    // 几乎永远在视野外，等于没有提示。地图站名改成「靠近才出现」之后，这条提示是
+    // 玩家识别交互点的唯一文字，必须真的可见。
+    // 名称提示同样自适应（用户 2026-11-28）：目标是屏幕上约 13.5 CSS px，
+    // 再按 designPxForCssPx 反算当前分辨率下的字号；物理解读下限兜底。
+    // 这条提示已用 setScale(1/zoom) 抵消相机放大，所以换算不再乘 zoom。
+    // 交互提示改为「从物体上方显示」（用户 2026-11-29：大厅文字提示和战斗地图保持一致）：
+    // 不再钉在屏幕底部，而是挂在最近交互站点头顶——与战斗地图 StationView 标签同一条规则。
+    // 世界内文字跟随站点移动，字号仍走 fontScale（与 station.label 同一套换算）。
+    const promptMetrics = currentViewportMetrics(this.scale.width, this.scale.height, isTouchDevice());
+    const promptCss = Math.max(13.5, promptMetrics.touch ? minReadableCssPx(promptMetrics) : 0);
+    this.prompt = this.add.text(0, 0, '', {
+      color: '#FDE047', fontFamily: FONT_STACK,
+      fontSize: `${Math.round(designPxForCssPx(promptMetrics, promptCss))}px`,
+      letterSpacing: Math.max(1, Math.round(designPxForCssPx(promptMetrics, 0.8)))
+    }).setOrigin(0.5, 1).setDepth(9999);
     // 大厅左上角场景名与操作说明。位置必须过 hudPlacement()：本场景相机是放大的
     // （cameraZoomFor ≈1.22），scrollFactor(0) 只抵消滚动不抵消缩放，直接按屏幕
     // 坐标摆会在真机上被推到画面外（用户 m05393：左上角文字被裁掉）。
     const titleHud = hudPlacement(this, 40 * this.uiScale, 40 * this.uiScale);
-    this.add.text(titleHud.x, titleHud.y, '反应站 / LOBBY', {
-      color: '#FFFFFF', fontFamily: FONT_STACK, fontSize: `${Math.round(24 * this.uiScale)}px`
+    const titleText = this.add.text(titleHud.x, titleHud.y, '反应站 / LOBBY', {
+      color: '#FFFFFF', fontFamily: FONT_STACK, fontSize: `${Math.round(24 * this.fontScale)}px`
     }).setScale(titleHud.scale).setDepth(9999).setScrollFactor(0);
-    const hintHud = hudPlacement(this, 40 * this.uiScale, 78 * this.uiScale);
+    // 第二行的纵向位置必须跟随第一行的实际行盒：字号走 fontScale（触屏最大 2.4×），
+    // 若间距仍固定 38*uiScale，字长大而间距不变，两行就叠在一起（#80 reviewer）。
+    // 间距统一走 hudStackedLineY()，与战斗 HUD 共用同一实现（桌面回退 38*uiScale，逐像素不变）。
+    const hintHud = hudPlacement(
+      this,
+      40 * this.uiScale,
+      hudStackedLineY(40 * this.uiScale, this.uiScale, titleText.height),
+    );
     this.add.text(hintHud.x, hintHud.y, isTouchDevice() ? '摇杆移动　E 交互' : 'WASD 移动　E 交互', {
-      color: '#67E8F9', fontFamily: FONT_STACK, fontSize: `${Math.round(16 * this.uiScale)}px`
+      color: '#67E8F9', fontFamily: FONT_STACK, fontSize: `${Math.round(16 * this.fontScale)}px`
     }).setScale(hintHud.scale).setDepth(9999).setScrollFactor(0);
     this.worldPostFx = new WorldPostFx(this, () => this.syncLighting());
     if (this.revealPending) {
@@ -203,6 +219,11 @@ export class LobbyScene extends Phaser.Scene {
       // 对上 fadeOut(900, 10,14,26)，两端颜色差一档）。
       this.cameras.main.fadeIn(SCENE_TRANSITION.in, SCENE_TRANSITION.color.r, SCENE_TRANSITION.color.g, SCENE_TRANSITION.color.b);
     }
+    // 战斗 → 大厅：GameScene 在幕布全黑时才切场景，这里把幕布抬起来。
+    // 相机 fadeIn（760ms）与幕布抬起（560ms）同一个颜色、同时开始，
+    // 读作一次连续的淡入而不是「黑屏 → 大厅弹出」（用户 2026-11-29）。
+    // 非战斗来源（首屏揭幕/开发直开）时幕布本来就是透明的，这里等价于空操作。
+    void curtainUp(560);
     // 环境雾（视差雾层）已整体移除（用户 m03170 第 1 条）：原本是 3 层共 24 个
     // ADD 大圆（半径 40–110）各自挂一条无限补间，是「地图上仍生成雾气」的来源。
   }
@@ -262,7 +283,7 @@ export class LobbyScene extends Phaser.Scene {
     const cam = this.cameras.main;
     // 承接 CSS 地板：点击时光场地板已压到 14deg 并淡出，这里用一次短促的
     // 「从俯冲里拉起来」dolly（1.16× → 1×）接住同一段运动。结束值必须是
-    // cameraZoomFor，否则 onResize / FramePacer 的既定视场会被改掉。
+    // cameraZoomFor，否则 onResize / 相机缩放的既定视场会被改掉。
     const zoom = cameraZoomFor(this.scale.width, this.scale.height);
     // 起点写清楚是「基准倍率 CAMERA_ZOOM_IN 的 1.16 倍」（tests/cameraZoom.test.ts 的守护：
     // 那套检查按行文本匹配 setZoom 的参数，所以这里不能先算变量再传）。
@@ -394,11 +415,22 @@ export class LobbyScene extends Phaser.Scene {
     this.enforceDiamondBounds();
 
     const nearest = this.findNearestPoint();
-    // 文案不变不重设（setText 内部有同值保护，但模板串本身每帧都在分配）
+    // 只报站名，不报功能说明（用户 2026-11-28：地图文字太多破坏沉浸感）；
+    // 具体作用留给教程与面板。提示挂在站点头顶（与战斗地图一致），无目标时清空。
     const promptText = nearest ? `${nearest.label}　[E]` : '';
     if (promptText !== this.lastPromptText) {
       this.lastPromptText = promptText;
       this.prompt.setText(promptText);
+    }
+    if (nearest) {
+      // 头顶锚点：站点落点 scr.y 上方约一个装置高（与 createInteractionPoints 的
+      // station y = scr.y - 66 对齐），文字 origin(0.5,1) 贴在图标上沿。
+      const station = this.stationViews[this.points.indexOf(nearest)];
+      const anchorY = station ? station.y - 96 : nearest.y - 150;
+      this.prompt.setPosition(nearest.x, anchorY);
+      this.prompt.setVisible(true);
+    } else {
+      this.prompt.setVisible(false);
     }
     if (nearest && (Phaser.Input.Keyboard.JustDown(this.interactKey) || mobileInput.interactQueued)) {
       mobileInput.interactQueued = false;
@@ -555,7 +587,10 @@ export class LobbyScene extends Phaser.Scene {
    * 必须在**任何创建文本之前**调用（create() 开头），否则读到初始值 1。
    */
   private computeScales(): void {
-    this.uiScale = computeUiScale(currentViewportMetrics(this.scale.width, this.scale.height, isTouchDevice()));
+    // 二者同源：同一份视口指标分别喂给几何缩放与字号缩放（契约见 uiScale.computeUiScale）。
+    const metrics = currentViewportMetrics(this.scale.width, this.scale.height, isTouchDevice());
+    this.uiScale = computeUiScale(metrics);
+    this.fontScale = computeFontScale(metrics);
   }
 
   /**
@@ -581,12 +616,12 @@ export class LobbyScene extends Phaser.Scene {
       wx: number; wz: number; label: string; radius: number;
       action: LobbyPoint['action']; icon: string; tone: 'cyan' | 'gold';
     }> = [
-      { wx: 0, wz: -320, label: '反应核心：开始实验', radius: 160, action: 'start', icon: 'tex-flask', tone: 'gold' },
-      { wx: -520, wz: 0, label: '染色工作台：混色/装备染料', radius: 150, action: 'dye', icon: 'tex-beaker', tone: 'cyan' },
-      { wx: -260, wz: 200, label: '遗物展示柜：装备遗物', radius: 150, action: 'relic', icon: 'chem-lattice', tone: 'cyan' },
-      { wx: 260, wz: 200, label: '武器架：升级武器与形态', radius: 150, action: 'weapon', icon: 'chem-polymer', tone: 'cyan' },
-      { wx: 0, wz: 320, label: '装备库：购买/携带装备', radius: 150, action: 'gear', icon: 'chem-molecule', tone: 'cyan' },
-      { wx: 520, wz: 0, label: '设置终端：打开设置', radius: 150, action: 'settings', icon: 'chem-burette', tone: 'cyan' },
+      { wx: 0, wz: -320, label: '反应核心', radius: 160, action: 'start', icon: 'tex-flask', tone: 'gold' },
+      { wx: -520, wz: 0, label: '染色工作台', radius: 150, action: 'dye', icon: 'tex-beaker', tone: 'cyan' },
+      { wx: -260, wz: 200, label: '遗物展示柜', radius: 150, action: 'relic', icon: 'chem-lattice', tone: 'cyan' },
+      { wx: 260, wz: 200, label: '武器架', radius: 150, action: 'weapon', icon: 'chem-polymer', tone: 'cyan' },
+      { wx: 0, wz: 320, label: '装备库', radius: 150, action: 'gear', icon: 'chem-molecule', tone: 'cyan' },
+      { wx: 520, wz: 0, label: '设置终端', radius: 150, action: 'settings', icon: 'chem-burette', tone: 'cyan' },
     ];
 
     this.points = defs.map((def) => {
@@ -644,9 +679,15 @@ export class LobbyScene extends Phaser.Scene {
         repeat: -1,
         ease: 'Sine.inOut',
       });
-      // 标签字号要过 uiScale：大厅相机是放大的（cameraZoomFor ≈1.22），
-      // 构件默认的 15px 在真机上会读得比别的地上文字小。
-      station.label.setFontSize(Math.round(16 * this.uiScale));
+      // 世界内文字只走字号缩放 fontScale（computeFontScale），不走几何 uiScale——
+      // 后者只管布局。基准沿用 16：它是内部分辨率下的设计像素，桌面端 16*fontScale
+      // 恒等于原 16*uiScale（非触屏 fontScale===uiScale），触屏端才额外吃到可读性下限；
+      // 大厅相机放大约 1.22 对世界内文字与 uiScale 同等生效，不改变基准换算，故不除 zoom。
+      station.label.setFontSize(Math.round(16 * this.fontScale));
+      // 大厅是「地图」，不是说明牌（用户 2026-11-28）：站名不常驻，
+      // 靠近时由头顶交互提示报出「站名 [E]」（2026-11-29 与战斗地图一致），
+      // 远处只留图标与地面光池。
+      station.label.setVisible(false);
 
       this.stationViews.push(station);
     });

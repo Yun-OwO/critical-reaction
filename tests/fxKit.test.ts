@@ -7,6 +7,9 @@ import {
   trailIntervalMs
 } from '../src/game/fx/kit/specs';
 import { VisualDirector } from '../src/game/fx/kit/VisualDirector';
+import { FxKit } from '../src/game/fx/kit';
+import { EphemeralSweep } from '../src/game/fx/EphemeralSweep';
+import { FxRng } from '../src/game/visual/visualEvent';
 import { TrailFx } from '../src/game/fx/kit/TrailFx';
 import { AfterimageFx } from '../src/game/fx/kit/AfterimageFx';
 import { ShockFx } from '../src/game/fx/kit/ShockFx';
@@ -433,7 +436,7 @@ describe('冲刺残影 AfterimageFx', () => {
     // 未指定染色 ⇒ 不改色（保留实体本色）
     expect(ghost.tint).toBeUndefined();
     // 兜底回收 = 寿命 + 余量
-    expect(sweepEntries[0]).toBe(420);
+    expect(sweepEntries[0]).toBe(400); // 300 寿命 + 100 余量（params.fx.afterimageTtlPaddingMs）
     // 淡出到 0，并按 scaleTo 收缩
     expect(tweens[0].alpha).toBe(0);
     expect(tweens[0].scaleX).toBeCloseTo(0.9, 6);
@@ -586,5 +589,59 @@ describe('空爆 ShockFx', () => {
     expect(weak.rec.cones[0][4] as number).toBeLessThan(strong.rec.cones[0][4] as number);
     expect(weak.rec.dust[0][2] as number).toBeLessThan(strong.rec.dust[0][2] as number);
     expect(weak.rec.cones[0][4] as number).toBeGreaterThan(0);
+  });
+});
+
+describe('FxKit 时间域接线', () => {
+  it('登记走注入的假时钟，并与共享 EphemeralSweep 同域到期清理', () => {
+    let clock = 0;
+    const destroyed: string[] = [];
+    const scene = {
+      scale: { width: 720, height: 720 },
+      add: {
+        circle: () => {
+          const obj = {
+            x: 0,
+            y: 0,
+            active: true,
+            setBlendMode() {
+              return obj;
+            },
+            setDepth() {
+              return obj;
+            },
+            destroy() {
+              obj.active = false;
+              destroyed.push('glint');
+            }
+          };
+          return obj;
+        }
+      },
+      tweens: { add: () => ({}) }
+    };
+    const sweep = new EphemeralSweep();
+    const kit = new FxKit({
+      scene: scene as never,
+      sweep,
+      now: () => clock,
+      rng: new FxRng(1),
+      fxPool: {} as never,
+      camera: () => null,
+      baseZoom: () => 1,
+      shakeEnabled: () => false
+    });
+
+    kit.glint.pop(10, 20, 0xffffff, 30, 'G1');
+    expect(sweep.size).toBe(1);
+    // 假时钟没动（暂停/慢动作）：清扫不能误杀
+    expect(sweep.sweep(clock)).toBe(0);
+    expect(destroyed).toHaveLength(0);
+
+    // 同一时钟域跳到一个 TTL 之后：恰好销毁一次
+    clock = 10_000;
+    expect(sweep.sweep(clock)).toBe(1);
+    expect(destroyed).toEqual(['glint']);
+    expect(sweep.size).toBe(0);
   });
 });

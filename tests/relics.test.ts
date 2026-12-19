@@ -10,6 +10,7 @@ import {
   type RelicRarity
 } from '../src/game/data/relics';
 import { profileState } from '../src/game/state/ProfileState';
+import { P } from '../src/config/params';
 
 function rarityOf(id: string): RelicRarity {
   const def = relicDefs.find((r) => r.id === id);
@@ -19,7 +20,13 @@ function rarityOf(id: string): RelicRarity {
 
 describe('多槽激活', () => {
   it('槽位配额：普通 2 / 稀有 2 / 传说 1', () => {
-    expect(RELIC_SLOTS).toEqual({ common: 2, rare: 2, legendary: 1 });
+    // 槽位配额来自 P.relic.slots*：稀有 ≥2 是「原电池」套装能凑齐的前提
+    expect(RELIC_SLOTS).toEqual({
+      common: P.relic.slotsCommon,
+      rare: P.relic.slotsRare,
+      legendary: P.relic.slotsLegendary
+    });
+    expect(RELIC_SLOTS.rare).toBeGreaterThanOrEqual(2);
   });
 
   it('同种稀有度内可放满配额', () => {

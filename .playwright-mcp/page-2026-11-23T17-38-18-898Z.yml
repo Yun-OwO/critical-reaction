@@ -1,0 +1,5 @@
+- generic [active] [ref=f6e1]:
+  - main [ref=f6e2]
+  - text: 临 界 反 应
+  - generic: 06 STATUS.READOUT 01 SYS.SETTINGS 02 DYE.WORKBENCH 03 RELIC.ARCHIVE 04 WEAPON.RACK 05 GEAR.LOADOUT
+  - text: 00 SYS.PROFILE

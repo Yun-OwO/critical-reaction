@@ -1,0 +1,89 @@
+- generic [ref=f8e1]:
+  - main [ref=f8e2]
+  - generic [ref=f8e6]:
+    - generic [aria-hidden]:
+      - generic: SYS.INTRO
+      - generic: SEQ 00—01
+      - generic: 临界反应 / CRITICAL REACTION
+      - generic: IGNITION SEQUENCE
+      - generic: CHAIN REACTION / ELECTRON TRANSFER
+    - generic [ref=f8e8]:
+      - img "CRITICAL REACTION" [ref=f8e9]
+      - button "开始游戏" [ref=f8e63] [cursor=pointer]:
+        - generic [aria-hidden] [ref=f8e65]: INITIATE
+      - generic [aria-hidden]:
+        - generic: 临 临
+        - generic: 界 界
+        - generic: 反 反
+        - generic: 应 应
+        - generic: "01"
+        - generic: "02"
+        - generic: "03"
+        - generic: "04"
+      - generic [ref=f8e59]: 加载完成
+  - generic:
+    - dialog "06 状态面板 STATUS.READOUT" [ref=f8e67]:
+      - generic [ref=f8e68]:
+        - heading "06 状态面板 STATUS.READOUT" [level=1] [ref=f8e69]
+        - button "关闭状态面板" [active] [ref=f8e70] [cursor=pointer]: 关闭
+      - generic [ref=f8e72]:
+        - generic [ref=f8e73]:
+          - generic [ref=f8e74]:
+            - button "护甲 空" [ref=f8e75] [cursor=pointer]:
+              - generic [ref=f8e78]: 护甲
+              - generic [ref=f8e79]: 空
+            - img "角色" [ref=f8e81]
+            - button "核心 空" [ref=f8e82] [cursor=pointer]:
+              - generic [ref=f8e86]: 核心
+              - generic [ref=f8e87]: 空
+            - button "背包 空" [ref=f8e88] [cursor=pointer]:
+              - generic [ref=f8e92]: 背包
+              - generic [ref=f8e93]: 空
+            - button "靴子 空" [ref=f8e94] [cursor=pointer]:
+              - generic [ref=f8e97]: 靴子
+              - generic [ref=f8e98]: 空
+          - generic [ref=f8e99]:
+            - generic [ref=f8e100]:
+              - generic [ref=f8e101]: ×1.33
+              - generic [ref=f8e102]: 伤害倍率
+            - generic [ref=f8e103]:
+              - generic [ref=f8e104]: 21%
+              - generic [ref=f8e105]: 暴击率
+            - generic [ref=f8e106]:
+              - generic [ref=f8e107]: +0%
+              - generic [ref=f8e108]: 移速
+          - generic [ref=f8e109]:
+            - generic [ref=f8e110]:
+              - generic [ref=f8e111]: 电子
+              - generic [ref=f8e112]: 1 / 1
+            - generic [ref=f8e113]:
+              - generic [ref=f8e114]: 电荷
+              - generic [ref=f8e115]: 106 / 106
+            - generic [ref=f8e116]:
+              - generic [ref=f8e117]: 护盾
+              - generic [ref=f8e118]: 0 点
+            - generic [ref=f8e119]:
+              - generic [ref=f8e120]: 冲刺冷却
+              - generic [ref=f8e121]: "-0%"
+            - generic [ref=f8e122]:
+              - generic [ref=f8e123]: 背包容量
+              - generic [ref=f8e124]: "120"
+            - generic [ref=f8e125]:
+              - generic [ref=f8e126]: 氧化态
+              - generic [ref=f8e127]: "-1"
+            - generic [ref=f8e128]:
+              - generic [ref=f8e129]: 伤害压制
+              - generic [ref=f8e130]: ×1.33
+            - generic [ref=f8e131]:
+              - generic [ref=f8e132]: 催化层数
+              - generic [ref=f8e133]: 0/999
+        - generic [ref=f8e134]:
+          - heading "携带物品（0/8）" [level=2] [ref=f8e135]
+          - generic [ref=f8e145]: 点击装备或物品后选择目的地，也可直接拖放
+          - heading "祝福（0/4）" [level=2] [ref=f8e146]
+          - generic [ref=f8e147]: 暂无祝福
+          - generic [ref=f8e150]:
+            - emphasis [ref=f8e151]: 本局禁用
+            - text: 裂变冲击、碳纤冲刺
+    - text: 01 SYS.SETTINGS 02 DYE.WORKBENCH 03 RELIC.ARCHIVE 04 WEAPON.RACK 05 GEAR.LOADOUT
+  - text: 00 SYS.PROFILE

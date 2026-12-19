@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { P } from '../../config/params';
 
 /**
  * SDF 形状实例层（渲染重构 B2-1，设计见 docs/升级实施记录/B2-instanced研究-01.md §三）。
@@ -38,7 +39,7 @@ import Phaser from 'phaser';
  */
 
 /** 成员字数（f32 计）：center(2) + geom(4) + color(1 word，UBYTE 视图写) + meta(4)。 */
-const WORDS_PER_MEMBER = 11;
+const WORDS_PER_MEMBER = P.fx.wordsPerShapeMember;
 /** 成员字节数：44 = 11 words × 4B（UBYTE 颜色对齐安全）。 */
 const BYTES_PER_MEMBER = WORDS_PER_MEMBER * 4;
 

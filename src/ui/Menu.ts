@@ -14,8 +14,13 @@ import { profileState, toggleRelic, equipDyePair, upgradeRelic, getRelicLevel, r
 import { MAX_WEAPON_LEVEL, weaponUpgradeCost, weapons } from '../game/data/weapons';
 import { GEAR_RARITY_META, GEAR_SLOTS, GEAR_SLOT_META, gearsForSlot, getGear, warehouseCount, type GearSlot } from '../game/data/gear';
 import { iconSvg, resolveIconName } from '../game/visual/iconPaths';
-import { attachRenderGate, sleepRenderGate } from './renderGate';
-import { playInList, playOut, playPress } from './motion';
+import { GearView, buildGearSnapshot, type GearFilterId } from './gearView';
+import { flushSignals, signal } from './signal';
+import { attachRenderGate, isPanelOpen, PANEL_IDS, sleepRenderGate, type PanelId } from './renderGate';
+import { clearMotion, playInList, playOut, playPress, restartStaticAnimations } from './motion';
+import { suppressRenderGate } from './renderGate';
+import { adoptLayoutHiding, isClosed, setClosed } from './panelVisibility';
+import { linkKeywords } from '../game/data/keywords';
 
 declare global {
   interface Window { __panelBackdropGate?: boolean }
@@ -33,21 +38,31 @@ function element<T extends HTMLElement>(id: string): T | null {
   return document.getElementById(id) as T | null;
 }
 
-function showPanel(id: 'settings-panel' | 'dye-panel' | 'relic-panel' | 'weapon-panel' | 'gear-panel'): void {
-  const settings = element<HTMLElement>('settings-panel');
-  const dye = element<HTMLElement>('dye-panel');
-  const relic = element<HTMLElement>('relic-panel');
-  const weapon = element<HTMLElement>('weapon-panel');
-  const gear = element<HTMLElement>('gear-panel');
+function showPanel(id: PanelId): void {
   // 先睡游戏循环再切 hidden：observer 的微任务赶不上这一帧，
   // 那一帧仍会跑一次整世界重绘，正好压在面板入场动画的起始帧上（用户 m06529 的卡顿）。
   sleepRenderGate();
-  [settings, dye, relic, weapon, gear].forEach((panel) => panel?.classList.remove('is-exiting'));
-  settings?.toggleAttribute('hidden', id !== 'settings-panel');
-  dye?.toggleAttribute('hidden', id !== 'dye-panel');
-  relic?.toggleAttribute('hidden', id !== 'relic-panel');
-  weapon?.toggleAttribute('hidden', id !== 'weapon-panel');
-  gear?.toggleAttribute('hidden', id !== 'gear-panel');
+  for (const panelId of PANEL_IDS) {
+    const panel = element<HTMLElement>(panelId);
+    if (!panel) continue;
+    // 上一轮退场会留下 `cr-out-*` 动效类（closePanel 只清 is-exiting）。残留类让
+    // `.ui-panel` 的静态入场动画（cr-rise-in, both）在重开时被同名动画的
+    // 「已结束」状态顶掉——浏览器对同一元素同名动画不重播，面板第一次重开
+    // 直接以终态出现（opacity 1，无过渡），第二次以后才恢复。打开前清掉全部
+    // 动效类并强制回流，让入场动画从头播（用户 2026-11-28「第一次出现无过渡」）。
+    clearMotion(panel);
+    // 强制回流：同一帧内「摘类 + 重挂」浏览器不会重播动画（见 playIn 的同款处理）。
+    void panel.offsetWidth;
+    panel.classList.remove('is-exiting');
+    // 关闭态走 is-closed（visibility 隐藏、保留布局），不是 hidden（display:none）：
+    // 首次打开不再付「首次布局」的 183~233ms（见 panelVisibility.ts 顶部实测）。
+    setClosed(panel, panelId !== id);
+    // 关键：必须**先**让它显示、再重启动画。
+    // 之前在 `hidden` 还没摘掉时强制回流，元素仍处于 display:none，浏览器不给它
+    // 建动画时间线，重启是空操作——于是只有「页面首次显示」那一次会播，
+    // 之后每次重开都是终态（用户 2026-12-10「动画触发不稳定」实测：5 次里只有第 1 次有）。
+    if (panelId === id) restartStaticAnimations(panel);
+  }
   updateHints();
 }
 
@@ -60,15 +75,63 @@ function showPanel(id: 'settings-panel' | 'dye-panel' | 'relic-panel' | 'weapon-
  * `is-exiting` 期间 renderGate 已把面板算「已关」，所以循环在这一刻就醒，
  * 整世界重建被还在淡出的面板盖住。
  */
-function closePanel(id: 'settings-panel' | 'dye-panel' | 'relic-panel' | 'weapon-panel' | 'gear-panel'): void {
+function closePanel(id: PanelId): void {
   const panel = element<HTMLElement>(id);
-  if (!panel || panel.hasAttribute('hidden')) return;
+  if (!panel || isClosed(panel)) return;
   panel.classList.add('is-exiting');
   void playOut(panel, 'rise').then(() => {
-    panel.setAttribute('hidden', '');
+    setClosed(panel, true);
     panel.classList.remove('is-exiting');
+    // 退场类一并清掉：残留的 cr-out-* 会让下一次 showPanel 的入场动画
+    // 被浏览器判成「同名动画已结束」而不重播（见 showPanel 注释）。
+    clearMotion(panel);
     updateHints();
   });
+}
+
+/**
+ * 预热一个大厅面板：**走真实的打开路径**（showPanel + 对应 render*），
+ * 强制一次布局与动画重启，然后原样收回。
+ *
+ * 为什么必须调用 render*：面板内容是**打开时才生成**的（renderGearPanel 一次
+ * 建出 200+ 个节点），只在 DOM 里把 `hidden` 摘掉什么也预热不到——
+ * 实测这种「只显示空壳」的预热对首次打开耗时毫无改善（190ms vs 191ms）。
+ *
+ * 返回面板最终的节点数，供诊断/测试核对「确实渲染过内容」。
+ */
+export function prewarmPanelRender(id: PanelId): number {
+  const panel = element<HTMLElement>(id);
+  if (!panel) return 0;
+  const render = PANEL_RENDERERS[id];
+  showPanel(id);
+  render?.();
+  void panel.offsetWidth; // 强制布局：这一步才是首次打开时的主要开销
+  restartStaticAnimations(panel);
+  const nodes = panel.querySelectorAll('*').length;
+  // 复原：不走 closePanel（那会播 180ms 退场动画并排队回调），直接收回
+  clearMotion(panel);
+  panel.setAttribute('hidden', '');
+  updateHints();
+  return nodes;
+}
+
+/** 面板 id → 对应的渲染函数（真实打开时也是这两步：showPanel + render）。 */
+const PANEL_RENDERERS: Record<PanelId, () => void> = {
+  'settings-panel': renderSettings,
+  'dye-panel': renderDyeWorkbench,
+  'relic-panel': renderRelicPanel,
+  'weapon-panel': renderWeaponPanel,
+  'gear-panel': renderGearPanel
+};
+
+/** 预热期间挂起渲染门控，避免 showPanel 让主循环睡掉、冻住启动预载进度。 */
+export function beginPanelPrewarm(): void {
+  suppressRenderGate(true);
+}
+
+/** 预热结束：恢复门控（会按当前状态立刻同步一次）。 */
+export function endPanelPrewarm(): void {
+  suppressRenderGate(false);
 }
 
 function updateHints(): void {
@@ -163,12 +226,9 @@ function cycleFrameCap(): void {
   const index = FRAME_CAPS.indexOf(s.frameCap);
   const next = FRAME_CAPS[(index + 1) % FRAME_CAPS.length];
   try { localStorage.setItem('critical-reaction-setting-frame-cap', String(next)); } catch { /* noop */ }
-  // 即时生效：设置面板只能在大厅打开——大厅上限 = min(60, 设置值)；
-  // 战斗场景在 create 时读取（下一局生效，与画面比例同一策略）。
-  const pacer = (window as unknown as { __framePacer?: { setCapFps(fps: number): void } }).__framePacer;
-  const lobbyActive = uiGame?.scene.getScene('LobbyScene')?.sys.isActive() ?? false;
-  // 无上限（0）在大厅同样收敛到 60：大厅过场动画只需要 60，且省电。
-  pacer?.setCapFps(lobbyActive ? (next === 0 ? 60 : Math.min(60, next)) : next);
+  // 大厅与战斗共用同一档位（2026-11-28 用户指令）：设置面板在大厅打开，
+  // 所以改档位立刻应用到当前画布——大厅即时生效，战斗在下次 create 时读同一值。
+  uiGame?.loop.setFPSLimit(next);
   renderSettings();
 }
 
@@ -206,7 +266,7 @@ function adjustSetting(key: string): void {
  * 约束与容错：screen.orientation.lock() 只在全屏态下可用，且 iOS Safari 完全未实现
  * （返回的 Promise 会 reject）。故一律吞掉失败——锁不上就退回"跟随设备方向"，非致命。
  */
-function lockLandscapeOrientation(): void {
+export function lockLandscapeOrientation(): void {
   // TS 的 lib.dom 未声明 lock/unlock（非 W3C 标准成员），但 Chrome/Edge/Android WebView
   // 已实现多年，故在此做局部类型断言，不污染全局类型
   const orientation = screen.orientation as ScreenOrientation & {
@@ -278,14 +338,14 @@ function renderDyeWorkbench(): void {
   const span = Math.max(1, DYE_SPECTRUM.length - 1);
   const nodes = DYE_SPECTRUM.map((dyeIdx, i) => {
     const d = dyes[dyeIdx];
-    // 横屏/宽屏用 --x 排成横轴；竖屏（见 CSS 的 portrait 块）改用 --y 竖着排
+    // 只按横轴排（--x）：本作强制横屏（AndroidManifest screenOrientation=userLandscape），
+    // 2026-12-12 起不再做竖屏适配，原来的 --y 竖排已随 portrait 媒体查询一起删除。
     const x = 4 + (i * 92) / span;
-    const y = 6 + (i * 88) / span;
     // '620-750nm' → '620-750'；'<380nm' → '<380'
     const wl = d.wavelength.replace('nm', '');
     const evo = Math.min(DYE_EVO_TICKS, dyeEvoLevel(d.id));
     return `<button type="button" class="dye-node" data-dye-node="${dyeIdx}"
-      style="--dc:${d.color};--x:${x.toFixed(2)}%;--y:${y.toFixed(2)}%;--evo:${evo}"
+      style="--dc:${d.color};--x:${x.toFixed(2)}%;--evo:${evo}"
       title="${d.name} · ${d.wavelength} · ${d.effect}">
       <span class="dye-node-wl">${wl}</span>
       <span class="dye-node-dot"></span>
@@ -358,7 +418,7 @@ function renderDyeWorkbench(): void {
   chips.forEach((chip) => {
     chip.addEventListener('click', () => {
       dyeSlot = chip.dataset.dyeSlot === 'secondary' ? 'secondary' : 'primary';
-      uiSfx('toggle', 0.3);
+      uiSfx('toggle');
       update();
     });
   });
@@ -369,7 +429,7 @@ function renderDyeWorkbench(): void {
       if (!Number.isFinite(idx)) return;
       if (dyeSlot === 'primary') dyePrimaryIdx = idx;
       else dyeSecondaryIdx = idx;
-      uiSfx('toggle', 0.4);
+      uiSfx('toggle');
       applyDyeState(); // 实时应用
       update();
       el.classList.remove('pop');
@@ -434,7 +494,8 @@ function renderRelicPanel(): void {
     const rarityHex = relicHex(getRarityColor(def.rarity));
     const rarityLabel = getRarityLabel(def.rarity);
     const level = getRelicLevel(def.id);
-    const effect = getRelicEffect(def, level).description;
+    // 遗物效果描述同样标出特殊名词（与祝福卡一致）
+    const effect = linkKeywords(getRelicEffect(def, level).description);
     const stateCls = !unlocked ? ' locked' : isActive ? ' active' : '';
     const selectCls = def.id === selectedRelicId ? ' selected' : '';
     const canUpgrade = unlocked && level < 2;
@@ -487,7 +548,7 @@ function renderRelicPanel(): void {
       if (!def || !isRelicUnlocked(def, profileState.progress)) return;
       selectedRelicId = id;
       void toggleRelic(id).then((ok) => {
-        if (!ok) uiSfx('deny', 0.5); // 槽位已满 / 未解锁
+        if (!ok) uiSfx('deny'); // 槽位已满 / 未解锁
         renderRelicPanel();
       });
     });
@@ -497,9 +558,9 @@ function renderRelicPanel(): void {
       ev.stopPropagation(); // 不触发卡片的激活/放下
       const id = btn.dataset.relicUpgrade ?? '';
       if (upgradeRelic(id)) {
-        uiSfx('upgrade', 0.8);
+        uiSfx('upgrade');
       } else {
-        uiSfx('deny', 0.5);
+        uiSfx('deny');
       }
       renderRelicPanel();
     });
@@ -546,7 +607,7 @@ function renderWeaponPanel(): void {
       if (level < MAX_WEAPON_LEVEL) btn.classList.add('disabled');
       btn.addEventListener('click', () => {
         setWeaponForm(weapon.id, activeForm === form.id ? null : form.id);
-        uiSfx('panel-open', 0.7);
+        uiSfx('panel-open-ui');
         renderWeaponPanel();
       });
       formList.appendChild(btn);
@@ -569,9 +630,9 @@ function renderWeaponPanel(): void {
     btn.addEventListener('click', () => {
       const id = btn.dataset.weaponUpgrade ?? '';
       if (upgradeWeapon(id)) {
-        uiSfx('upgrade', 0.8);
+        uiSfx('upgrade');
       } else {
-        uiSfx('deny', 0.5);
+        uiSfx('deny');
       }
       renderWeaponPanel();
     });
@@ -586,100 +647,63 @@ function renderWeaponPanel(): void {
 /** 装备库槽位筛选：移动端默认只看一个槽位（12 件一屏放不下，分层披露比滚动更接近游戏）。 */
 let gearSlotFilter: GearSlot | 'all' | null = null;
 
-function renderGearPanel(): void {
+/**
+ * 装备库的「脏标记」。视图本身用 GearView 增量 patch（见 src/ui/gearView.ts）：
+ * 这里只负责把变更合并成一次 patch —— 一帧内改多处（购买 + 携带）也只重排一次，
+ * 避免以前「每个动作都整块重建 200+ 节点」的写法。
+ */
+const gearRevision = signal(0);
+let gearView: GearView | null = null;
+
+function patchGearPanel(): void {
   const content = element<HTMLElement>('gear-list-content');
   if (!content) return;
-
-  // 结构说明（P1）：原来「每个槽位一个 section + 每件两行」在 591px 体高里必须滚动，
-  // 而滚动正是「像网页」的主因。改成「携带槽一行 + 全部装备一张卡片网格」：
-  // 12 件 × 3 列 = 4 行，一屏放得下；槽位信息收进卡片头部的小芯片里。
-  let html = '';
-  html += '<div class="gear-summary">';
-  html += `<span class="cr-chip" data-tone="gold">样本 ${profileState.samples}</span>`;
-  html += `<span class="cr-row-label">仓库 ${warehouseCount(profileState.warehouse)} 件 · 撤离带出 · 死亡丢失</span>`;
-  html += '</div>';
-
-  html += '<div class="gear-loadout">';
-  for (const slot of GEAR_SLOTS) {
-    const meta = GEAR_SLOT_META[slot];
-    const id = profileState.loadout[slot];
-    const def = id ? getGear(id) : undefined;
-    html += `<div class="gear-slot${def ? ' filled' : ''}">
-      <span class="gear-slot-name">${iconSvg(resolveIconName(meta.icon), 13)} ${meta.name}</span>
-      <b class="gear-slot-item">${def ? def.name : '空'}</b>
-      ${def ? `<button class="cr-btn" data-size="sm" data-gear-unequip="${slot}">卸下</button>` : ''}
-    </div>`;
+  if (!gearView) {
+    gearView = new GearView(content, {
+      onFilter: (id) => {
+        gearSlotFilter = id;
+        uiSfx('panel-open-ui');
+        renderGearPanel();
+      },
+      onBuy: (id) => {
+        if (buyGear(id)) uiSfx('confirm');
+        else uiSfx('deny');
+        renderGearPanel();
+      },
+      onEquip: (slot, id) => {
+        toggleGearSlot(slot, id);
+        uiSfx('panel-open-ui');
+        renderGearPanel();
+      },
+      onUnequip: (slot) => {
+        unequipGearSlot(slot);
+        uiSfx('panel-open-ui');
+        renderGearPanel();
+      }
+    });
   }
-  html += '</div>';
+  gearView.update(buildGearSnapshot(resolveGearFilter()));
+}
 
+gearRevision.sub(patchGearPanel);
+
+/** 移动端默认只看一个槽位；桌面默认「全部」。 */
+function resolveGearFilter(): GearSlot | 'all' {
   if (gearSlotFilter === null) {
     gearSlotFilter = window.matchMedia?.('(max-width: 600px)').matches ? 'armor' : 'all';
   }
-  html += '<div class="gear-filter">';
-  const filters: Array<{ id: GearSlot | 'all'; label: string }> = [
-    { id: 'all', label: '全部' },
-    ...GEAR_SLOTS.map((s) => ({ id: s, label: GEAR_SLOT_META[s].name })),
-  ];
-  for (const f of filters) {
-    html += `<button class="cr-chip${gearSlotFilter === f.id ? ' on' : ''}" data-gear-filter="${f.id}" aria-pressed="${gearSlotFilter === f.id}">${f.label}</button>`;
-  }
-  html += '</div>';
+  return gearSlotFilter;
+}
 
-  html += '<div class="gear-grid">';
-  for (const slot of GEAR_SLOTS) {
-    const meta = GEAR_SLOT_META[slot];
-    if (gearSlotFilter !== 'all' && gearSlotFilter !== slot) continue;
-    for (const g of gearsForSlot(slot)) {
-      const own = getWarehouseCount(g.id);
-      const equipped = profileState.loadout[slot] === g.id;
-      const affordable = profileState.samples >= g.price;
-      const rarity = GEAR_RARITY_META[g.rarity];
-      html += `<article class="gear-card${equipped ? ' equipped' : ''}">
-        <header class="gear-card-head">
-          <span class="gear-card-icon">${iconSvg(resolveIconName(g.icon), 16)}</span>
-          <b class="gear-card-name">${g.name}</b>
-          <span class="cr-chip" data-tone="dim" style="color:${rarity.color};border-color:${rarity.color}44">${meta.name}</span>
-        </header>
-        <p class="gear-card-desc" title="${g.desc}"><span>${g.desc}</span><span class="gear-card-own">持有 ${own}</span></p>
-        <footer class="gear-card-actions">
-          <button class="cr-btn" data-size="sm" data-gear-buy="${g.id}" ${affordable ? '' : 'disabled'}>购买 ${g.price}</button>
-          <button class="cr-btn" data-size="sm"${equipped ? ' data-variant="primary"' : ''} data-gear-equip="${slot}|${g.id}" ${own > 0 ? '' : 'disabled'}>${equipped ? '卸下' : '携带'}</button>
-        </footer>
-      </article>`;
-    }
-  }
-  html += '</div>';
-  content.innerHTML = html;
-
-  content.querySelectorAll<HTMLButtonElement>('[data-gear-filter]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      gearSlotFilter = (btn.dataset.gearFilter as GearSlot | 'all') ?? 'all';
-      uiSfx('panel-open', 0.6);
-      renderGearPanel();
-    });
-  });
-  content.querySelectorAll<HTMLButtonElement>('[data-gear-buy]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      if (buyGear(btn.dataset.gearBuy ?? '')) uiSfx('confirm', 0.8);
-      else uiSfx('deny', 0.5);
-      renderGearPanel();
-    });
-  });
-  content.querySelectorAll<HTMLButtonElement>('[data-gear-equip]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const [slot, id] = (btn.dataset.gearEquip ?? '').split('|');
-      toggleGearSlot(slot as GearSlot, id);
-      uiSfx('panel-open', 0.7);
-      renderGearPanel();
-    });
-  });
-  content.querySelectorAll<HTMLButtonElement>('[data-gear-unequip]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      unequipGearSlot(btn.dataset.gearUnequip as GearSlot);
-      uiSfx('panel-open', 0.7);
-      renderGearPanel();
-    });
-  });
+/**
+ * 装备库重渲染入口（打开面板、购买、携带、卸下、切筛选都走这里）。
+ *
+ * 语义是「**标记脏 + 立刻冲刷**」：冲刷是同步的，所以打开面板那一帧内容就已经在，
+ * 不会出现「面板先空一帧再填」的闪动；而同一帧内多次标记只会 patch 一次。
+ */
+function renderGearPanel(): void {
+  gearRevision.update((n) => n + 1);
+  flushSignals();
 }
 
 /** 计算解锁进度百分比（0-100）。 */
@@ -760,6 +784,9 @@ function ensureUiAudio(): void {
 }
 
 export function mountMenuUi(game: Phaser.Game): void {
+  // 把面板的关闭态从 `hidden`（display:none）换成 `is-closed`（visibility 隐藏）：
+  // 布局在这里算一次并一直有效，之后每次打开都不再付首次布局的 183~233ms。
+  adoptLayoutHiding(document);
   attachPanelBackdropGate();
   attachRenderGate(game);
   uiGame = game;
@@ -827,7 +854,7 @@ export function mountMenuUi(game: Phaser.Game): void {
   window.screen?.orientation?.addEventListener?.('change', onOrientationChange);
   // 隐藏触发按钮：LobbyScene 交互点会调用 .click() 打开对应面板
   element<HTMLButtonElement>('open-settings')?.addEventListener('click', () => {
-    uiSfx('panel-open'); // 面板打开
+    uiSfx('panel-open-ui'); // 面板打开
     showPanel('settings-panel');
     renderSettings();
   });
@@ -836,58 +863,67 @@ export function mountMenuUi(game: Phaser.Game): void {
   });
   document.querySelectorAll<HTMLButtonElement>('[data-tab]').forEach((button) => {
     button.addEventListener('click', () => {
-      uiSfx('alert', 0.5); // 标签切换（源：di=切换）
+      uiSfx('alert'); // 标签切换（源：di=切换）
       activeTab = (button.dataset.tab ?? '画面') as Tab;
       renderSettings();
     });
   });
   // 染色工作台
   element<HTMLButtonElement>('open-dye-workbench')?.addEventListener('click', () => {
-    uiSfx('panel-open'); // 面板打开
+    uiSfx('panel-open-ui'); // 面板打开
     showPanel('dye-panel');
     renderDyeWorkbench();
   });
   element<HTMLButtonElement>('dye-back')?.addEventListener('click', () => {
-    uiSfx('collapse', 0.45); // 面板收起
+    uiSfx('collapse'); // 面板收起
     closePanel('dye-panel');
   });
   // 遗物展示柜
   element<HTMLButtonElement>('open-relic-panel')?.addEventListener('click', () => {
-    uiSfx('panel-open'); // 面板打开
+    uiSfx('panel-open-ui'); // 面板打开
     showPanel('relic-panel');
     renderRelicPanel();
   });
   element<HTMLButtonElement>('relic-back')?.addEventListener('click', () => {
-    uiSfx('collapse', 0.45); // 面板收起
+    uiSfx('collapse'); // 面板收起
     closePanel('relic-panel');
   });
   // 武器架
   element<HTMLButtonElement>('open-weapon-panel')?.addEventListener('click', () => {
-    uiSfx('panel-open'); // 面板打开
+    uiSfx('panel-open-ui'); // 面板打开
     showPanel('weapon-panel');
     renderWeaponPanel();
   });
   element<HTMLButtonElement>('weapon-back')?.addEventListener('click', () => {
-    uiSfx('collapse', 0.45); // 面板收起
+    uiSfx('collapse'); // 面板收起
     closePanel('weapon-panel');
   });
   // 装备库（搜打撤局外经济）
   element<HTMLButtonElement>('open-gear-panel')?.addEventListener('click', () => {
-    uiSfx('panel-open'); // 面板打开
+    uiSfx('panel-open-ui'); // 面板打开
     showPanel('gear-panel');
     renderGearPanel();
   });
   element<HTMLButtonElement>('gear-back')?.addEventListener('click', () => {
-    uiSfx('collapse', 0.45); // 面板收起
+    uiSfx('collapse'); // 面板收起
     closePanel('gear-panel');
   });
   if (!mobile) {
     window.addEventListener('keydown', (event) => {
-      const settingsHidden = element<HTMLElement>('settings-panel')?.hasAttribute('hidden');
-      if (settingsHidden) return;
       if (event.key === 'Escape') {
-        closePanel('settings-panel');
+        // 显式判空，避免缺失节点（尚未挂载/已移除）被可选链吞成「已打开」而吃掉 Esc；
+        // 开放/退场判据复用 renderGate 的共享谓词，Esc 顺序仍由 PANEL_IDS 决定。
+        const openPanel = PANEL_IDS.find((id) => {
+          const el = element<HTMLElement>(id);
+          return !!el && isPanelOpen(el);
+        });
+        if (openPanel) closePanel(openPanel);
+        return;
       }
+      // ←/→ 的画面质量循环只在设置面板真正开放时生效：与 Esc 同一判据（元素存在且
+      // 非 hidden、非 is-exiting），退场中或节点缺失都不得继续改画质。
+      const settingsPanel = element<HTMLElement>('settings-panel');
+      if (!settingsPanel || !isPanelOpen(settingsPanel)) return;
       if (event.key === 'ArrowLeft') cycleQuality(-1);
       if (event.key === 'ArrowRight') cycleQuality(1);
     });

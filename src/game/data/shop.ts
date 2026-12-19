@@ -20,19 +20,19 @@
  * 设计来源：
  * - 明日方舟集成战略「前瞻性投资」：存款的**储备余额跨探索继承**，用来解锁收藏品；
  *   我们照搬这个结构，但把「纯解锁进度」原样保留——存钱让你这局更弱，这是**故意的**。
- * - Hades 的可预期性：所有定价取 5 的倍数（`BALANCE.economy2.priceAnchor`），
+ * - Hades 的可预期性：所有定价取 5 的倍数（`P.merchant.priceAnchor`），
  *   玩家能心算「还差 15 就够买那个」；Charon 的 150 Obols 就是这个道理。
  *
  * **局内券 / 局外样本必须分开**：券必须在撤离结算那一步死掉，否则就变成第二套局外货币，
  * 投资系统也就失去了「牺牲本局战力换跨局进度」的意义。
  */
 
-import { BALANCE } from './balance';
+import { P } from '../../config/params';
 import { gears, GEAR_SLOTS } from './gear';
 import { dyes } from './dyes';
 import type { EventContext } from './events';
 
-const E2 = BALANCE.economy2;
+const E2 = P.merchant;
 
 // ── 样本（字段名 coupons 保留存档兼容） ──────────────────────────────────────────────────────────────────
 

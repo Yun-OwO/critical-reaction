@@ -13,9 +13,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { getEffectiveVisualQuality, getVisualProfile, setVisualQuality } from '../src/game/visual/quality';
+import { hudStackedLineY } from '../src/game/visual/hudSpace';
 import {
   MIN_READABLE_MM,
-  MIN_READABLE_CSS_FLOOR,
   BASE_FONT_DESIGN,
   MAX_MOBILE_FONT_SCALE,
   computeFontScale,
@@ -72,9 +72,12 @@ describe('移动端字号：按物理尺寸判定', () => {
     expect(minReadableCssPx(DEVICE)).toBeGreaterThan(11);
   });
 
-  it('低密度屏上不低于 CSS 兜底下限', () => {
-    const low: ViewportMetrics = { ...DEVICE, dpr: 1 };
-    expect(minReadableCssPx(low)).toBeGreaterThanOrEqual(MIN_READABLE_CSS_FLOOR);
+  it('2026-12-08 取消硬下限：低 PPI 上按物理换算，不再夹到 11px', () => {
+    // 用户口径：「11 CSS px 距离观感下限还有空间，硬下限反而让字号层级失真」。
+    // 96ppi / dpr1 下 2mm ≈ 7.56 CSS px —— 旧实现会夹成 11，现在如实返回。
+    const low: ViewportMetrics = { ...DEVICE, ppi: 96, dpr: 1 };
+    expect(minReadableCssPx(low)).toBeCloseTo((MIN_READABLE_MM / 25.4) * 96, 4);
+    expect(minReadableCssPx(low)).toBeLessThan(11);
   });
 });
 
@@ -145,6 +148,131 @@ describe('移动端字号：赋值顺序与覆盖范围（真机回归）', () =
 
 });
 
+/**
+ * 装置标签（Stations.ts）的世界内文字必须走缩放契约。
+ *
+ * 为什么选「源码级断言」而不是「真机物理 mm 断言」：
+ *   - 本文件已有真机物理 mm 断言，但那是对**纯函数** computeFontScale 的；
+ *     Stations.ts 的 label 不是纯函数（它读 scene.scale / isTouchDevice，依赖
+ *     与 GameScene/UIScene 完全相同的取法），在测试环境里无法稳定复现真机 dpr。
+ *   - 该契约的真正风险是「某次重构又写回裸固定像素」，这类回归用**源码扫描**
+ *     检测最稳定：它不依赖运行时状态，也不依赖渲染器，改坏了立刻红。
+ *   - 同时保留「含 computeFontScale」这一正向断言，防止用别的常量缩放
+ *     （例如把 15 直接乘到 wordWrapWidth 上）顶替契约。
+ */
+describe('装置标签：世界内文字走屏幕字号自适应契约', () => {
+  const stations = readFileSync(resolve(__dirname, '..', 'src/game/visual/Stations.ts'), 'utf8');
+
+  it('标签 fontSize 不再是裸固定像素', () => {
+    // 裸写死的固定像素（'15px' / '16px' 等）在本文件里只允许出现在非文字场景，
+    // 且必须被注释说明为何例外。这里抓的是**标签创建处**的裸值。
+    const bare = stations.match(/fontSize:\s*'\d+px'/g);
+    expect(bare, `裸固定像素：${bare}`).toBeNull();
+  });
+
+  it('字号按屏幕 CSS px 自适应，并受物理可读下限约束', () => {
+    // 2026-11-28 用户要求「字号自适应，我的设备上大概 12~13px」：
+    // 站名不再用「设计基准 × fontScale」直接算 Phaser 字号，而是先声明
+    // 「屏幕上希望多大（CSS px）」再用 designPxForCssPx 反算当前分辨率下的字号。
+    // 留一个物理可读下限 minReadableCssPx()，避免高 PPI 小屏为 12px 把字压到不可读。
+    const pattern = /currentViewportMetrics\(\s*scene\.scale\.width/;
+    expect(stations, 'Stations 未读取当前视口指标').toMatch(pattern);
+    expect(stations, '未使用 designPxForCssPx 反算设计字号').toMatch(/designPxForCssPx\(/);
+    expect(stations, '未使用 minReadableCssPx 物理下限').toMatch(/minReadableCssPx\(/);
+    expect(stations, '标签 fontSize 不是 labelPx（自适应结果）').toMatch(/fontSize:\s*`\$\{labelPx\}px`/);
+    expect(stations, '屏幕目标字号表缺失（门 13 / 终端 12.5 / 罐箱台座 12）').toMatch(
+      /gate: 13, basin: 13, stall: 13,\s*rect: 12\.5,\s*circle: 12, crate: 12, plinth: 12,/,
+    );
+  });
+
+  it('限宽不随字号缩放（防窄屏标签顶出屏幕）', () => {
+    // setWordWrapWidth 的实参必须是 CSS 语义宽度，不能被 fs 乘过；
+    // 一旦写成 `Math.max(180, width * 3) * fs`，手持窄屏上标签会重新出屏。
+    const m = stations.match(/setWordWrapWidth\(([^;]+)\)/);
+    expect(m, 'setWordWrapWidth 调用缺失').toBeTruthy();
+    expect(m![1], `限宽实参：${m![1]}`).not.toMatch(/labelPx/);
+  });
+});
+
+/**
+ * 大厅装置标签（LobbyScene.createInteractionPoints）的世界内文字同样只走字号缩放。
+ *
+ * 真实缺陷：该处曾用 `16 * this.uiScale` 覆盖 createStation 已按 computeFontScale
+ * 设好的字号——几何缩放被拿来定字号，触屏可读性下限被绕过。契约要求 fontSize
+ * 走 computeFontScale、uiScale 只管布局（见 src/game/ui/uiScale.ts 的注释）。
+ *
+ * 这里用源码扫描而不是运行时断言：LobbyScene 依赖 Phaser 场景与真机 dpr，
+ * 在 vitest 里无法稳定复现；而「某次重构又写回 this.uiScale」正是源码级回归。
+ */
+describe('大厅装置标签：世界内文字走字号缩放契约', () => {
+  const lobbyScene = readFileSync(resolve(__dirname, '..', 'src/game/scenes/LobbyScene.ts'), 'utf8');
+
+  it('字号缩放取自 computeFontScale，与 GameScene/Stations 同源', () => {
+    expect(lobbyScene, 'LobbyScene 未使用 computeFontScale').toMatch(/computeFontScale\(/);
+    expect(
+      lobbyScene,
+      'fontScale 字段未由 computeFontScale 赋值',
+    ).toMatch(/this\.fontScale\s*=\s*computeFontScale\(/);
+  });
+
+  it('装置标签字号不再用裸 uiScale，且保留基准常量 16', () => {
+    const m = lobbyScene.match(/station\.label\.setFontSize\(([^;]+)\)/);
+    expect(m, 'station.label.setFontSize 调用缺失').toBeTruthy();
+    expect(m![1], `装置标签字号实参：${m![1]}`).not.toMatch(/this\.uiScale/);
+    expect(m![1], '基准字号 16 丢失或缩放来源被换掉').toMatch(/Math\.round\(\s*16\s*\*\s*this\.fontScale\s*\)/);
+  });
+});
+
+/**
+ * 大厅 HUD 三处文字（底部交互提示 / 左上场景名 / 操作说明）同样只走字号缩放。
+ *
+ * 真实缺陷（#78 reviewer 审出）：这三处 fontSize 仍用 `n * this.uiScale` 定，
+ * 而 uiScale 按契约只管布局（间距、hudPlacement 坐标），触屏可读性下限
+ * （computeFontScale 的物理 mm 补偿）对它们完全不生效。桌面非触屏时
+ * fontScale === uiScale，改后逐像素等价；触屏下字号才真正放大。
+ */
+describe('大厅 HUD：字号走 fontScale、布局仍走 uiScale', () => {
+  const lobbyScene = readFileSync(resolve(__dirname, '..', 'src/game/scenes/LobbyScene.ts'), 'utf8');
+
+  it('所有 fontSize 实参都不含 this.uiScale', () => {
+    const sizes = lobbyScene.match(/fontSize:\s*`[^`]*`/g) ?? [];
+    // 不锁调用数：新增 HUD 字号是合法的，只要它同样走 fontScale 即可（#80 reviewer）。
+    expect(sizes.length, 'LobbyScene 未找到 HUD fontSize').toBeGreaterThan(0);
+    for (const s of sizes) {
+      expect(s, `字号实参仍用 uiScale：${s}`).not.toMatch(/this\.uiScale/);
+    }
+    expect(lobbyScene, 'setFontSize 实参仍用 uiScale').not.toMatch(/setFontSize\([^;]*this\.uiScale/);
+  });
+
+  it('交互提示走屏幕字号自适应；场景名/操作说明仍走 this.fontScale', () => {
+    // 提示只报站名，2026-11-28 起按屏幕 13.5 CSS px 自适应（designPxForCssPx），
+    // 不再是「18 × this.fontScale」。
+    expect(lobbyScene, '交互提示未使用 designPxForCssPx').toMatch(/designPxForCssPx\(promptMetrics/);
+    for (const base of [24, 16]) {
+      expect(lobbyScene, `基准字号 ${base} 丢失或缩放来源被换掉`).toMatch(
+        new RegExp(`Math\\.round\\(\\s*${base}\\s*\\*\\s*this\\.fontScale\\s*\\)`)
+      );
+    }
+  });
+
+  it('hudPlacement 的布局坐标仍用 this.uiScale（不要误改成 fontScale）', () => {
+    const placements = lobbyScene.match(/hudPlacement\(\s*this,[^;]*\)/g) ?? [];
+    // 不锁具体条数：新增 HUD 元素合法，锁的是「布局坐标出自 uiScale」这一契约。
+    expect(placements.length, `hudPlacement 调用数：${placements.length}`).toBeGreaterThanOrEqual(2);
+    for (const p of placements) {
+      expect(p, `hudPlacement 坐标丢失 uiScale：${p}`).toMatch(/this\.uiScale/);
+      expect(p, `hudPlacement 坐标不该用 fontScale：${p}`).not.toMatch(/this\.fontScale/);
+    }
+  });
+
+  it('两场景都调用共享 helper hudStackedLineY（消除重复实现）', () => {
+    const gameScene = readFileSync(resolve(__dirname, '..', 'src/game/scenes/GameScene.ts'), 'utf8');
+    expect(gameScene, '战斗 HUD 未使用共享 helper').toMatch(/hudStackedLineY\(\s*40 \* this\.uiScale\s*,\s*this\.uiScale\s*,\s*[A-Za-z_$][\w$]*\.height\s*\)/);
+    expect(lobbyScene, '大厅 HUD 未使用共享 helper').toMatch(/hudStackedLineY\(\s*40 \* this\.uiScale\s*,\s*this\.uiScale\s*,\s*titleText\.height\s*\)/);
+    expect(lobbyScene, 'inline max 实现未消除').not.toMatch(/Math\.max\(\s*38 \* this\.uiScale\s*,\s*[A-Za-z_$][\w$]*\.height \+ 6\s*\)/);
+  });
+});
+
 describe('画质档位：触屏不等于低画质（不作为所有视觉缺陷的单一解释）', () => {
   it('触屏高规格设备不会直接判 low', () => {
     vi.stubGlobal('navigator', { maxTouchPoints: 5, deviceMemory: 8, hardwareConcurrency: 8 });
@@ -168,5 +296,40 @@ describe('画质档位：触屏不等于低画质（不作为所有视觉缺陷�
       expect(getVisualProfile().bloomEnabled).toBe(true);
     }
     setVisualQuality('auto');
+  });
+});
+
+describe('HUD 两行间距 helper：hudStackedLineY（纯函数）', () => {
+  const LINE = 1.3; // Phaser 文本行盒 ≈ 字号 × 1.3（保守上界）
+
+  it('桌面 1920 / 1280：fontScale===uiScale 且行盒+6 < 38*uiScale，回退 38*uiScale', () => {
+    // 桌面端 fontScale 严格等于 uiScale（见上文"桌面端不叠加可读性补偿"）。
+    // 前提必须是 firstLineHeight+6 < 38*uiScale（helper 内部就是这个比较）。
+    for (const [uiScale, baseFont] of [[1.0, 24], [0.9, 24]] as const) {
+      const topY = 40 * uiScale;
+      const firstLineHeight = baseFont * uiScale * LINE;
+      expect(firstLineHeight + 6, '前提：行盒+6 必须小于 38*uiScale').toBeLessThan(38 * uiScale);
+      expect(hudStackedLineY(topY, uiScale, firstLineHeight)).toBeCloseTo(topY + 38 * uiScale, 6);
+    }
+  });
+
+  it('触屏 2.4×：行盒超过 38*uiScale，改用行盒 + 6（不重叠）', () => {
+    const uiScale = 1.0;
+    const topY = 40 * uiScale;
+    const firstLineHeight = 24 * 2.4 * LINE;
+    const y = hudStackedLineY(topY, uiScale, firstLineHeight);
+    expect(firstLineHeight, '前提：2.4× 行盒必须超过 38*uiScale').toBeGreaterThan(38 * uiScale);
+    expect(y).toBeCloseTo(topY + firstLineHeight + 6, 6);
+    expect(y).toBeGreaterThanOrEqual(topY + firstLineHeight + 6);
+  });
+
+  it('触屏 1.6×：行盒超过 38*uiScale，改用行盒 + 6（不重叠）', () => {
+    const uiScale = 1.0;
+    const topY = 40 * uiScale;
+    const firstLineHeight = 24 * 1.6 * LINE;
+    const y = hudStackedLineY(topY, uiScale, firstLineHeight);
+    expect(firstLineHeight, '前提：1.6× 行盒必须超过 38*uiScale').toBeGreaterThan(38 * uiScale);
+    expect(y).toBeCloseTo(topY + firstLineHeight + 6, 6);
+    expect(y).toBeGreaterThanOrEqual(topY + firstLineHeight + 6);
   });
 });

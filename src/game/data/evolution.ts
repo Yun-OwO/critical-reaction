@@ -15,6 +15,7 @@
  */
 
 import { DYE_SLOT_MULTIPLIERS, getDye } from './dyes';
+import { P } from '../../config/params';
 
 /** 每件装备开放的进化槽数量（主/副/底，对齐既有染色槽权重）。 */
 export const EVOLUTION_SLOT_COUNT = DYE_SLOT_MULTIPLIERS.length;
@@ -70,12 +71,12 @@ export const NEUTRAL_EVOLUTION_STATS: EvolutionStats = {
 // 它和「副槽权重只有主槽的一半」叠在一起，产生的实际玩法张力是：
 //   稀释很贵（副槽最多只占 1/3，混色会明显拉平主通道），而集中很赚（超线性）。
 // 于是每瓶染料都是一次真抉择：继续往同一个通道堆，还是开第二条线。
-const DAMAGE_GAIN = 0.35;      // 满红 → 伤害 +35%
-const HP_GAIN = 0.25;          // 满绿 → 生命 +25%
-const HEAT_CUT = 0.45;         // 满蓝 → 升温 -45%
-const CRIT_RATE_GAIN = 0.25;   // 纯色 → 暴击率 +25%
-const CRIT_DMG_GAIN = 0.6;     // 主通道满强度 → 暴击伤害 ×1.6
-const NONLINEAR_EXP = 1.1;
+const DAMAGE_GAIN = P.economy.evolutionDamageGain;      // 满红 → 伤害 +35%
+const HP_GAIN = P.economy.evolutionHpGain;          // 满绿 → 生命 +25%
+const HEAT_CUT = P.economy.evolutionHeatCut;         // 满蓝 → 升温 -45%
+const CRIT_RATE_GAIN = P.economy.evolutionCritRateGain;   // 纯色 → 暴击率 +25%
+const CRIT_DMG_GAIN = P.economy.evolutionCritDmgGain;     // 主通道满强度 → 暴击伤害 ×1.6
+const NONLINEAR_EXP = P.economy.evolutionNonlinearExp;
 
 /**
  * 按槽位权重混合出最终颜色。

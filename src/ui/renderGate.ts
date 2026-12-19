@@ -1,3 +1,5 @@
+import { isClosed } from './panelVisibility';
+
 /**
  * 全屏 DOM 面板期间的渲染门控（用户 m04367「UI 的弹出动画非常卡顿」）。
  *
@@ -24,27 +26,54 @@
  * - 页面重新可见时兜底唤醒，避免标签页切回来时停在睡死状态。
  */
 
-/** 大厅面板：靠 `hidden` 属性开关。 */
-const PANEL_IDS = ['settings-panel', 'dye-panel', 'relic-panel', 'weapon-panel', 'gear-panel'] as const;
+/**
+ * 大厅面板：靠 `hidden` 属性开关。
+ *
+ * 顺序即「万一面板同时打开先关哪个」（正常流程互斥，只作兜底）；
+ * `Menu.ts` 的 Esc 处理与 `showPanel` 都复用这一份，不再各写一份字面量数组。
+ */
+export const PANEL_IDS = ['settings-panel', 'dye-panel', 'relic-panel', 'weapon-panel', 'gear-panel'] as const;
+
+export type PanelId = (typeof PANEL_IDS)[number];
 
 /** 局内遮罩：靠 `.show` 类开关。 */
 const OVERLAY_IDS = ['upgrade-overlay', 'event-overlay', 'report-overlay', 'status-overlay'] as const;
 
 let game: Phaser.Game | null = null;
 let sleptByGate = false;
+/**
+ * 预热期间挂起门控。
+ *
+ * 预热要**真实走一遍打开流程**（showPanel 会摘 `hidden`、遮罩会加 `show`），
+ * 门控看到这些变化就会把主循环 sleep 掉——而预热发生在启动预载期间，
+ * 循环一睡，BootScene 的进度条就冻住了。门控挂起期间只跳过 sleep/wake 判定，
+ * 不改变任何面板状态。
+ */
+let suppressed = false;
 let observer: MutationObserver | null = null;
+
+/**
+ * 大厅面板的「开放」谓词：可见且不在退场动画中。
+ *
+ * `is-exiting` 也算「已关」：退场动画一开始就唤醒循环，
+ * 那一帧的整世界重建被仍在屏幕上淡出的面板盖住（用户 m07910「祝福关闭时卡一下」）。
+ * 非 `PANEL_IDS` 节点一律视为未开放（`Menu.ts` 的 Esc 路径另有缺失节点判空）。
+ */
+export function isPanelOpen(el: HTMLElement): boolean {
+  // 关闭态可能是 `hidden`（初态）或 `is-closed`（接管后，visibility 隐藏但保留布局）
+  return (PANEL_IDS as readonly string[]).includes(el.id)
+    && !isClosed(el)
+    && !el.classList.contains('is-exiting');
+}
 
 function isOpen(el: HTMLElement): boolean {
   const c = el.classList;
-  if ((PANEL_IDS as readonly string[]).includes(el.id)) {
-    // `is-exiting` 也算「已关」：退场动画一开始就唤醒循环，
-    // 那一帧的整世界重建被仍在屏幕上淡出的面板盖住（用户 m07910「祝福关闭时卡一下」）。
-    return !el.hasAttribute('hidden') && !c.contains('is-exiting');
-  }
   if ((OVERLAY_IDS as readonly string[]).includes(el.id)) {
-    return c.contains('show') && !c.contains('fade-out');
+    // 两种退场类都算已关：`fade-out` 是旧写法，`cr-out-fade` 是 playOut 加的类。
+    // 状态面板用后者，若只认 fade-out，关闭后 show 还在的 300ms 里主循环继续睡、输入被吞。
+    return c.contains('show') && !c.contains('fade-out') && !c.contains('cr-out-fade');
   }
-  return false;
+  return isPanelOpen(el);
 }
 
 function anyOpen(): boolean {
@@ -55,7 +84,14 @@ function anyOpen(): boolean {
   return false;
 }
 
+/** 预热/诊断用：挂起门控（true）或恢复（false）。恢复时立刻按当前状态同步一次。 */
+export function suppressRenderGate(value: boolean): void {
+  suppressed = value;
+  if (!value) sync();
+}
+
 function sync(): void {
+  if (suppressed) return;
   const g = game;
   if (!g || !g.loop) return;
   const open = anyOpen();
@@ -77,7 +113,7 @@ export function attachRenderGate(instance: Phaser.Game): void {
     .map((id) => document.getElementById(id))
     .filter((el): el is HTMLElement => Boolean(el));
   for (const el of targets) {
-    observer.observe(el, { attributes: true, attributeFilter: ['hidden', 'class'] });
+    observer.observe(el, { attributes: true, attributeFilter: ['hidden', 'class', 'aria-hidden'] });
   }
   // 页面切回来时兜底：面板已经关了但循环还在睡（例如后台期间事件被合并掉）
   document.addEventListener('visibilitychange', () => {

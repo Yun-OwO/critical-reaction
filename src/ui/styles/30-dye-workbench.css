@@ -1,0 +1,237 @@
+/**
+ * 染色工作台：光谱轴与调色
+ *
+ * 本文件由 index.html 的 <style> 按顺序拆出（2026-12-12，用户「HTML UI 做成方便修改和实时预览的形式」）。
+ * **级联顺序就是文件编号顺序**：改样式时不要跨文件搬规则，否则「后置覆盖」的语义会变。
+ * 这些文件由 src/main.ts 依次 import，Vite 会在保存时热更新样式（无需刷新页面）。
+ */
+/* ===== 染色工作台：光谱轴 =====
+ * 用户 m07008：「太简单、不符合最初的光谱设计、文字太多、要体现进化机制」。
+ * 旧版是两条竖滚轮 + 中央色块，读起来像两个下拉框，和「光谱」没有关系。
+ * 新版把 9 种染料按真实波长排成一条连续光谱（红外 → 紫外）：节点就是染料本身，
+ * 节点下方的刻度柱是本局进化等级。常驻文案只剩「主 / 副 / 本局进化」，
+ * 其余信息交给位置、颜色、亮度与刻度 —— 不再写整句说明。 */
+.dye-bench {
+  display: flex; flex-direction: column; justify-content: center;
+  gap: var(--cr-sp-4); width: 100%; height: 100%;
+}
+
+/* 槽位：点光谱节点会写进当前高亮的这一槽 */
+.dye-slots { flex: none; display: flex; align-items: center; gap: var(--cr-sp-2); }
+.dye-slot {
+  flex: none; display: inline-flex; align-items: center; gap: var(--cr-sp-2);
+  min-height: var(--cr-touch-h); padding: 0 var(--cr-sp-3);
+  border: var(--cr-bw) solid var(--cr-bd-soft); border-radius: var(--cr-r-s);
+  background: rgba(var(--cr-rgb-bg-1), 0.55); color: var(--cr-text-lo);
+  font-family: var(--cr-font-body); font-size: var(--cr-fs-t1); letter-spacing:0.08em;
+  cursor: pointer; touch-action: manipulation;
+  transition: border-color var(--cr-d-press) var(--cr-ease-out),
+              background var(--cr-d-press) var(--cr-ease-out),
+              color var(--cr-d-press) var(--cr-ease-out);
+}
+.dye-slot > b { font-weight: 700; color: var(--cr-text-hi); }
+.dye-slot > i {
+  width: 11px; height: 11px; border-radius:50%;
+  background: var(--dc, var(--cr-accent));
+  border:var(--cr-bw-1) solid rgba(var(--cr-rgb-white), 0.35);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--dc, var(--cr-accent)) 60%, transparent);
+}
+.dye-slot.is-active {
+  border-color: rgba(var(--cr-rgb-accent), 0.55); background: rgba(var(--cr-rgb-accent), var(--cr-a-8)); color: var(--cr-accent);
+}
+.dye-slot-note {
+  margin-left: var(--cr-sp-3); color: var(--cr-text-dim);
+  font-family: var(--cr-font-body); font-size: var(--cr-fs-t2); letter-spacing:0.12em;
+}
+
+/* 光谱轴：一条按真实波段配色的带子 + 9 个节点 */
+.dye-spectrum { position: relative; flex: none; height: 108px; }
+.dye-spectrum-band {
+  position: absolute; left: 3%; right: 3%; top: 24px; height: 6px; border-radius:var(--cr-r-xs);
+  background: linear-gradient(90deg,
+    #6B1414 0%, #DC2626 10%, #EF4444 22%, #F97316 34%, #EAB308 45%,
+    #22C55E 57%, #06B6D4 68%, #3B82F6 78%, #8B5CF6 88%, #7C3AED 100%);
+  opacity:var(--cr-o-055);
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,.1), 0 0 16px rgba(103,232,249,.14);
+}
+.dye-spectrum-band::after {
+  content: ''; position: absolute; left: 0; right: 0; top: 9px; height: 4px;
+  background: repeating-linear-gradient(90deg, rgba(255,255,255,.22) 0 1px, transparent 1px 9px);
+  opacity:var(--cr-o-04);
+}
+.dye-node {
+  position: absolute; top: 0; left: var(--x); transform: translateX(-50%);
+  display: flex; flex-direction: column; align-items: center; gap: 4px;
+  width: 56px; padding: 0; border: 0; background: none;
+  color: var(--cr-text-dim); font-family: var(--cr-font-body);
+  cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+}
+.dye-node-wl {
+  font-size: 0.5625rem; letter-spacing:0.02em; font-variant-numeric: tabular-nums; opacity:var(--cr-o-07);
+}
+.dye-node-dot {
+  width: 15px; height: 15px; border-radius:50%;
+  background: var(--dc, var(--cr-accent));
+  border:var(--cr-bw-1) solid rgba(var(--cr-rgb-ink), 0.85);
+  box-shadow: 0 0 0 1px rgba(var(--cr-rgb-white), var(--cr-a-16)), 0 0 12px color-mix(in srgb, var(--dc, var(--cr-accent)) 50%, transparent);
+  transition: transform var(--cr-d-press) var(--cr-ease-out),
+              box-shadow var(--cr-d-press) var(--cr-ease-out);
+}
+/* 进化刻度：每级 20%，本局喂养多少次就长多高 */
+.dye-node-evo {
+  position: relative; width: 5px; height: 24px; border-radius:var(--cr-r-xs);
+  background: rgba(var(--cr-rgb-white), var(--cr-a-8)); overflow: hidden;
+  box-shadow: inset 0 0 0 1px rgba(var(--cr-rgb-white), var(--cr-a-8));
+}
+/* 从顶端往下长：刻度挂在轴上，等级越高越向下延伸，读起来像柱状刻度而不是垂下的线头 */
+.dye-node-evo::after {
+  content: ''; position: absolute; left: 0; right: 0; top: 0;
+  height: calc(var(--evo, 0) * 20%); border-radius:var(--cr-r-xs);
+  background: var(--dc, var(--cr-accent));
+  box-shadow: 0 0 8px color-mix(in srgb, var(--dc, var(--cr-accent)) 60%, transparent);
+  transition: height var(--cr-d-enter) var(--cr-ease-out);
+}
+.dye-node:hover .dye-node-dot { transform: scale(1.15); }
+.dye-node.is-secondary .dye-node-dot {
+  transform: scale(1.15); outline: 1.5px dashed rgba(var(--cr-rgb-text-hi), var(--cr-a-70)); outline-offset: 3px;
+}
+.dye-node.is-primary .dye-node-dot {
+  transform: scale(1.45);
+  box-shadow: 0 0 0 2px var(--cr-text-hi), 0 0 16px var(--dc, var(--cr-accent));
+}
+.dye-node.pop .dye-node-dot { --press-from: 1.45; --press-peak: 1.9; animation: cr-press var(--cr-d-exit) var(--cr-ease-out) both; }
+
+
+/* 结果条：色 + 名 + 效果（去掉「· 特殊配方」这类尾巴，改成一枚角标） */
+.dye-mix {
+  flex: none; align-self: center; display: flex; align-items: center; gap: var(--cr-sp-3);
+  /* box-sizing：宽 100% + 左右 padding 会溢出 24px（与 .wp-section 同一个坑） */
+  width: min(820px, 100%); min-height: 64px; padding: var(--cr-sp-2) var(--cr-sp-3);
+  box-sizing: border-box;
+  border: var(--cr-bw) solid var(--cr-bd-soft); border-radius: var(--cr-r-s);
+  background: rgba(var(--cr-rgb-bg-1), 0.55);
+}
+.dye-mix-swatch {
+  flex: none; width: 40px; height: 40px; border-radius:50%;
+  background: radial-gradient(circle at 50% 32%,
+    color-mix(in srgb, var(--dc, var(--cr-accent)) 78%, var(--cr-white)),
+    var(--dc, var(--cr-accent)) 62%, rgba(var(--cr-rgb-ink), 0.95));
+  box-shadow: 0 0 20px color-mix(in srgb, var(--dc, var(--cr-accent)) 42%, transparent),
+              inset 0 0 0 1px rgba(var(--cr-rgb-white), var(--cr-a-16));
+  transition: box-shadow var(--cr-d-enter) var(--cr-ease-out);
+}
+.dye-mix-body {
+  flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px;
+  text-align: left;
+}
+.dye-mix-name { color: var(--cr-white); font-size: var(--cr-fs-t1); font-weight: 700; letter-spacing:0.06em; }
+.dye-mix-fx {
+  color: var(--cr-text-md); font-size: var(--cr-fs-t2);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.dye-mix-badge {
+  flex: none; display: inline-flex; align-items: center; min-height: 20px; padding: 0 var(--cr-sp-2);
+  border:var(--cr-bw-1) solid var(--cr-bd-soft); border-radius:var(--cr-r-xs);
+  color: var(--cr-text-dim); font-size: 0.5625rem; letter-spacing:0.1em;
+}
+.dye-mix-badge[data-kind="special"] {
+  color: var(--cr-gold); border-color: color-mix(in srgb, var(--cr-gold) 38%, transparent); background: rgba(var(--cr-rgb-gold), var(--cr-a-8));
+}
+.dye-mix-evo {
+  flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 1px;
+  font-variant-numeric: tabular-nums;
+}
+.dye-mix-evo > b { color: var(--cr-accent); font-size: var(--cr-fs-t1); letter-spacing:0.02em; }
+.dye-mix-evo > span { color: var(--cr-text-dim); font-size: 0.5625rem; letter-spacing:0.1em; }
+
+/* 宽屏：把光谱轴放大 —— 9 个节点摊在 1200px 里，原点太小会读成一条装饰线 */
+@media (min-width: 720px) {
+  .dye-spectrum { height: 132px; }
+  .dye-spectrum-band { top: 24px; height: 8px; }
+  .dye-spectrum-band::after { top: 13px; height: 5px; }
+  .dye-node { width: 64px; gap: 6px; }
+  .dye-node-wl { font-size: 0.625rem; }
+  .dye-node-dot { width: 18px; height: 18px; }
+  .dye-node-evo { height: 44px; }
+  .dye-mix { min-height: 84px; }
+  .dye-mix-swatch { width: 52px; height: 52px; }
+}
+
+@media (max-width: 600px) {
+  /* 卡片网格在窄屏变成单列：绝不能再给 .relic-grid 固定高度 ——
+     12 行被压进 480px 时每行只剩 44px，卡片内容会被裁掉（曾经的实际 bug）。 */
+  .relic-grid { height: auto; }
+  .relic-card { padding: 0.625rem 10px; }
+  .relic-card-icon { width: 40px; height: 40px; }
+  .relic-rarity { font-size: 0.5rem; padding: 0 4px; }
+  .relic-progress { width: 100%; }
+  /* 光谱轴移动端：节点变窄，否则 9 个节点会互相压住 */
+  .dye-spectrum { height: 96px; }
+  .dye-node { width: 38px; }
+  .dye-node-wl { font-size: 0.5rem; }
+  .dye-node-dot { width: 13px; height: 13px; }
+  .dye-node-evo { height: 18px; }
+  .dye-mix { min-height: 56px; gap: var(--cr-sp-2); }
+  .dye-mix-swatch { width: 32px; height: 32px; }
+}
+
+
+
+@media (orientation: landscape) and (max-height: 520px) {
+  .dye-spectrum { height: 84px; }
+  .dye-node-evo { height: 16px; }
+  .dye-slot { min-height: 36px; }
+  .dye-mix { min-height: 52px; }
+}
+
+@media (max-width: 600px) {
+  .ui-panel { width: calc(100vw - 20px); padding: 0.875rem 10px; max-height: min(80vh, calc(100vh - 20px)); border-radius:var(--cr-r-m); }
+  .ui-panel h1 { font-size: 1.375rem; margin-bottom: 0.1875rem; letter-spacing:0.08em; }
+  .ui-panel p { margin-bottom: 0.375rem; font-size: 1rem; }
+  .ui-mission, #settings-content { margin: 0.25rem 0; font-size: 1rem; }
+  #settings-content { min-height: 6.25rem; }
+  .setting-row { min-height: 2rem; gap: 0.25rem; padding: 0 2px 0 8px; }
+  .setting-label { font-size: 1rem; }
+  .setting-value { min-width: 60px; padding: 0.3125rem 5px; font-size: 1rem; }
+  .setting-chevron { margin-left: 0.25rem; font-size: 0.875rem; }
+  .ui-actions { gap: 0.375rem; }
+  .ui-button { min-height: 2rem; min-width: 0; flex: 1 1 70px; padding: 0.375rem 6px; font-size: 1rem; border-radius:var(--cr-r-s); }
+  .ui-tabs { gap: 0.1875rem; }
+  .ui-tabs .ui-button { flex: 1 1 36px; min-width: 0; padding: 0.3125rem 3px; font-size: 1rem; min-height: 2.25rem; }
+  .ui-hint { margin-top: 0.5rem; font-size: 1rem; }
+  .card-icon-top { font-size: 1.75rem; }
+  .card-slot-icon { font-size: 0.875rem; }
+}
+
+@media (max-width: 380px) {
+  .ui-panel { padding: 0.75rem 8px; }
+  .ui-panel h1 { font-size: 1.125rem; letter-spacing:0.04em; }
+  /* 小屏可读性下限 16px（用户 2026-10-30 上报「缩放尺寸不对」的另一半）：
+     DOM 面板不再乘画布比例后，靠缩字号换面板高度只会换来不可读的字。
+     面板高度由 .ui-panel-scroll 的内部滚动消化，不靠缩字号。 */
+  .ui-panel p, .setting-label, .setting-value, .ui-panel .gear-desc,
+  .relic-effect { font-size: 0.875rem; }
+  .relic-effect { overflow-wrap: anywhere; }
+  .setting-row { min-height: 2rem; padding: 0 0 0 8px; }
+  .setting-value { min-width: 64px; padding: 0.375rem 6px; }
+  /* 触控下限 44px：小屏上手指比鼠标粗 */
+  .ui-actions .ui-button { min-height: 2rem; font-size: 1rem; padding: 0.5rem 10px; }
+  .ui-tabs .ui-button { min-width: 0; flex: 1 1 auto; font-size: 1rem; min-height: 2.25rem; padding: 0.375rem 6px; }
+  .ui-hint { font-size: 1rem; }
+}
+
+@media (max-height: 500px) and (orientation: landscape) {
+  /* 80vh 是面板高度上限（横屏 360 高 → 288px）；这里只把安全边距改成 8px，
+     不能写成 calc(100vh - 8px)，那会顶掉 80vh 上限、面板撑满整屏。 */
+  .ui-panel { padding: 0.5rem 10px; max-height: min(80vh, calc(100vh - 8px)); }
+  .ui-panel h1 { font-size: 1.125rem; margin-bottom: 0.125rem; }
+  .ui-panel p, .setting-label, .setting-value, .ui-panel .gear-desc,
+  .relic-effect { font-size: 0.875rem; }
+  .relic-effect { overflow-wrap: anywhere; }
+  .ui-mission, #settings-content { margin: 0.25rem 0; font-size: 1rem; line-height: 1.4; }
+  .setting-row { min-height: 2rem; }
+  .setting-value { min-width: 88px; padding: 0.375rem 8px; }
+  .ui-actions .ui-button { min-height: 2rem; padding: 0.375rem 12px; font-size: 1rem; }
+  .ui-tabs .ui-button { min-width: 0; flex: 1 1 auto; min-height: 2.25rem; padding: 0.25rem 8px; font-size: 1rem; }
+  .ui-hint { margin-top: 0.25rem; font-size: 1rem; }
+}

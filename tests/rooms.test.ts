@@ -24,6 +24,7 @@ import {
   getLayerSpeedScale
 } from '../src/game/data/rooms';
 import type { RoomDef } from '../src/game/data/rooms';
+import { P } from '../src/config/params';
 import { gameState, resetRun } from '../src/game/state/GameState';
 
 describe('rooms 房间链生成', () => {
@@ -108,7 +109,7 @@ describe('rooms 房间链生成', () => {
     expect(treasure.reward).not.toBeNull();
     expect(treasure.waves).toHaveLength(0);
     // 商店商品不再挂在 RoomDef 上：它是按层数 + 保底稀有生成的 4 格货架，
-    // 定价规则（5 的倍数）与层数门槛都在 data/shop.ts 与 BALANCE.economy2 里。
+    // 定价规则（5 的倍数）与层数门槛都在 data/shop.ts 与 P.merchant 里。
     const shop = createRoom('shop', 2, 0, () => 0.1);
     expect((shop as unknown as Record<string, unknown>).shop).toBeUndefined();
     expect(shop.waves).toHaveLength(0);
@@ -323,5 +324,34 @@ describe('rooms 房间链生成', () => {
     const order = ['quench', 'vent', 'stabilize', 'hot', 'hidden'] as const;
     const holds = order.map((id) => EXTRACTION_DEFS[id].holdSeconds);
     expect(holds).toEqual([...holds].sort((a, b) => a - b));
+  });
+
+  // 2026-12-11：撤离点数值整表搬进 P.extraction，rooms.ts 只保留名字/图标/描述/颜色。
+  // 这条断言防的是「改 params 不生效」——曾经 equivalentSwap 的容差就是这样死掉的。
+  // 特别注意字段名：配置里是 holdSec，对外接口是 holdSeconds，映射写错不会报类型错。
+  it('撤离点数值全部来自 P.extraction（含 holdSec → holdSeconds 映射）', () => {
+    for (const kind of ['vent', 'quench', 'stabilize', 'hot', 'hidden'] as const) {
+      const cfg = P.extraction[kind];
+      const def = EXTRACTION_DEFS[kind];
+      expect(def.maxTemperature, `${kind}.maxTemperature`).toBe(cfg.maxTemperature);
+      expect(def.minTemperature, `${kind}.minTemperature`).toBe(cfg.minTemperature);
+      expect(def.reagentCost, `${kind}.reagentCost`).toBe(cfg.reagentCost);
+      expect(def.bossKills, `${kind}.bossKills`).toBe(cfg.bossKills);
+      expect(def.rewardMult, `${kind}.rewardMult`).toBe(cfg.rewardMult);
+      expect(def.lossRate, `${kind}.lossRate`).toBe(cfg.lossRate);
+      expect(def.holdSeconds, `${kind}.holdSeconds ← holdSec`).toBe(cfg.holdSec);
+    }
+  });
+
+  // 房间曲线同理：层数/缩放/精英波次与宝箱三档都必须读 P.room，改配置即改玩法。
+  it('房间曲线与宝箱/精英奖励读 P.room', () => {
+    expect(getLayerHpScale(1)).toBe(P.room.layerHpScale[1]);
+    expect(getLayerSpeedScale(2)).toBe(P.room.layerSpeedScale[2]);
+    expect(makeEliteWaves(0)[0].count).toBe(P.room.eliteBaseWaves);
+    expect(createRoom('elite', 1, 1).reward!.amount).toBe(P.room.eliteRewardBase + P.room.eliteRewardPerLayer);
+    // 宝箱：roll 落在各档区间内时给对应数量
+    expect(createRoom('treasure', 1, 0, () => 0).reward!.amount).toBe(P.room.chestSampleAmount);
+    expect(createRoom('treasure', 1, 0, () => P.room.chestRollSample).reward!.amount).toBe(P.room.chestElectronAmount);
+    expect(createRoom('treasure', 1, 0, () => P.room.chestRollElectron).reward!.amount).toBe(P.room.chestCoolAmount);
   });
 });

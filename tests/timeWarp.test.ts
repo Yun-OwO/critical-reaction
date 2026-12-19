@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MIN_TIME_SCALE, TimeWarp } from '../src/game/fx/kit/TimeWarp';
+import { P } from '../src/config/params';
 
 /**
  * 子弹时间（m00739 / m00801）的斜坡数学单测。
@@ -112,5 +113,43 @@ describe('TimeWarp 子弹时间', () => {
     expect(Number.isFinite(warp.scale)).toBe(true);
     warp.update(100);
     expect(warp.scale).toBeCloseTo(0.28, 6);
+  });
+});
+
+describe('二段冲刺的慢放（用户 2026-12-12）', () => {
+  /**
+   * 配置口径：rampIn + hold + rampOut = 300ms，正好是用户要的「0.3s 慢放」。
+   * 这里按 60fps 逐帧喂**真实毫秒**，量「从开始到完全回到 1 倍速」的实际耗时——
+   * 单看配置不够，斜坡是 smoothstep，边界帧会有半帧误差。
+   */
+  it('从触发到完全恢复约 300ms，且玩家豁免（没人拖慢冲刺本身）', () => {
+    const w = P.dash.secondWarp;
+    const warp = new TimeWarp();
+    warp.burst({ scale: w.scale, holdMs: w.holdMs, rampInMs: w.rampInMs, rampOutMs: w.rampOutMs, includePlayer: w.includePlayer });
+    expect(warp.includePlayer).toBe(w.includePlayer);
+    let elapsed = 0;
+    let minScale = 1;
+    const dt = 1000 / 60;
+    while (elapsed < 900) {
+      warp.update(dt);
+      elapsed += dt;
+      minScale = Math.min(minScale, warp.scale);
+      if (warp.scale === 1 && elapsed > w.rampInMs) break;
+    }
+    expect(minScale).toBeCloseTo(w.scale, 2);
+    // 目标 300ms：60fps 下正好 18 帧，允许一帧误差
+    expect(elapsed).toBeGreaterThanOrEqual(280);
+    expect(elapsed).toBeLessThanOrEqual(340);
+  });
+
+  it('reset() 能立刻打断（换房/死亡时不该留着慢放）', () => {
+    const w = P.dash.secondWarp;
+    const warp = new TimeWarp();
+    warp.burst({ scale: w.scale, holdMs: w.holdMs, rampInMs: w.rampInMs, rampOutMs: w.rampOutMs });
+    warp.update(50);
+    expect(warp.scale).toBeLessThan(1);
+    warp.reset();
+    expect(warp.scale).toBe(1);
+    expect(warp.mode).toBe('idle');
   });
 });

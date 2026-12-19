@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { P } from '../../config/params';
 
 /**
  * 世界实体批处理层（渲染重构方案-01 M1，路线 B 先行：掉落物 + 击杀残渣）。
@@ -72,13 +73,13 @@ const FRAME_SIZE: Record<string, { w: number; h: number }> = {
 };
 
 /** wl-disc 帧内实际圆盘的像素半径（`spawnDisc` 按它换算显示尺寸）。 */
-export const DISC_FRAME_PX = 64;
-export const DISC_CONTENT_R = 30;
+export const DISC_FRAME_PX = P.world.discFramePx;
+export const DISC_CONTENT_R = P.world.discContentRadius;
 
 /** 敌人帧格：112px 内容 + 16px 侧向留白（防采样接缝），纵向再留一格。 */
-const ENEMY_CELL = 112;
-const ENEMY_PITCH = 128;
-const ENEMY_GRID_Y = 128;
+const ENEMY_CELL = P.world.enemyCellPx;
+const ENEMY_PITCH = P.world.enemyPitchPx;
+const ENEMY_GRID_Y = P.world.enemyGridYPx;
 
 /**
  * 烘焙世界图集：512×512（两个维度都是 2 的幂，避免 GPU 采样接缝）。

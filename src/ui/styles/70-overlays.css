@@ -1,0 +1,628 @@
+/**
+ * 结算与事件遮罩 / 祝福三选一 / 事件终端
+ *
+ * 本文件由 index.html 的 <style> 按顺序拆出（2026-12-12，用户「HTML UI 做成方便修改和实时预览的形式」）。
+ * **级联顺序就是文件编号顺序**：改样式时不要跨文件搬规则，否则「后置覆盖」的语义会变。
+ * 这些文件由 src/main.ts 依次 import，Vite 会在保存时热更新样式（无需刷新页面）。
+ */
+/* ---------- 装备库（P1）：一行携带槽 + 卡片网格 ---------- */
+.gear-summary {
+  flex: none; display: flex; align-items: center; gap: var(--cr-sp-3);
+  min-height: 40px; padding: 0 var(--cr-sp-3);
+  border: var(--cr-bd-soft); border-radius: var(--cr-r-s);
+  background: rgba(var(--cr-rgb-bg-1), 0.55);
+}
+.gear-loadout {
+  flex: none; display: grid; gap: var(--cr-sp-2);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.gear-slot {
+  display: flex; flex-direction: row; align-items: center; justify-content: flex-start; gap: var(--cr-sp-2);
+  min-height: var(--cr-touch); padding: 0 var(--cr-sp-2) 0 var(--cr-sp-3);
+  border: var(--cr-bd-soft); border-radius: var(--cr-r-s);
+  background: rgba(var(--cr-rgb-bg-1), 0.55);
+}
+.gear-slot.filled { border-color: rgba(var(--cr-rgb-accent), var(--cr-a-25)); background: rgba(var(--cr-rgb-accent), var(--cr-a-8)); }
+.gear-slot-name {
+  display: inline-flex; align-items: center; gap: 4px; flex: none;
+  font-size: var(--cr-fs-t2); letter-spacing:0.08em; color: var(--cr-text-dim);
+}
+.gear-slot-item {
+  flex: 0 1 auto; min-width: 0; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: var(--cr-fs-t1); font-weight: 500; color: var(--cr-text-hi);
+}
+
+.gear-filter { flex: none; display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; }
+.gear-filter .cr-chip { cursor: pointer; min-height: 36px; padding: 0 12px; background: transparent; }
+.gear-filter .cr-chip.on { color: var(--cr-accent); border-color: rgba(var(--cr-rgb-accent), 0.45); background: rgba(var(--cr-rgb-accent), var(--cr-a-8)); }
+
+.gear-grid {
+  flex: 1 1 auto; min-height: 0; display: grid; gap: 6px;
+  grid-template-columns: repeat(auto-fill, minmax(238px, 1fr));
+  align-content: start; overflow: visible;
+}
+.gear-card {
+  display: flex; flex-direction: column; gap: var(--cr-sp-1);
+  padding: 10px var(--cr-sp-3);
+  border: var(--cr-bd-soft); border-radius: var(--cr-r-s);
+  background: rgba(var(--cr-rgb-bg-1), 0.62);
+}
+.gear-card.equipped { border-color: rgba(var(--cr-rgb-accent), var(--cr-a-40)); background: rgba(var(--cr-rgb-accent), var(--cr-a-8)); }
+.gear-card-head { display: flex; align-items: center; gap: var(--cr-sp-2); }
+.gear-card-icon { display: inline-flex; color: var(--cr-accent); flex: none; }
+.gear-card-name { flex: 1 1 auto; min-width: 0; font-size: var(--cr-fs-t1); font-weight: 600; color: var(--cr-text-hi); }
+.gear-card-desc {
+  margin: 0; display: flex; align-items: baseline; gap: var(--cr-sp-2);
+  font-size: var(--cr-fs-t2); line-height: 1.45; color: var(--cr-text-lo);
+  min-width: 0;
+}
+.gear-card-desc > span:first-child {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.gear-card-own { margin-left: auto; flex: none; color: var(--cr-text-dim); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.gear-card-actions { display: flex; gap: var(--cr-sp-2); }
+.gear-card-actions .cr-btn { flex: 1 1 0; min-width: 0; }
+@media (max-width: 900px) {
+  .gear-loadout { grid-template-columns: repeat(2, minmax(0,1fr)); }
+}
+
+@media (max-width: 600px) {
+  .gear-filter .cr-chip { min-height: var(--cr-touch-h); }
+  .gear-grid { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .gear-card { padding: 8px; }
+  .gear-card-desc { font-size: 0.625rem; }
+  .gear-card-desc > span:first-child { -webkit-line-clamp: 1; display: -webkit-box; -webkit-box-orient: vertical; }
+  .gear-card-head .cr-chip { display: none; }
+  .gear-card-actions .cr-btn { padding: 0 6px; font-size: 0.625rem; letter-spacing: 0; }
+}
+
+/* 触控目标补足：所有可点元素 ≥44px（数值按钮 32→40，行高 48） */
+.setting-value { min-height: var(--cr-touch-h); padding: 0 var(--cr-sp-3); }
+.wp-section .ui-button, .gear-section .ui-button { min-height: var(--cr-touch-h); }
+.ui-tabs .ui-button, .ui-tabs .cr-seg { min-height: var(--cr-touch-h); }
+
+/* ---------- 武器架（P1）：头部一行 + 分段形态 + 单条说明 ---------- */
+#weapon-list-content { display: flex; flex-direction: column; gap: var(--cr-sp-3); }
+.wp-head { display: flex; align-items: center; gap: var(--cr-sp-2); margin-bottom: var(--cr-sp-2); }
+.wp-head h2 { margin: 0; flex: 1 1 auto; font-size: var(--cr-fs-t1); font-weight: 600; letter-spacing:0.08em; color: var(--cr-text-hi); }
+.wp-head .cr-btn { flex: none; }
+.wp-stat { margin: 0 0 var(--cr-sp-2); font-size: var(--cr-fs-t2); letter-spacing:0.04em; color: var(--cr-text-lo); }
+.wp-note { margin: var(--cr-sp-2) 0 0; font-size: var(--cr-fs-t2); line-height: 1.5; color: var(--cr-text-dim); }
+#weapon-list-content .ui-tabs { flex-wrap: nowrap; }
+#weapon-list-content .ui-tabs .ui-button { min-width: 0; }
+
+/* ---------- 横屏手机（游戏的主场景）：把纵向列表摊成横向网格 ---------- */
+@media (orientation: landscape) and (max-height: 520px) {
+  .cr-panel-head, .ui-panel > h1, .status-head { min-height: 44px; }
+  .ui-panel .ui-panel-scroll, .ui-panel #settings-content, #status-panel-body, .cr-panel-body { padding: 10px 14px; }
+  .ui-panel .ui-actions, .cr-actionbar { padding: 6px 14px; }
+  .ui-panel .ui-actions .ui-button, .ui-panel .ui-actions .cr-btn { min-height: 40px; min-width: 104px; }
+
+  #settings-content { grid-template-columns: repeat(3, minmax(0,1fr)); gap: 6px; }
+  .setting-row { min-height: 40px; }
+  .setting-value { min-height: 40px; }
+  .ui-tabs .ui-button, .ui-tabs .cr-seg { min-height: 40px; }
+
+  .relic-grid { grid-template-columns: repeat(6, minmax(0,1fr)); gap: 5px; }
+  .relic-card { padding: 6px 8px; gap: 6px; }
+  .relic-card-icon { width: 28px; height: 28px; }
+  .relic-card-title b { font-size: 0.8125rem; }
+  .relic-effect {
+    display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical;
+    overflow: hidden; line-height: 1.3; min-height: 0;
+  }
+  .relic-activebar { flex-wrap: nowrap; overflow-x: auto; margin-bottom: 6px; }
+  /* 六列窄卡里「+ 代价」两段放不下（实测溢出 21px），窄卡只留数字。 */
+  .relic-upgrade { padding: 0 0.25rem; gap: 0; }
+  .relic-upgrade .up-sign { display: none; }
+  .relic-foot { gap: 0.25rem; }
+  .relic-level { font-size: 0.625rem; letter-spacing: 0; }
+
+  .gear-summary { min-height: 28px; }
+  .gear-filter { padding-bottom: 0; }
+  .gear-loadout { grid-template-columns: repeat(4, minmax(0,1fr)); }
+  .gear-slot { min-height: 40px; }
+  .gear-filter { gap: 4px; }
+  .gear-filter .cr-chip { min-height: 40px; padding: 0 10px; }
+  /* 必须写成「两级 id」：早前 `#weapon-panel .ui-panel-scroll > div`
+     的优先级（1,2,1）高过单个 `#weapon-list-content`（1,0,0），
+     会把这里刚设的 grid 又拉回纵向 flex，横屏武器架于是仍然一列。 */
+  #weapon-panel #weapon-list-content { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); align-items: start; }
+  #weapon-panel #weapon-list-content > .gear-summary { grid-column: 1 / -1; }
+  .gear-grid { grid-template-columns: repeat(6, minmax(0,1fr)); gap: 4px; }
+  .gear-card { padding: 6px 8px; }
+  .gear-card-desc { display: none; }
+  .gear-card-actions .cr-btn { min-height: 40px; padding: 0 4px; font-size: 0.5625rem; letter-spacing: 0; }
+  .gear-card-head .cr-chip { display: none; }
+  .wp-section { padding: 8px 10px; }
+  .wp-stat { margin-bottom: 4px; }
+}
+
+/* ---------- 局内状态面板（P2）：读数台，不是清单 ---------- */
+#status-panel-body { padding: var(--cr-sp-3) var(--cr-sp-4); }
+.inv { display: grid; grid-template-columns: minmax(0, 360px) minmax(0, 1fr); gap: var(--cr-sp-4); height: 100%; }
+.inv-left, .inv-right { display: flex; flex-direction: column; gap: var(--cr-sp-3); min-height: 0; }
+/* 单列（手机竖屏）时网格只有一行一列，height:100% 会把「左栏」拉满，
+   在读数结束与「携带物品」之间掏出一段 150px 的空洞。 */
+@media (max-width: 720px) { #status-panel-body .inv { height: auto; align-content: start; } }
+
+.inv-stage {
+  display: grid; gap: var(--cr-sp-2); align-items: stretch;
+  grid-template-columns: minmax(0,1fr) 96px minmax(0,1fr);
+}
+.inv-slot {
+  flex-direction: column; align-items: flex-start; gap: 4px;
+  min-height: var(--cr-touch); padding: var(--cr-sp-2);
+  border: var(--cr-bd-soft); border-radius: var(--cr-r-s);
+  background: rgba(var(--cr-rgb-bg-1), 0.62); color: var(--cr-text-hi);
+}
+.inv-slot .inv-slot-name { font-size: var(--cr-fs-t2); color: var(--cr-text-hi); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.inv-slot .inv-slot-tag { font-size: var(--cr-fs-t2); letter-spacing:0.08em; }
+.inv-char {
+  display: flex; align-items: center; justify-content: center;
+  border: var(--cr-bd-soft); border-radius: var(--cr-r-s);
+  background: radial-gradient(circle at 50% 45%, rgba(var(--cr-rgb-accent), var(--cr-a-8)), transparent 68%);
+}
+.inv-char img { width: 72px; height: 72px; }
+
+/* 状态面板的三档层级（用户 m04687「信息太密集、阅读成本高」）：
+   ① 主数值：伤害/暴击/移速 —— 三个玩家真正会盯的数字，大字 + 等宽数字；
+   ② 次要读数：电子/电荷/护盾等，小字灰标签；
+   ③ 说明文字：只出现在选中物品时。三级之外不再加装饰。 */
+.inv-primary { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 6px; margin-bottom: var(--cr-sp-2); }
+.inv-primary-cell {
+  display: flex; flex-direction: column; gap: 2px;
+  padding: 8px 10px; min-width: 0;
+  border: var(--cr-bd-soft); border-radius: var(--cr-r-s);
+  background: rgba(var(--cr-rgb-bg-1), var(--cr-a-55));
+}
+.inv-primary-cell b {
+  font-size: clamp(1.125rem, 2.1vw, 1.5rem); font-weight: 500; line-height: 1.05;
+  color: var(--cr-text-hi); font-variant-numeric: tabular-nums;
+}
+.inv-primary-cell span { font-size: var(--cr-fs-t2); letter-spacing:0.12em; color: var(--cr-text-dim); }
+.inv-primary-cell[data-tone="attack"] b { color: var(--cr-gold); }
+.inv-primary-cell[data-tone="crit"] b { color: var(--cr-mint); }
+.inv-primary-cell[data-tone="move"] b { color: var(--cr-accent); }
+.inv-attrs { display: grid; grid-template-columns: 1fr 1fr; gap: 0 var(--cr-sp-6); }
+.inv-attrs .report-row, .inv-right .report-row {
+  display: flex; justify-content: space-between; align-items: baseline; gap: var(--cr-sp-2);
+  min-width: 0; overflow: hidden;
+  min-height: 0; line-height: 1.9;
+  font-size: var(--cr-fs-t2); color: var(--cr-text-dim);
+  border-bottom: var(--cr-bd-soft);
+}
+.inv-attrs .report-row b, .inv-right .report-row b {
+  font-size: var(--cr-fs-t1); font-weight: 500; color: var(--cr-text-hi);
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+  flex: 0 0 auto;
+}
+.inv-attrs .report-row span, .inv-right .report-row span {
+  flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+
+/* 规则说明不该用「标签 …… 值」的整行两端对齐：那会把一句话拆成
+   两个孤岛，中间留一大段空。改成左对齐的两行注脚。 */
+.status-notes { display: flex; flex-direction: column; gap: 2px; padding-top: var(--cr-sp-2); }
+.status-notes span { font-size: var(--cr-fs-t2); line-height: 1.6; color: var(--cr-text-lo); }
+.status-notes em { font-style: normal; color: var(--cr-text-dim); margin-right: 6px; letter-spacing:0.08em; }
+.inv-right h2 {
+  display: flex; align-items: center; gap: var(--cr-sp-2);
+  margin: 0; font-size: var(--cr-fs-t2); font-weight: 600;
+  letter-spacing:0.18em; color: rgba(var(--cr-rgb-text-lo), 0.55);
+}
+.inv-right h2::after { content: ''; flex: 1 1 auto; height: 1px; background: linear-gradient(90deg, rgba(var(--cr-rgb-accent), var(--cr-a-16)), transparent); }
+
+.inv-grid { display: grid; grid-template-columns: repeat(8, minmax(0,1fr)); gap: 6px; }
+.inv-cell {
+  display: flex; align-items: center; justify-content: center;
+  aspect-ratio: 1; min-height: 44px;
+  border: var(--cr-bd-soft); border-radius: var(--cr-r-s);
+  background: rgba(var(--cr-rgb-bg-1), 0.62);
+}
+.inv-cell svg { width: 24px; height: 24px; }
+/* 局内换装：可拖拽 / 已选中 / 拖放目标（点击与拖放共用同一套状态） */
+.inv-slot:not(.is-empty), .inv-cell:not(.is-empty) { cursor: grab; }
+.inv-slot.is-sel, .inv-cell.is-sel { border-color: rgba(var(--cr-rgb-white), var(--cr-a-85)); box-shadow: 0 0 0 1px rgba(var(--cr-rgb-white), 0.75) inset; }
+.inv-slot.is-drop, .inv-grid.is-drop { border-color: rgba(var(--cr-rgb-spring), 0.85); box-shadow: 0 0 0 1px rgba(var(--cr-rgb-spring), 0.45) inset; }
+.inv-detail {
+  min-height: 44px; padding: 6px var(--cr-sp-3);
+  display: flex; align-items: center;
+  border-left:var(--cr-bw-1) solid rgba(var(--cr-rgb-accent), var(--cr-a-25));
+  background: rgba(var(--cr-rgb-accent), var(--cr-a-8));
+  font-size: var(--cr-fs-t2); line-height: 1.5; color: var(--cr-text-lo);
+}
+.inv-sep { display: none; }
+.inv-stats { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 6px; }
+.inv-stat {
+  display: flex; flex-direction: column; gap: 2px;
+  padding: 6px var(--cr-sp-2);
+  border: var(--cr-bd-soft); border-radius: var(--cr-r-s);
+  background: rgba(var(--cr-rgb-bg-1), 0.55);
+  font-size: var(--cr-fs-t2); color: var(--cr-text-dim);
+}
+.inv-stat b { font-size: var(--cr-fs-t1); font-weight: 500; color: var(--cr-text-hi); font-variant-numeric: tabular-nums; }
+.status-boons { display: flex; flex-wrap: wrap; gap: 6px; }
+.status-boon {
+  display: inline-flex; align-items: center; gap: 4px;
+  height: 28px; padding: 0 10px;
+  border: var(--cr-bd-soft); border-radius:var(--cr-r-pill);
+  font-size: var(--cr-fs-t2); color: var(--cr-text-lo);
+  background: rgba(var(--cr-rgb-accent), var(--cr-a-8));
+}
+.status-boon em { font-style: normal; color: var(--cr-mint); }
+
+@media (max-width: 900px) {
+  .inv { grid-template-columns: minmax(0,1fr); }
+  .inv-grid { grid-template-columns: repeat(8, minmax(0,1fr)); }
+}
+@media (orientation: landscape) and (max-height: 520px) {
+  #status-panel-body { padding: 8px 14px; }
+  .inv { grid-template-columns: minmax(0, 320px) minmax(0, 1fr); gap: 12px; }
+  .inv-stage { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .inv-char { display: none; }
+  .inv-slot { min-height: 40px; padding: 6px 8px; }
+  .inv-cell { min-height: 36px; }
+  .inv-cell svg { width: 18px; height: 18px; }
+  .inv-detail { min-height: 34px; }
+  .status-boon { height: 24px; }
+}
+
+/* 关闭：一个 44px 图标目标，不是第二个主按钮 */
+.status-head .status-close {
+  min-height: var(--cr-touch-h); height: var(--cr-touch-h);
+  min-width: var(--cr-touch-h); padding: 0 var(--cr-sp-3);
+  border: var(--cr-bd-soft); border-radius: var(--cr-r-s);
+  background: transparent; color: var(--cr-text-lo);
+  font-size: var(--cr-fs-t2); letter-spacing:0.12em;
+  cursor: pointer;
+}
+.status-head .status-close:hover { color: var(--cr-text-hi); border-color: var(--cr-line-2); background: rgba(var(--cr-rgb-accent), var(--cr-a-8)); }
+.status-head .status-close:active { transform: scale(.96); }
+@media (max-width: 480px) {
+  .status-head .status-close { min-width: 56px; padding: 0 10px; }
+}
+
+/* ---------- 结算 / 事件 遮罩（P2）：同一个读数台语言 ---------- */
+/* 注意：默认态必须保持 display:none（上面基础规则负责），这里不能写 display，
+   否则 `.show` 还没加就已整屏盖住战场（P2 首版就踩过）。 */
+#report-overlay {
+  align-items: center; justify-content: center;
+  background: rgba(var(--cr-rgb-ink), var(--cr-a-85));
+}
+/* 结算做成「一张放下就走的实验记录单」：居中卡片，而不是整屏铺满 */
+.report-panel {
+  position: relative; inset: auto; width: min(760px, calc(100vw - 32px));
+  height: auto; max-height: 92vh; overflow: hidden;
+  display: flex; flex-direction: column; gap: var(--cr-sp-3);
+  padding: 0; border: var(--cr-bd-hard); border-radius: var(--cr-r-m);
+  background: linear-gradient(180deg, var(--cr-bg-2) 0%, var(--cr-panel-deep) 100%);
+  box-shadow: var(--cr-elev-2), inset 0 0 40px rgba(var(--cr-rgb-accent), var(--cr-a-8));
+}
+.report-panel > .report-title {
+  display: flex; align-items: center; gap: var(--cr-sp-3);
+  width: min(100%, 760px); margin: 0 auto;
+  /* 左右必须留出内边距：原来 padding 横向为 0，「RUN LOG」被卡片圆角裁掉一半 */
+  padding: var(--cr-sp-6) var(--cr-sp-4) var(--cr-sp-3);
+  border-bottom: var(--cr-bd-soft);
+  font-size: var(--cr-fs-t0); font-weight: 600; letter-spacing:0.14em;
+  color: var(--rc, var(--cr-accent));
+}
+.report-panel > .report-title::before {
+  content: 'RUN LOG'; flex: none;
+  font-size: var(--cr-fs-t2); letter-spacing:0.24em; color: var(--cr-text-dim);
+}
+/* 结算主数值：整页唯一一个「大字」，其余明细都是它的注释。
+   字号按视口缩放，横屏小高度也不会挤掉明细。 */
+.report-panel > .report-hero {
+  display: flex; flex-direction: column; align-items: center; gap: 2px;
+  width: min(100% - 32px, 760px); margin: 0 auto; padding: var(--cr-sp-3) 0 var(--cr-sp-2);
+}
+.report-panel > .report-hero b {
+  font-size: clamp(1.75rem, 4.4vw, 2.75rem); font-weight: 500; line-height: 1.05;
+  color: var(--rc, var(--cr-accent)); font-variant-numeric: tabular-nums;
+  text-shadow: 0 0 28px color-mix(in srgb, var(--rc, var(--cr-accent)) 40%, transparent);
+}
+.report-panel > .report-hero span { font-size: var(--cr-fs-t2); letter-spacing:0.22em; color: var(--cr-text-dim); }
+.report-panel > .report-rows {
+  width: min(100% - 32px, 760px); margin: 0 auto; padding: 0;
+  border: var(--cr-bd-soft); border-radius: var(--cr-r-s);
+  background: rgba(var(--cr-rgb-bg-1), 0.55);
+  display: grid; grid-template-columns: repeat(2, minmax(0,1fr));
+  gap: 0 var(--cr-sp-4);
+}
+.report-panel .report-row {
+  display: flex; align-items: baseline; justify-content: space-between; gap: var(--cr-sp-2);
+  min-height: 40px; padding: 0 var(--cr-sp-3);
+  font-size: var(--cr-fs-t2); color: var(--cr-text-dim);
+  border-bottom: var(--cr-bd-soft);
+}
+.report-panel .report-row b { font-size: var(--cr-fs-t1); font-weight: 500; color: var(--cr-text-hi); font-variant-numeric: tabular-nums; }
+.report-panel .report-row.total { border-bottom: 0; grid-column: 1 / -1; }
+/* 明细是奇数条时，最后一条横跨两列 —— 否则右下方会留一个空格子，
+   看起来像「少了一项数据」。 */
+.report-panel .report-rows > .report-row:last-child:nth-child(odd) { grid-column: 1 / -1; border-bottom: 0; }
+.report-panel .report-row.total b { color: var(--rc, var(--cr-accent)); font-size: var(--cr-fs-t0); }
+.report-panel > .report-gears { display: flex; flex-wrap: wrap; gap: 6px; width: min(100% - 32px, 760px); margin: 0 auto; }
+.report-panel .report-gear {
+  display: inline-flex; align-items: center; gap: 4px;
+  height: 26px; padding: 0 10px;
+  border:var(--cr-bw-1) solid color-mix(in srgb, var(--gc, var(--cr-accent)) 40%, transparent);
+  border-radius:var(--cr-r-pill); font-size: var(--cr-fs-t2); color: var(--cr-text-lo);
+}
+.report-panel .report-gear.lost { color: rgba(255,150,166,.9); border-color: rgba(var(--cr-rgb-danger), var(--cr-a-40)); text-decoration: line-through; }
+.report-panel .report-gear.none { border: 0; color: var(--cr-text-dim); }
+.report-panel > .report-foot {
+  width: min(100% - 32px, 760px); margin: auto auto 0; padding-bottom: var(--cr-sp-4);
+  font-size: var(--cr-fs-t2); line-height: 1.6; color: var(--cr-text-dim);
+}
+.report-panel > #report-continue {
+  flex: none; align-self: stretch;
+  min-height: 56px; margin: 0;
+  border: 0; border-top: var(--cr-bd-soft);
+  border-radius:var(--cr-r-0);
+  background: rgba(var(--cr-rgb-accent), var(--cr-a-8)); color: var(--cr-text-hi);
+  font-size: var(--cr-fs-t1); letter-spacing:0.3em;
+  cursor: pointer;
+}
+.report-panel > #report-continue:hover { background: rgba(var(--cr-rgb-accent), var(--cr-a-16)); }
+.report-panel > #report-continue:active { background: rgba(var(--cr-rgb-accent), var(--cr-a-16)); }
+@media (max-width: 700px) {
+  .report-panel > .report-rows { grid-template-columns: 1fr; }
+}
+@media (orientation: landscape) and (max-height: 520px) {
+  .report-panel > .report-title { padding: 10px 14px 8px; }
+  .report-panel > .report-rows { margin: 0 14px; }
+  .report-panel > .report-gears { margin: 0 14px; }
+  .report-panel > .report-foot { margin: auto 14px 0; }
+  .report-panel > #report-continue { min-height: 44px; }
+  .report-panel .report-row { min-height: 32px; }
+}
+
+/* 结算单内容超出 max-height 时**必须能滚**（用户 2026-11-29 实机截图：
+   「继续」被卡片下沿裁掉一半，按钮点不到）。max-height: 92vh 配合
+   overflow: hidden 会把超出的部分直接切掉——这是「被裁剪」的唯一原因。
+   修法两件：①面板自身纵向滚动；②「继续」贴底常驻（sticky），
+   滚到任何位置都够得到，且贴底时给一条同色渐隐底，文字不会从按钮下穿出来。 */
+.report-panel { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+/* 滚动容器里的 flex 子项必须 flex: none：否则内容超高时浏览器会**压缩**各段
+   （实测装备条被压到 10px、明细行被压扁，文字互相叠在一起），
+   而这里要的是「保持原高、由面板滚动」。 */
+.report-panel > .report-title,
+.report-panel > .report-hero,
+.report-panel > .report-rows,
+.report-panel > .report-gears,
+.report-panel > .report-foot { flex: none; }
+.report-panel > #report-continue {
+  position: sticky; bottom: 0; z-index:var(--cr-z-base);
+  /* 贴底那一层用面板底色压住滚动内容，避免半透明按钮透出下方文字 */
+  background:
+    linear-gradient(180deg, rgba(var(--cr-rgb-panel-deep), var(--cr-a-0)) 0%, rgba(var(--cr-rgb-panel-deep), 0.94) 34%, rgba(var(--cr-rgb-panel-deep), 0.98) 100%);
+}
+.report-panel > #report-continue:hover,
+.report-panel > #report-continue:focus-visible {
+  background:
+    linear-gradient(180deg, rgba(var(--cr-rgb-accent), var(--cr-a-8)) 0%, rgba(var(--cr-rgb-accent), var(--cr-a-16)) 100%);
+}
+/* 更矮的视口再压一档：横屏手机 390~460px 高时，结算单的六行明细 + 装备条
+   + 说明行会把卡片顶满，收紧行高比让玩家滚更顺手。 */
+@media (max-height: 460px) {
+  .report-panel { max-height: 96vh; gap: 6px; }
+  .report-panel > .report-title { padding: 8px 12px 6px; font-size: var(--cr-fs-t1); }
+  .report-panel > .report-hero { padding: 6px 0 4px; }
+  .report-panel > .report-hero b { font-size: clamp(1.375rem, 3.6vw, 1.75rem); }
+  .report-panel .report-row { min-height: 30px; }
+  .report-panel .report-gear { height: 22px; padding: 0 8px; }
+  .report-panel > .report-foot { padding-bottom: 6px; line-height: 1.4; }
+  .report-panel > #report-continue { min-height: 40px; }
+}
+
+/* ---------- 祝福三选一（P2） ---------- */
+#upgrade-overlay {
+  flex-direction: column; align-items: center; justify-content: center;
+  gap: var(--cr-sp-3); padding: var(--cr-sp-6) var(--cr-sp-4);
+  background: rgba(var(--cr-rgb-ink), 0.86);
+}
+#upgrade-overlay.show { animation: cr-fade-in var(--cr-d-enter) var(--cr-ease-out) both; }
+#upgrade-title {
+  display: inline-flex; align-items: center; gap: var(--cr-sp-2);
+  font-size: var(--cr-fs-t0); font-weight: 600; letter-spacing:0.18em;
+  color: var(--school-color, var(--cr-accent));
+}
+#upgrade-title svg { width: 20px; height: 20px; }
+#upgrade-subtitle {
+  margin: 0; font-size: var(--cr-fs-t2); letter-spacing:0.08em;
+  color: var(--cr-text-dim); text-align: center;
+}
+#upgrade-cards {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--cr-sp-3); width: min(1040px, 100%);
+}
+.upgrade-card {
+  position: relative; display: flex; flex-direction: column; gap: 6px;
+  padding: var(--cr-sp-3) var(--cr-sp-3) var(--cr-sp-3) var(--cr-sp-4);
+  border: var(--cr-bd-soft); border-radius: var(--cr-r-s);
+  background: linear-gradient(160deg, rgba(var(--cr-rgb-bg-0), 0.96), rgba(var(--cr-rgb-panel-deep), 0.98));
+  cursor: pointer; text-align: left; align-items: flex-start;
+  transition: border-color var(--cr-d-press), transform var(--cr-d-press), background var(--cr-d-press);
+  /* 用户 m05393「祝福交互弹出动画似乎没有了」：P2 重写时把老 card-in 关掉后忘了补。
+     重新给逐张入场（0.42s，三张错开 40ms），选中态的 card-selected 仍会覆盖它。 */
+  animation: cr-pop-in var(--cr-d-page) var(--cr-ease-out) both;
+}
+.upgrade-card:nth-child(1) { animation-delay: 40ms; }
+.upgrade-card:nth-child(2) { animation-delay: 90ms; }
+.upgrade-card:nth-child(3) { animation-delay: 140ms; }
+/* cr-card-in / cr-overlay-in 是 pop / fade 族的重复实现，已删除 */
+.upgrade-card::before {
+  content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 2px;
+  background: var(--card-color, var(--cr-accent)); opacity:var(--cr-o-085);
+}
+.upgrade-card:hover { border-color: var(--card-color, var(--cr-accent)); transform: translateY(-2px); }
+.upgrade-card:active { transform: translateY(0) scale(.99); }
+.upgrade-card .card-icon-top {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 40px; height: 40px; border-radius: var(--cr-r-s);
+  color: var(--card-color, var(--cr-accent));
+  background: color-mix(in srgb, var(--card-color, var(--cr-accent)) 10%, transparent);
+  border:var(--cr-bw-1) solid color-mix(in srgb, var(--card-color, var(--cr-accent)) 32%, transparent);
+}
+.upgrade-card .card-name {
+  font-size: var(--cr-fs-t0); font-weight: 600; letter-spacing:0.04em; color: var(--cr-text-hi);
+}
+.upgrade-card .card-rarity {
+  align-self: flex-start; margin: 0; height: 20px; padding: 0 8px; border-radius:var(--cr-r-pill);
+  font-size: var(--cr-fs-t2); font-weight: 700; letter-spacing:0.08em; line-height: 20px;
+}
+.upgrade-card .card-desc {
+  font-size: var(--cr-fs-t1); line-height: 1.55; color: var(--cr-text-lo);
+}
+.upgrade-card .card-replace {
+  font-size: var(--cr-fs-t2); letter-spacing:0.04em; color: var(--cr-text-dim);
+}
+.upgrade-card .card-slot-icon {
+  display: inline-flex; align-items: center; gap: 6px; margin-top: auto; padding-top: var(--cr-sp-2);
+  border-top: var(--cr-bd-soft);
+  font-size: var(--cr-fs-t2); letter-spacing:0.1em; color: var(--cr-text-dim);
+}
+#upgrade-skip {
+  min-height: var(--cr-touch-h); min-width: 160px; padding: 0 var(--cr-sp-6);
+  border: var(--cr-bd-soft); border-radius: var(--cr-r-s);
+  background: transparent; color: var(--cr-text-lo);
+  font-size: var(--cr-fs-t1); letter-spacing:0.2em; cursor: pointer;
+}
+#upgrade-skip:hover { color: var(--cr-text-hi); border-color: var(--cr-line-2); }
+@media (max-width: 760px) {
+  #upgrade-cards { grid-template-columns: 1fr; width: min(420px, 100%); }
+  .upgrade-card { padding: var(--cr-sp-2) var(--cr-sp-3); }
+  .upgrade-card .card-name { font-size: var(--cr-fs-t1); }
+}
+
+/* 游戏是固定横屏：手机的真实首屏就是这条（约 873×393 ~ 1000×450）。
+   卡片压到 ~130px，一屏内三张并排 + 跳过按钮都看得见，不用拖动。 */
+@media (orientation: landscape) and (max-height: 520px) {
+  #upgrade-overlay { gap: 8px; padding: 10px 14px; }
+  #upgrade-cards {
+    width: min(900px, 100%); gap: 8px;
+    max-height: calc(100dvh - 128px); overflow-y: auto;
+  }
+  .upgrade-card { padding: 8px 10px 7px 12px; gap: 3px; }
+  .upgrade-card .card-icon-top { width: 26px; height: 26px; border-radius:var(--cr-r-s); }
+  .upgrade-card .card-icon-top svg { width: 16px; height: 16px; }
+  .upgrade-card .card-name { font-size: 0.9375rem; letter-spacing:0.02em; }
+  .upgrade-card .card-rarity { height: 16px; line-height: 16px; padding: 0 6px; font-size: 0.5625rem; }
+  .upgrade-card .card-desc {
+    font-size: 0.6875rem; line-height: 1.45;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  }
+  .upgrade-card .card-replace { font-size: 0.5625rem; }
+  .upgrade-card .card-slot-icon { padding-top: 3px; gap: 4px; font-size: 0.5625rem; }
+  .upgrade-card .card-slot-icon svg { width: 11px; height: 11px; }
+  #upgrade-title { font-size: 1rem; }
+  #upgrade-subtitle { font-size: 0.625rem; }
+  #upgrade-skip { min-height: 40px; }
+}
+
+/* ---------- 事件终端（P2）：一张需要读完再选的卡 ---------- */
+#event-overlay {
+  align-items: center; justify-content: center;
+  background: rgba(var(--cr-rgb-ink), 0.84);
+}
+.event-panel {
+  position: relative; inset: auto; height: auto;
+  width: min(680px, calc(100vw - 32px)); max-height: 92vh;
+  display: flex; flex-direction: column; gap: 0;
+  padding: 0; overflow: hidden;
+  border: var(--cr-bd-hard); border-radius: var(--cr-r-m);
+  background: linear-gradient(180deg, var(--cr-bg-2) 0%, var(--cr-panel-deep) 100%);
+  box-shadow: var(--cr-elev-2);
+}
+.event-panel > .event-title {
+  margin: 0; padding: var(--cr-sp-4) var(--cr-sp-6) var(--cr-sp-3);
+  font-size: var(--cr-fs-t0); font-weight: 600; letter-spacing:0.14em;
+  color: var(--cr-text-hi);
+  border-bottom: var(--cr-bd-soft);
+}
+.event-panel > .event-flavor {
+  margin: 0; padding: var(--cr-sp-3) var(--cr-sp-6);
+  font-size: var(--cr-fs-t1); line-height: 1.7; color: var(--cr-text-lo);
+}
+.event-panel > .event-options {
+  display: flex; flex-direction: column; gap: var(--cr-sp-2);
+  padding: 0 var(--cr-sp-6) var(--cr-sp-2);
+  overflow-y: auto;
+}
+.event-option {
+  display: flex; flex-direction: column; gap: 2px;
+  min-height: 56px; padding: var(--cr-sp-2) var(--cr-sp-4);
+  text-align: left;
+  border: var(--cr-bd-soft); border-radius: var(--cr-r-s);
+  background: rgba(var(--cr-rgb-bg-1), var(--cr-a-70)); color: var(--cr-text-hi);
+  cursor: pointer;
+  transition: background var(--cr-d-press), border-color var(--cr-d-press), transform var(--cr-d-press);
+}
+.event-option:hover { background: rgba(var(--cr-rgb-accent), var(--cr-a-8)); border-color: rgba(var(--cr-rgb-accent), var(--cr-a-40)); }
+.event-option:active { transform: scale(.995); }
+.event-option:disabled { opacity:var(--cr-o-04); cursor: not-allowed; }
+.event-panel .event-option-label { font-size: var(--cr-fs-t1); letter-spacing:0.04em; color: var(--cr-text-hi); }
+.event-panel .event-option-hint { font-size: var(--cr-fs-t2); color: var(--cr-text-dim); }
+.event-panel .event-option::after { display: none; }
+.event-option-hint { font-size: var(--cr-fs-t2); color: var(--cr-text-dim); }
+.event-panel > .event-option-result {
+  margin: 0 var(--cr-sp-6) var(--cr-sp-2); padding: var(--cr-sp-2) var(--cr-sp-3);
+  border-left:var(--cr-bw-1) solid rgba(var(--cr-rgb-accent), 0.45);
+  background: rgba(var(--cr-rgb-accent), var(--cr-a-8));
+  font-size: var(--cr-fs-t1); line-height: 1.6; color: var(--cr-text-hi);
+}
+.event-panel > .event-option-result:empty { display: none; }
+.event-panel > .event-foot {
+  margin: 0; padding: var(--cr-sp-2) var(--cr-sp-6);
+  font-size: var(--cr-fs-t2); color: var(--cr-text-dim);
+}
+.event-panel > .event-close {
+  flex: none; min-height: 52px; margin: 0;
+  border: 0; border-top: var(--cr-bd-soft); border-radius:var(--cr-r-0);
+  background: rgba(var(--cr-rgb-accent), var(--cr-a-8)); color: var(--cr-text-hi);
+  font-size: var(--cr-fs-t1); letter-spacing:0.3em; cursor: pointer;
+}
+.event-panel > .event-close:hover { background: rgba(var(--cr-rgb-accent), var(--cr-a-16)); }
+@media (orientation: landscape) and (max-height: 520px) {
+  .event-panel > .event-title { padding: 10px 16px 6px; }
+  .event-panel > .event-flavor { padding: 6px 16px; font-size: 0.75rem; }
+  .event-panel > .event-options { padding: 0 16px 6px; gap: 6px; }
+  .event-option { min-height: 44px; padding: 6px 12px; }
+  .event-panel > .event-close { min-height: 44px; }
+}
+/* =====================================================================
+   prefers-reduced-motion：终态策略（endfield UI/motion 原则）
+   =====================================================================
+   系统开了「减少动态效果」时，所有 UI 过渡/动画直接落到**终态**：
+   - 上面的关键帧动画（cr-* 五族、warpPass）时长归零，`both` 填充让它们停在
+     100% 帧，即元素该在的位置、该有的不透明度；
+   - 过渡（面板弹出、卡片悬浮、启动页 wordmark 位移）时长归零，状态切换即时生效；
+   - 启动页扫光（btn-shimmer）与地板漂移一律不播 —— 前者已改为 hover/focus 一次性，
+     这里连那一次也关掉；后者是静态晶格，本来就不动。
+   只压缩**时长**，不动其它属性：可读性（颜色、描边、遮罩、尺寸）全部保留，
+   交互（click / hover 上的颜色与边框反馈的终值）也不受影响。
+   `scroll-behavior: auto` 关掉平滑滚动的长距离位移（当前无 smooth 消费者，属防御性回退）。
+   启动页的两个 setTimeout 闸门（按钮浮现前的等待、「加载完成」的停留）压不到，
+   由脚本读 matchMedia 直接归零 —— 见 beginReady() 与 finishLoad()。 */
+@media (prefers-reduced-motion: reduce) {
+  /* 时长压到 0.001ms 而不是直接 `animation: none`：playOut() 在等 animationend
+     才知道退场结束（面板淡出期间要继续遮住世界重建），删掉动画会让它永远等不到。
+     0.001ms 仍会派发 animationend，同时把画面瞬间推到末帧。 */
+  *, *::before, *::after {
+    animation-duration: .001ms !important;
+    animation-delay: 0ms !important;   /* 卡片/读数列的 40~140ms 错峰在终态模式下没有意义 */
+    animation-iteration-count: 1 !important;
+    transition-duration: .001ms !important;
+    transition-delay: 0ms !important;
+    scroll-behavior: auto !important;
+  }
+  /* 末帧恰好是「不可见」的两类需要单独处理，否则内容被吃掉：
+     - #upgrade-get 的 toast 末帧是 opacity 0 → 直接静态显示，随外层 overlay 一起收走；
+     - cr-press 末帧是 --press-from 的放大值 → 关掉动画回到静止尺寸，而不是卡在大一号。 */
+  #start-overlay .start-btn:hover::after,
+  #start-overlay .start-btn:focus-visible::after { animation: none !important; }
+  #upgrade-get.show { animation: none !important; opacity: 1 !important; }
+  .cr-press, .relic-card.selected, .dye-node.pop .dye-node-dot { animation: none !important; }
+}

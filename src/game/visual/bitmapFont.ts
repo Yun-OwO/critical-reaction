@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { P } from '../../config/params';
 
 /**
  * HUD 用的位图字体（`BitmapText` 字体）。
@@ -31,13 +32,13 @@ export const HUD_FONT = 'hud-mono';
 const ATLAS_KEY = 'hud-font-atlas';
 
 /** 烘焙字号。显示尺寸通过 `add.bitmapText(..., size)` 缩放。 */
-const BAKE_SIZE = 32;
+const BAKE_SIZE = P.font.bakeSize;
 
 /** 字框内边距（px，烘焙尺度），防止柔边被裁掉。 */
-const PAD = 2;
+const PAD = P.font.pad;
 
 /** 图集列数：字少时行数也少，宽度固定便于推理。 */
-const COLS = 16;
+const COLS = P.font.cols;
 
 /**
  * 需要烘焙的字符：ASCII 可见区 + HUD 用到的化学/读数符号。
@@ -60,7 +61,11 @@ function buildCharset(): string {
  * 幂等：字体已注册时直接返回（场景可能被重建）。
  */
 export function bakeHudBitmapFont(scene: Phaser.Scene): void {
-  if (scene.cache.bitmapFont.has(HUD_FONT)) return;
+  // 裸场景兜底：单元测试会用最小替身直接调 UIScene.create()，那里没有 cache/textures。
+  // 缺这些插件说明根本不在真实运行环境里，直接当「无需烘焙」返回，而不是抛异常。
+  const fontCache = (scene.cache as { bitmapFont?: Phaser.Cache.BaseCache & { has(key: string): boolean; add(key: string, data: unknown): void } } | undefined)?.bitmapFont;
+  if (!fontCache) return;
+  if (fontCache.has(HUD_FONT)) return;
 
   const chars = buildCharset();
   const measureCanvas = document.createElement('canvas');
@@ -105,7 +110,6 @@ export function bakeHudBitmapFont(scene: Phaser.Scene): void {
   if (!canvasTexture) return;
   // 直接画进 Phaser 管理的 canvas，省一次搬运（refresh() 才会把画布内容传到 GPU）
   const target = canvasTexture.getContext();
-  target.drawImage(canvas, 0, 0);
   const texture = canvasTexture;
   // 注意：Phaser 4.2.1 的 `BitmapFontCharacterData` 类型声明漏了 `xAdvance`
   // （运行时会读它，见 gameobjects/bitmaptext/static/BitmapText.js），
@@ -133,7 +137,10 @@ export function bakeHudBitmapFont(scene: Phaser.Scene): void {
     ctx.beginPath();
     ctx.rect(cx, cy, cellW, cellH);
     ctx.clip();
-    ctx.fillText(ch, gx, gy + ascent);
+    // 上下翻转后再画：抵消纹理 V 轴翻转带来的字形镜像（详见 u0/v0 处注释）。
+    ctx.translate(cx, cy + cellH);
+    ctx.scale(1, -1);
+    ctx.fillText(ch, PAD, ascent);
     ctx.restore();
 
     const code = ch.codePointAt(0) ?? 0;
@@ -149,6 +156,10 @@ export function bakeHudBitmapFont(scene: Phaser.Scene): void {
       xAdvance: Math.ceil(mctx.measureText(ch).width),
       data: {},
       kerning: {},
+      // 这里的 `1 - y` 是**行定位**用的：Phaser 采集 canvas 纹理时会把 V 轴翻一次，
+      // 所以 UV 必须按翻转后的坐标给，否则整行会错位（采样到另一行的字形）。
+      // 翻转的副作用是「每个字形在格子里上下镜像」（9 看起来像 6、/ 看起来像 \），
+      // 由烘焙时把字形上下翻一次来抵消 —— 见上面 fillText 处的 ctx.scale(1, -1)。
       u0: gx / texW,
       v0: 1 - (gy + gh) / texH,
       u1: (gx + gw) / texW,
@@ -156,6 +167,12 @@ export function bakeHudBitmapFont(scene: Phaser.Scene): void {
     };
   }
 
+  // 关键顺序：**先把字形画进离屏 canvas，再一次性搬进纹理**。
+  // 原来这行 `drawImage` 写在后面那个 for 循环之前 —— 也就是把一张还没画字的
+  // 空画布拷了过去，随后所有字形都画进了离屏 canvas，再没人搬。结果图集 100% 透明：
+  // 字体对象、字形数据、advance 全都正确，只有像素是空的，
+  // 于是 HUD 里的位图读数（价电子 / 样本 / 负载）既不报错也不显示。
+  target.drawImage(canvas, 0, 0);
   canvasTexture.refresh();
-  scene.cache.bitmapFont.add(HUD_FONT, { data, texture: ATLAS_KEY, frame: undefined });
+  fontCache.add(HUD_FONT, { data, texture: ATLAS_KEY, frame: undefined });
 }

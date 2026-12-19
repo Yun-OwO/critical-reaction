@@ -12,6 +12,7 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { resolveSfx } from '../src/game/audio/AudioCatalog';
+import { SFX_CUES } from '../src/game/audio/SfxCues';
 
 const ROOT = resolve(__dirname, '..');
 
@@ -27,17 +28,25 @@ function registeredAudioKeys(): string[] {
   return [...all].map((f) => f.replace(/\.[^.]+$/, ''));
 }
 
+/**
+ * cue id → 语义事件。调用点写的是 cue（`panel-open-ui`），契约要的是事件（`panel-open`）。
+ * 未登记的 cue 原样返回，于是「播放了清单里没有的事件」会被本文件的断言抓到。
+ */
+function cueEvent(id: string): string {
+  return (SFX_CUES as Readonly<Record<string, { event: string }>>)[id]?.event ?? id;
+}
+
 /** 代码里所有 playSfx('...') 与 uiSfx('...') 用到的语义 key。 */
 function playedSfxKeys(): string[] {
   const keys = new Set<string>();
   for (const f of ['src/game/scenes/GameScene.ts', 'src/game/scenes/UIScene.ts', 'src/game/scenes/LobbyScene.ts', 'src/ui/Menu.ts']) {
     const src = readFileSync(resolve(ROOT, f), 'utf8');
-    for (const m of src.matchAll(/playSfx\(\s*'([^']+)'/g)) keys.add(m[1]);
-    for (const m of src.matchAll(/uiSfx\(\s*'([^']+)'/g)) keys.add(m[1]);
+    for (const m of src.matchAll(/playSfx\(\s*'([^']+)'/g)) keys.add(cueEvent(m[1]));
+    for (const m of src.matchAll(/uiSfx\(\s*'([^']+)'/g)) keys.add(cueEvent(m[1]));
     // 三元形式：playSfx(cond ? 'a' : 'b', ...)
     for (const m of src.matchAll(/playSfx\(\s*[^,]*\?\s*'([^']+)'\s*:\s*'([^']+)'/g)) {
-      keys.add(m[1]);
-      keys.add(m[2]);
+      keys.add(cueEvent(m[1]));
+      keys.add(cueEvent(m[2]));
     }
   }
   return [...keys];
@@ -47,7 +56,7 @@ function playedSfxKeys(): string[] {
 function menuSfxKeys(): string[] {
   const src = readFileSync(resolve(ROOT, 'src/ui/Menu.ts'), 'utf8');
   const keys = new Set<string>();
-  for (const m of src.matchAll(/uiSfx\(\s*'([^']+)'/g)) keys.add(m[1]);
+  for (const m of src.matchAll(/uiSfx\(\s*'([^']+)'/g)) keys.add(cueEvent(m[1]));
   return [...keys];
 }
 

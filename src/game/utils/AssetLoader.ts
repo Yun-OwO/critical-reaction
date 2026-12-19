@@ -12,10 +12,14 @@ export function loadGameAssets(scene: Phaser.Scene): void {
   scene.load.svg('photom', 'sprites/enemies/photom.svg', { width: 96, height: 96 });
   scene.load.svg('monomer', 'sprites/enemies/monomer.svg', { width: 96, height: 96 });
   scene.load.svg('catalyst', 'sprites/enemies/catalyst.svg', { width: 96, height: 96 });
-  scene.load.svg('boss-titration', 'sprites/enemies/boss-titration.svg', { width: 192, height: 192 });
-  scene.load.svg('boss-electrolysis', 'sprites/enemies/boss-electrolysis.svg', { width: 192, height: 192 });
-  scene.load.svg('boss-chain', 'sprites/enemies/boss-chain.svg', { width: 192, height: 192 });
-  scene.load.svg('boss-oxidation', 'sprites/enemies/boss-oxidation.svg', { width: 192, height: 192 });
+  // Boss：世界显示 220 × bossScale（1.0–1.4×）= 220–308 世界 px，再乘 cameraZoom
+  // （1080p 档 1.05、2160p 档 2.1）→ 内部分辨率里约 231–647px。192 的 raster 在
+  // 1080p 已被拉伸 1.2–1.7×，2160p 达 2.4–3.4×，霓虹描边先糊；384 = viewBox 的
+  // 2 倍（整数倍，纵横比不变），约 +1.8MB 显存，栅格化只发生在加载期。
+  scene.load.svg('boss-titration', 'sprites/enemies/boss-titration.svg', { width: 384, height: 384 });
+  scene.load.svg('boss-electrolysis', 'sprites/enemies/boss-electrolysis.svg', { width: 384, height: 384 });
+  scene.load.svg('boss-chain', 'sprites/enemies/boss-chain.svg', { width: 384, height: 384 });
+  scene.load.svg('boss-oxidation', 'sprites/enemies/boss-oxidation.svg', { width: 384, height: 384 });
   // 音效：语义清单驱动（data/sfx.ts 是「语义 key ↔ 资产」的唯一事实源）。
   // 改造前这里是 18 行硬编码，且 5 个 chemic 音源命名是拼音音节、语义对不上
   // （只能靠注释硬凑），导致音效与它代表的事件之间没有稳定关联。
@@ -51,7 +55,7 @@ export function loadGameAssets(scene: Phaser.Scene): void {
   // 「undefined.hasAttribute」，跟「文件不存在」完全对不上号。
   const ROOM_ICON_KEYS = [
     'room-combat', 'room-treasure', 'room-shop', 'room-extraction', 'room-boss',
-    'room-pool', 'room-elite', 'room-event', 'room-dye'
+    'room-finalBoss', 'room-pool', 'room-elite', 'room-event', 'room-dye'
   ] as const;
   for (const key of ROOM_ICON_KEYS) {
     scene.load.svg(key, `sprites/icons/${key}.svg`, { width: 80, height: 88 });

@@ -1,0 +1,47 @@
+- generic [ref=f8e1]:
+  - main [active] [ref=f8e2]
+  - generic [ref=f8e6]:
+    - generic [aria-hidden]:
+      - generic: SYS.INTRO
+      - generic: SEQ 00—01
+      - generic: 临界反应 / CRITICAL REACTION
+      - generic: IGNITION SEQUENCE
+      - generic: CHAIN REACTION / ELECTRON TRANSFER
+    - generic [ref=f8e8]:
+      - img "CRITICAL REACTION" [ref=f8e9]
+      - button "开始游戏" [ref=f8e63] [cursor=pointer]:
+        - generic [aria-hidden] [ref=f8e65]: INITIATE
+      - generic [aria-hidden]:
+        - generic: 临 临
+        - generic: 界 界
+        - generic: 反 反
+        - generic: 应 应
+        - generic: "01"
+        - generic: "02"
+        - generic: "03"
+        - generic: "04"
+      - generic [ref=f8e59]: 加载完成
+  - generic:
+    - generic [ref=f8e233]:
+      - generic [ref=f8e234]: RUN LOG 实验事故
+      - generic [ref=f8e235]:
+        - generic [ref=f8e236]: 已记录
+        - generic [ref=f8e237]: 保留进度
+      - generic [ref=f8e238]:
+        - generic [ref=f8e239]:
+          - generic [ref=f8e240]: 样本
+          - generic [ref=f8e241]: "0"
+        - generic [ref=f8e242]:
+          - generic [ref=f8e243]: 丢失装备
+          - generic [ref=f8e244]: —
+        - generic [ref=f8e245]:
+          - generic [ref=f8e246]: 本次击杀
+          - generic [ref=f8e247]: "0"
+        - generic [ref=f8e248]:
+          - generic [ref=f8e249]: 到达深度
+          - generic [ref=f8e250]: 第 1 层 · 房间 1
+      - generic [ref=f8e251]: 无装备进出
+      - generic [ref=f8e253]: 实验数据已保留 · 死亡永远带来成长
+      - button "继 续" [ref=f8e254] [cursor=pointer]
+    - text: 06 STATUS.READOUT 01 SYS.SETTINGS 02 DYE.WORKBENCH 03 RELIC.ARCHIVE 04 WEAPON.RACK 05 GEAR.LOADOUT
+  - text: 00 SYS.PROFILE

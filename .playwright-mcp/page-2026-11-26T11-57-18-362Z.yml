@@ -1,0 +1,89 @@
+- generic [ref=e1]:
+  - main [ref=e2]
+  - generic [ref=e6]:
+    - generic [aria-hidden]:
+      - generic: SYS.INTRO
+      - generic: SEQ 00—01
+      - generic: 临界反应 / CRITICAL REACTION
+      - generic: IGNITION SEQUENCE
+      - generic: CHAIN REACTION / ELECTRON TRANSFER
+    - generic [ref=e8]:
+      - img "CRITICAL REACTION" [ref=e9]
+      - button "开始游戏" [ref=e63] [cursor=pointer]:
+        - generic [aria-hidden] [ref=e65]: INITIATE
+      - generic [aria-hidden]:
+        - generic: 临 临
+        - generic: 界 界
+        - generic: 反 反
+        - generic: 应 应
+        - generic: "01"
+        - generic: "02"
+        - generic: "03"
+        - generic: "04"
+      - generic [ref=e59]: 加载完成
+  - generic:
+    - dialog "06 状态面板 STATUS.READOUT" [ref=e67]:
+      - generic [ref=e68]:
+        - heading "06 状态面板 STATUS.READOUT" [level=1] [ref=e69]
+        - button "关闭状态面板" [active] [ref=e70] [cursor=pointer]: 关闭
+      - generic [ref=e72]:
+        - generic [ref=e73]:
+          - generic [ref=e74]:
+            - button "护甲 空" [ref=e75] [cursor=pointer]:
+              - generic [ref=e78]: 护甲
+              - generic [ref=e79]: 空
+            - img "角色" [ref=e81]
+            - button "核心 空" [ref=e82] [cursor=pointer]:
+              - generic [ref=e86]: 核心
+              - generic [ref=e87]: 空
+            - button "背包 空" [ref=e88] [cursor=pointer]:
+              - generic [ref=e92]: 背包
+              - generic [ref=e93]: 空
+            - button "靴子 空" [ref=e94] [cursor=pointer]:
+              - generic [ref=e97]: 靴子
+              - generic [ref=e98]: 空
+          - generic [ref=e99]:
+            - generic [ref=e100]:
+              - generic [ref=e101]: ×1.33
+              - generic [ref=e102]: 伤害倍率
+            - generic [ref=e103]:
+              - generic [ref=e104]: 21%
+              - generic [ref=e105]: 暴击率
+            - generic [ref=e106]:
+              - generic [ref=e107]: +0%
+              - generic [ref=e108]: 移速
+          - generic [ref=e109]:
+            - generic [ref=e110]:
+              - generic [ref=e111]: 电子
+              - generic [ref=e112]: 1 / 1
+            - generic [ref=e113]:
+              - generic [ref=e114]: 电荷
+              - generic [ref=e115]: 106 / 106
+            - generic [ref=e116]:
+              - generic [ref=e117]: 护盾
+              - generic [ref=e118]: 0 点
+            - generic [ref=e119]:
+              - generic [ref=e120]: 冲刺冷却
+              - generic [ref=e121]: "-0%"
+            - generic [ref=e122]:
+              - generic [ref=e123]: 背包容量
+              - generic [ref=e124]: "120"
+            - generic [ref=e125]:
+              - generic [ref=e126]: 氧化态
+              - generic [ref=e127]: "-1"
+            - generic [ref=e128]:
+              - generic [ref=e129]: 伤害压制
+              - generic [ref=e130]: ×1.33
+            - generic [ref=e131]:
+              - generic [ref=e132]: 催化层数
+              - generic [ref=e133]: 0/999
+        - generic [ref=e134]:
+          - heading "携带物品（0/8）" [level=2] [ref=e135]
+          - generic [ref=e145]: 点击装备或物品后选择目的地，也可直接拖放
+          - heading "祝福（0/4）" [level=2] [ref=e146]
+          - generic [ref=e147]: 暂无祝福
+          - generic [ref=e150]:
+            - emphasis [ref=e151]: 本局禁用
+            - text: 多相催化、催化加速
+    - text: 01 SYS.SETTINGS 02 DYE.WORKBENCH 03 RELIC.ARCHIVE 04 WEAPON.RACK 05 GEAR.LOADOUT
+  - text: 00 SYS.PROFILE

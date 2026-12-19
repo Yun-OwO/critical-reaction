@@ -13,9 +13,10 @@
  */
 
 import { FX_TEX, type FxPool } from '../../utils/Fx';
+import { P } from '../../../config/params';
 
 /** 破碎扩散的尺寸倍率：把「散布半径」与「单粒尺寸」分开调。 */
-export const SHATTER_SPREAD_SCALE = 2;
+export const SHATTER_SPREAD_SCALE = P.fx.shatterSpreadScale;
 /** 破碎单粒尺寸：0.9 → 1.27（面积翻倍，见 GameScene 顶部注释）。 */
 export const SHATTER_PARTICLE_SCALE = 0.9 * Math.SQRT2;
 

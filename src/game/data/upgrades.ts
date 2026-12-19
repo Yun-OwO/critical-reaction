@@ -17,6 +17,8 @@
  */
 
 import type { WeaponType } from './weapons';
+import { P } from '../../config/params';
+import { linkKeywords } from './keywords';
 
 export type BoonSlot = 'attack' | 'special' | 'dash' | 'passive' | 'vitality' | 'awaken' | 'capacity' | 'might' | 'swift';
 export type BoonRarity = 'common' | 'rare' | 'epic' | 'mythic';
@@ -83,17 +85,17 @@ export const RARITY_COLORS: Record<BoonRarity, string> = {
 export const BOON_POOL: BoonDef[] = [
   // ===== 氢·爆裂 (H) — 直接电子夺取 =====
   {
-    id: 'h-atk-overload', name: '过载打击', desc: '氧化攻击额外夺取 {n} 颗电子',
+    id: 'h-atk-overload', name: '过载打击', desc: '氧化攻击获得 {n} × {p}% 压制压力（小数按种子概率结算）',
     icon: 'attack', slot: 'attack', school: 'H', rarity: 'common',
-    rarityScale: {common: 1, rare: 1, epic: 1, mythic: 2}
+    rarityScale: {common: 1, rare: 2, epic: 3, mythic: 4}
   },
   {
-    id: 'h-atk-chain', name: '链式反应', desc: '氧化命中后弹射夺取最近敌人 {n} 颗电子',
+    id: 'h-atk-chain', name: '链式反应', desc: '氧化命中后，弹射夺取 {chain}px 内最近敌人 {n} 颗电子',
     icon: 'attack', slot: 'attack', school: 'H', rarity: 'rare',
     rarityScale: {common: 0, rare: 1, epic: 1, mythic: 1}
   },
   {
-    id: 'h-sp-fission', name: '裂变冲击', desc: '特殊攻击命中时，对周围敌人各夺取 {n} 颗电子',
+    id: 'h-sp-fission', name: '裂变冲击', desc: '特殊攻击命中时，对 {fission}px 内所有敌人各夺取 {n} 颗电子',
     icon: 'special', slot: 'special', school: 'H', rarity: 'common',
     rarityScale: {common: 1, rare: 1, epic: 1, mythic: 2}
   },
@@ -103,7 +105,7 @@ export const BOON_POOL: BoonDef[] = [
     rarityScale: {common: 0, rare: 2, epic: 2, mythic: 3}
   },
   {
-    id: 'h-dash-detonate', name: '引爆冲刺', desc: '冲刺结束爆炸，夺取范围内敌人各 {n} 颗电子',
+    id: 'h-dash-detonate', name: '引爆冲刺', desc: '冲刺结束爆炸，夺取 {blast}px 内敌人各 {n} 颗电子',
     icon: 'dash', slot: 'dash', school: 'H', rarity: 'common',
     rarityScale: {common: 1, rare: 1, epic: 1, mythic: 2}
   },
@@ -122,10 +124,10 @@ export const BOON_POOL: BoonDef[] = [
   {
     id: 'o-atk-acid', name: '酸蚀', desc: '攻击降低敌人50%移速2秒，{n}秒内每秒额外夺取1颗电子',
     icon: 'attack', slot: 'attack', school: 'O', rarity: 'rare',
-    rarityScale: {common: 0, rare: 1, epic: 1, mythic: 1}
+    rarityScale: {common: 1, rare: 2, epic: 3, mythic: 4}
   },
   {
-    id: 'o-sp-corrode', name: '腐蚀扩散', desc: '特殊攻击留下酸池，范围内每秒夺取 {n} 颗电子',
+    id: 'o-sp-corrode', name: '腐蚀扩散', desc: '特殊攻击留下酸池（半径 {pool}px），范围内每秒夺取 {n} 颗电子',
     icon: 'special', slot: 'special', school: 'O', rarity: 'common',
     rarityScale: { common: 1, rare: 1, epic: 2, mythic: 2 }
   },
@@ -145,29 +147,29 @@ export const BOON_POOL: BoonDef[] = [
     rarityScale: { common: 1, rare: 1, epic: 1, mythic: 2 }
   },
   {
-    id: 'o-pass-temp', name: '散热涂层', desc: '温度上升 -{n}%，温度每低10度氧化夺取 +1',
+    id: 'o-pass-temp', name: '散热涂层', desc: '温度上升 -{n}%；温度低于 50° 时每低 10° 氧化夺取 +1；过载阈值 {overload}° 不变',
     icon: 'passive', slot: 'passive', school: 'O', rarity: 'rare',
     rarityScale: { common: 0, rare: 30, epic: 40, mythic: 50 }
   },
 
   // ===== 碳·结构 (C) — 电子防御/恢复 =====
   {
-    id: 'c-atk-shield', name: '碳键护甲', desc: '攻击命中生成 {v} 点护盾（先于EHP吸收伤害）',
+    id: 'c-atk-shield', name: '碳键护甲', desc: '攻击命中生成 {n} 点护盾',
     icon: 'attack', slot: 'attack', school: 'C', rarity: 'common',
-    rarityScale: { common: 1, rare: 1, epic: 1, mythic: 1 }
+    rarityScale: { common: 2, rare: 3, epic: 4, mythic: 6 }
   },
   {
-    id: 'c-atk-lattice', name: '晶格冲击', desc: '攻击20%概率眩晕1秒，眩晕期间额外夺取 {n} 颗电子',
+    id: 'c-atk-lattice', name: '晶格冲击', desc: '攻击 20% 概率眩晕 1 秒，并额外夺取 {n} 颗电子',
     icon: 'attack', slot: 'attack', school: 'C', rarity: 'rare',
-    rarityScale: {common: 0, rare: 1, epic: 2, mythic: 2}
+    rarityScale: {common: 1, rare: 2, epic: 3, mythic: 4}
   },
   {
-    id: 'c-sp-wall', name: '分子壁垒', desc: '特殊攻击生成护盾墙，阻挡弹幕 {n} 秒',
+    id: 'c-sp-wall', name: '分子壁垒', desc: '特殊攻击生成护盾墙（宽 300、厚 190px），阻挡弹幕 {n} 秒',
     icon: 'special', slot: 'special', school: 'C', rarity: 'common',
     rarityScale: { common: 3, rare: 3, epic: 4, mythic: 5 }
   },
   {
-    id: 'c-sp-fortify', name: '聚合加固', desc: '永久 +{n} 个价电子上限（+{v} 最大HP）',
+    id: 'c-sp-fortify', name: '聚合加固', desc: '永久 +{n} 个价电子上限（每个价电子 +{hp} 点电荷）',
     icon: 'special', slot: 'special', school: 'C', rarity: 'rare',
     rarityScale: { common: 0, rare: 1, epic: 2, mythic: 2 }
   },
@@ -177,14 +179,14 @@ export const BOON_POOL: BoonDef[] = [
     rarityScale: { common: 5, rare: 9, epic: 14, mythic: 20 }
   },
   {
-    id: 'c-pass-heal', name: '自修复', desc: '每清完一个房间恢复 {n} HP',
+    id: 'c-pass-heal', name: '自修复', desc: '每清完一个房间恢复 {n} 点电荷',
     icon: 'passive', slot: 'passive', school: 'C', rarity: 'epic',
     rarityScale: { common: 0, rare: 0, epic: 8, mythic: 15 }
   },
 
   // ===== 催化剂 (cat) — 速度/功能性 =====
   {
-    id: 'cat-atk-speed', name: '催化加速', desc: '攻击冷却 -{n}%',
+    id: 'cat-atk-speed', name: '催化加速', desc: '攻击冷却缩减 {n}%（所有来源合计上限 80%）',
     icon: 'attack', slot: 'attack', school: 'cat', rarity: 'common',
     rarityScale: { common: 25, rare: 25, epic: 30, mythic: 35 }
   },
@@ -235,14 +237,43 @@ export function formatBoonDesc(boon: BoonDef, weapon?: WeaponType): string {
   let text = source
     .replace(/\{n\}/g, String(Math.round(v)))
     .replace(/\{pct\}/g, String(Math.round(v)));
-  // 碳系：显示对应的数值
-  if (boon.id === 'c-atk-shield') {
-    // 碳键护甲实际效果：每次命中生成 v*10 点护盾
-    text = text.replace(/\{v\}/g, String(v * 10));
-  } else if (boon.id === 'c-sp-fortify') {
-    text = text.replace(/\{v\}/g, String(v * 80));
-  }
+  // 占位符约定（2026-12-12 祝福文案审查补齐）：
+  //   {n}/{pct} → 该祝福在当前稀有度下的数值
+  //   {p}       → 电子类祝福的「压制压力」折算率（P.boon.electronToPressure，%)
+  //   {hp}      → 单个价电子折算的电荷量（P.economy.chargePerElectron）
+  // 所有占位符都必须在这里被替换掉：卡片上出现 "{v}" 这种残留就是对玩家暴露了实现细节。
+  text = text
+    .replace(/\{p\}/g, String(Math.round(P.boon.electronToPressure * 100)))
+    .replace(/\{hp\}/g, String(P.economy.chargePerElectron))
+    // 作用半径与实现共用同一份配置：卡面写 300px，代码里就一定是 300px
+    .replace(/\{chain\}/g, String(P.boon.chainRange))
+    .replace(/\{blast\}/g, String(P.boon.detonateRadius))
+    .replace(/\{fission\}/g, String(P.world.fissionRadius))
+    .replace(/\{pool\}/g, String(P.boon.corrodeRadius))
+    .replace(/\{overload\}/g, String(P.overload.tempThreshold));
   return text;
+}
+
+/**
+ * 祝福文案的 HTML 版本：纯文本 → 转义 → 给特殊名词加 `<span class="kw" data-kw>`。
+ *
+ * 卡片用它渲染（悬停/点按展开解释），`formatBoonDesc` 保持纯文本给测试与提示条使用。
+ */
+export function formatBoonDescHtml(boon: BoonDef, weapon?: WeaponType): string {
+  return linkKeywords(formatBoonDesc(boon, weapon));
+}
+
+/**
+ * 祝福在指定强化等级下的数值。
+ * 取「稀有度阶梯」与「每级 +50% 线性成长」中的较大值，保证每级强化都有实际提升；
+ * level=0 即该祝福的基础数值（对应 formatBoonDesc 的默认展示值）。
+ */
+export function boonRarityValue(def: BoonDef, level: number): number {
+  const order: BoonRarity[] = ['common', 'rare', 'epic', 'mythic'];
+  const baseIdx = Math.max(0, order.indexOf(def.rarity));
+  const base = def.rarityScale[def.rarity];
+  const ladder = def.rarityScale[order[Math.min(order.length - 1, baseIdx + level)]];
+  return Math.max(ladder, base * (1 + P.boon.levelGrowth * level));
 }
 
 /** 按 id 查询祝福定义（用于运行时读取生效数值）。 */
@@ -316,13 +347,13 @@ export const SPECIAL_BOONS: BoonDef[] = [
   },
   {
     id: 'sp-capacity', name: '超价层', icon: 'capacity', slot: 'capacity', school: 'H',
-    rarity: 'epic', desc: '自由电子上限 +1',
-    rarityScale: { common: 1, rare: 1, epic: 1, mythic: 1 }
+    rarity: 'epic', desc: '自由电子上限 +2（硬上限 7）',
+    rarityScale: { common: 2, rare: 2, epic: 2, mythic: 2 }
   },
   {
     id: 'sp-might', name: '催化威能', icon: 'might', slot: 'might', school: 'cat',
-    rarity: 'epic', desc: '全局伤害 +8%',
-    rarityScale: { common: 0.08, rare: 0.08, epic: 0.08, mythic: 0.08 }
+    rarity: 'epic', desc: '全局伤害 +15%',
+    rarityScale: { common: 0.15, rare: 0.15, epic: 0.15, mythic: 0.15 }
   },
   {
     id: 'sp-swift', name: '分子迁速', icon: 'swift', slot: 'swift', school: 'C',
@@ -331,8 +362,8 @@ export const SPECIAL_BOONS: BoonDef[] = [
   }
 ];
 
-/** 抽取觉醒祝福（排除已拥有的，剩余不足时全给）。 */
-export function rollSpecialChoices(count: number, owned: readonly string[], rng: () => number = Math.random): BoonDef[] {
+/** 抽取觉醒祝福（排除已拥有的，剩余不足时全给）；调用方必须提供本局随机源。 */
+export function rollSpecialChoices(count: number, owned: readonly string[], rng: () => number): BoonDef[] {
   const pool = SPECIAL_BOONS.filter((b) => !owned.includes(b.id));
   for (let i = pool.length - 1; i > 0; i -= 1) {
     const j = Math.floor(rng() * (i + 1));

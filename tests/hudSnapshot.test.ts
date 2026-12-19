@@ -4,14 +4,14 @@ import { hudSnapshot } from '../src/ui/hudSnapshot';
 
 describe('HUD 只读快照与真实状态一致', () => {
   it('生命 / 护盾 / 电子 / 模式 / 武器没有第二份计数', () => {
-    const source = { ...gameState, charge: 51.2, chargeCapacity: 120, shieldElectrons: 2,
+    const source = { ...gameState, charge: 51.2, chargeCapacity: 120, shieldCharge: 2.5,
       valence: 2, maxValence: 3, freeElectrons: 4, maxFreeElectrons: 5, mode: 'reduced' as const,
       currentWeapon: 'reaction-cannon' as const };
     const before = structuredClone(source);
     const view = hudSnapshot(source, true);
     // 生命比例 = (完整电子 + 当前电荷) / 满价电子总电荷 = (120 + 51.2) / 360
-    expect(view).toMatchObject({ health: '电荷 52/120', healthRatio: (120 + 51.2) / 360,
-      shield: '护盾电子 2', electrons: '自由 4/5', valence: '价电子 2/3', mode: '还原', weapon: '反应炮' });
+    expect(view).toMatchObject({ health: '电荷 51.2/120', healthRatio: (120 + 51.2) / 360,
+      shield: '护盾 2.5 点', electrons: '自由 4/5', valence: '价电子 2/3', mode: '还原', weapon: '反应炮' });
     expect(source).toEqual(before);
   });
   it('熔毁倒计时与撤离秒数直接读取，不将秒数误当百分比', () => {

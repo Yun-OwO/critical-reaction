@@ -11,6 +11,8 @@
  */
 
 /** 反馈等级：等级越高，反馈越强。routine 事件必须保持克制，否则重击不再有对比。 */
+import { P } from '../../config/params';
+
 export type FeedbackTier =
   | 'light'
   | 'normal'
@@ -62,8 +64,8 @@ export const FEEDBACK: Record<FeedbackTier, FeedbackSpec> = {
 };
 
 /** 输入缓冲窗口（秒）：按下的攻击/冲刺在此窗口内一旦可用就立即执行。 */
-export const ATTACK_BUFFER_SEC = 0.12;
-export const DASH_BUFFER_SEC = 0.14;
+export const ATTACK_BUFFER_SEC = P.feedback.attackBufferSec;
+export const DASH_BUFFER_SEC = P.feedback.dashBufferSec;
 
 /**
  * 命中定格时长只由「这一次是不是重击」决定，与是否击杀无关：
@@ -71,8 +73,8 @@ export const DASH_BUFFER_SEC = 0.14;
  * 纯电子体系下普攻几乎每击都击杀，若沿用击杀档的 0.16 会让普攻读作长停顿、
  * 而特殊攻击反而没有额外停顿（m16738 / m16811）。
  */
-export const LIGHT_HIT_STOP = 0.05;
-export const HEAVY_HIT_STOP = 0.16;
+export const LIGHT_HIT_STOP = P.feedback.lightHitStopSec;
+export const HEAVY_HIT_STOP = P.feedback.heavyHitStopSec;
 
 /**
  * 屏震治理器。
@@ -144,4 +146,39 @@ export function hitTierFor(isBoss: boolean, isElite: boolean): FeedbackTier {
   if (isBoss) return 'bossHit';
   if (isElite) return 'elite';
   return 'normal';
+}
+/** 攻击动作相位：前摇 → 命中定格 → 收招 → 闲置。 */
+export type AttackPhase = 'windup' | 'strike' | 'freeze' | 'recover' | 'idle';
+
+/** 相位判定结果；t 为相位内归一化进度 ∈ [0,1]。 */
+export interface PhaseResult {
+  phase: AttackPhase;
+  t: number;
+}
+
+/**
+ * 三段式动作结构：把「前摇总时长 / 剩余前摇 / 命中定格 / 收招」折算成相位与相位内进度。
+ *
+ * windup 段与 GameScene 原有的 `Clamp((total - remaining) / total, 0, 1)` 数值等价，
+ * 因此可直接替换该处的裸公式而不改变预警圈收束曲线。
+ * remaining 耗尽（过冲量 = -remaining）后依次进入 freeze → recover → idle；
+ * 所有入参按非负归一，NaN 视为 0，保证调用侧拿到确定结果而不是 NaN 传播。
+ */
+export function resolveAttackPhase(
+  totalSec: number,
+  remainingSec: number,
+  hitStopSec: number,
+  recoverSec = 0.12
+): PhaseResult {
+  const total = Number.isFinite(totalSec) ? Math.max(0, totalSec) : 0;
+  if (total <= 0) return { phase: 'idle', t: 0 };
+  const remaining = Number.isFinite(remainingSec) ? Math.max(0, remainingSec) : 0;
+  if (remaining > 0) return { phase: 'windup', t: Math.min(1, (total - remaining) / total) };
+  // remaining 已耗尽；过冲量决定落在 freeze 还是更后面的段
+  const hitStop = Number.isFinite(hitStopSec) ? Math.max(0, hitStopSec) : 0;
+  const recover = Number.isFinite(recoverSec) ? Math.max(0, recoverSec) : 0;
+  const over = Number.isFinite(remainingSec) ? -remainingSec : hitStop + recover;
+  if (over < hitStop) return { phase: 'freeze', t: hitStop > 0 ? over / hitStop : 1 };
+  if (over < hitStop + recover) return { phase: 'recover', t: recover > 0 ? (over - hitStop) / recover : 1 };
+  return { phase: 'idle', t: 1 };
 }

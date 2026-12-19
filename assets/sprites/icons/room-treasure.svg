@@ -1,15 +1,38 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 88">
-  <!-- 房间类型图标 · treasure
-    视觉语言（规格 R02/R03/R12）：
-      · 简洁几何、霓虹细勾线、明显明暗面（硬边分割）
-      · 禁止渐变、厚描边、拟物高光
+  <!--
+    房间图标 · 宝藏房（2026-11-29 第三次重绘：五阶明暗梯度）
+    梯度：深底 #2a2208 → 暗面 #4a3a0c → 受光面 #c9a62c → 亮边 #fff3a8 → 亮芯 #fffbe8
   -->
-  <!-- 宝藏房：六边晶格托架 + 中心方块（收纳） -->
-  <defs><clipPath id="lt"><path d="M8 46 32 32 72 32 72 68 32 68Z"/></clipPath></defs>
-  <path d="M8 46 32 32 72 32 72 68 32 68Z" fill="#1c1706" stroke="#fde047" stroke-width="2.2" stroke-linejoin="miter" fill-opacity=".5"/>
-  <path d="M8 46 32 32 72 32 72 50 32 50Z" fill="#5c4d12" fill-opacity=".62"/>
-  <g clip-path="url(#lt)" stroke="#3a3008" stroke-width="1.2"><path d="M8 58H72M8 64H72"/></g>
-  <path d="M40 8 56 20 56 30 40 30 24 20Z" fill="#1c1706" stroke="#fde047" stroke-width="2" fill-opacity=".5"/>
-  <path d="M40 8 56 20 40 20Z" fill="#8a7420" fill-opacity=".72"/>
-  <rect x="32" y="44" width="16" height="14" fill="#0b1018" stroke="#fff3a8" stroke-width="1.6" fill-opacity=".5"/>
+  <defs>
+    <clipPath id="rtB"><path d="M10 44 70 44 66 72 14 72Z"/></clipPath>
+  </defs>
+
+  <!-- 盖板（半开） -->
+  <path d="M14 34 40 18 66 34 40 46Z" fill="#2a2208" stroke="#fde047" stroke-width="3" stroke-linejoin="miter" fill-opacity=".92"/>
+  <path d="M14 34 40 18 66 34 40 40Z" fill="#c9a62c" fill-opacity=".8"/>
+  <path d="M40 40 66 34 40 46Z" fill="#171205"/>
+
+  <!-- 箱体 -->
+  <path d="M10 44 70 44 66 72 14 72Z" fill="#2a2208" stroke="#fde047" stroke-width="3.2" stroke-linejoin="miter" fill-opacity=".92"/>
+  <path d="M10 44 40 44 36 72 14 72Z" fill="#4a3a0c" fill-opacity=".9"/>
+  <path d="M10 44 70 44 70 52 10 52Z" fill="#c9a62c" fill-opacity=".8"/>
+  <!-- 暗面排线 -->
+  <g clip-path="url(#rtB)" stroke="#3a3008" stroke-width="1.2">
+    <line x1="10" y1="58" x2="70" y2="58"/>
+    <line x1="10" y1="64" x2="70" y2="64"/>
+    <line x1="10" y1="70" x2="70" y2="70"/>
+  </g>
+  <!-- 明暗交界 -->
+  <path d="M10 52H70" stroke="#e8c840" stroke-width="2.4"/>
+  <!-- 亮边 -->
+  <path d="M12 44H68" stroke="#fff3a8" stroke-width="2.2" stroke-opacity=".8"/>
+
+  <!-- 锁扣 -->
+  <rect x="33" y="52" width="14" height="14" fill="#1a1404" stroke="#fff9d0" stroke-width="2.4" fill-opacity=".9"/>
+  <path d="M33 52 47 52 40 59Z" fill="#e8c840" fill-opacity=".9"/>
+  <rect x="37" y="56" width="6" height="6" fill="#fffbe8"/>
+  <!-- 紫身份点缀（稀有=金紫对） -->
+  <g stroke="#c4b5fd" stroke-width="2.2" stroke-linecap="round">
+    <path d="M14 66h8M58 66h8"/>
+  </g>
 </svg>

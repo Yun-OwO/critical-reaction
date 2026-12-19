@@ -11,7 +11,9 @@ export type BoonSlot =
   | 'might'
   | 'swift';
 import type { RoomType, RunRoomState } from '../data/rooms';
+import { emptyWornGear, type RunGearItem, type WornGear } from '../data/gear';
 import { BASE_BAG_CAPACITY } from '../combat/load';
+import { P } from '../../config/params';
 
 export interface EquippedBoon {
   id: string;
@@ -50,10 +52,11 @@ export interface GameState {
   samples: number;
   kills: number;
   dashCd: number;
-  /** 护盾电子颗数：每颗完整吸收一颗电子的电荷量（替代旧护盾 HP）。 */
-  shieldElectrons: number;
-  /** 护盾剩余时间（秒），到期后护盾电子清零。 */
-  shieldTtl: number;
+  /**
+   * 护盾电荷点数（连续值）：1 颗价电子 = CHARGE_PER_ELECTRON 点。
+   * 伤害吸收精确到点，只把余量传给电荷/价电子。
+   */
+  shieldCharge: number;
   dyeBonus: number;
   dyeColor: number;
   bossActive: boolean;
@@ -95,7 +98,11 @@ export interface GameState {
    * 局内搜到的装备战利品（搜打撤的「搜」）：
    * 撤离成功写入局外仓库，死亡则全部丢失。
    */
-  carriedGear: string[];
+  carriedGear: RunGearItem[];
+  /** 本局被事件移出携带格的装备（卖掉/抵债）：结算时按 source 补账。 */
+  disposedGear: RunGearItem[];
+  /** 本局穿戴槽（局内装备的唯一事实源；替换即时生效，不入存档）。 */
+  wornGear: WornGear;
   /**
    * 局内货币：**就是样本**（2026-10-17 起取消独立的「催化券」）。
    * 战斗/宝箱/事件产出，局内商店与投资消费，撤离时按 0.5 折算进局外样本。
@@ -111,7 +118,7 @@ export interface GameState {
 }
 
 /** 单颗价电子能容纳的电荷量。所有「点数 → 电子」的换算都以它为基准。 */
-export const CHARGE_PER_ELECTRON = 100;
+export const CHARGE_PER_ELECTRON = P.economy.chargePerElectron;
 
 export const gameState: GameState = {
   valence: 1,
@@ -131,8 +138,7 @@ export const gameState: GameState = {
   samples: 0,
   kills: 0,
   dashCd: 0,
-  shieldElectrons: 0,
-  shieldTtl: 0,
+  shieldCharge: 0,
   dyeBonus: 0,
   dyeColor: 0,
   bossActive: false,
@@ -154,6 +160,8 @@ export const gameState: GameState = {
   dyeSlots: [{ dyeId: null, purity: 1 }, { dyeId: null, purity: 0.5 }, { dyeId: null, purity: 0.25 }],
   bagCapacity: BASE_BAG_CAPACITY,
   carriedGear: [],
+  disposedGear: [],
+  wornGear: emptyWornGear(),
   /** 觉醒「祝福槽位 +1」的可用次数 */
   extraBoonSlots: 0,
   /** 已拥有的觉醒祝福 id（每局各一次） */
@@ -176,6 +184,8 @@ export interface PlayerDamageResult {
   lostElectron: boolean;
   /** 是否死亡（全部价电子耗尽）。 */
   died: boolean;
+  /** 本次结算被护盾吸收的伤害点数（0 表示伤害全额落到电子上）。 */
+  absorbed: number;
 }
 
 /** 玩家当前总电荷：完整电子按满额计，加上当前这颗的剩余电荷。 */
@@ -189,24 +199,41 @@ export function playerEnergyRatio(): number {
   return Math.max(0, Math.min(1, playerTotalCharge() / max));
 }
 
+export interface PlayerDamageOptions {
+  /** 自损（过载/形态税这类高输出代价）绕开护盾，直接吃到电荷/价电子上。 */
+  bypassShield?: boolean;
+  /** 玻璃大炮（h-pass-glass）：这一击真正落到玩家身上时额外击碎的价电子数。 */
+  glassCannonPenalty?: number;
+}
+
 /**
- * 玩家受伤结算：护盾电子 → 当前电子电荷 → 击碎一颗价电子并溢出到下一颗。
+ * 玩家受伤结算：护盾电荷点数 → 当前电子电荷 → 击碎一颗价电子并溢出到下一颗。
  *
  * 纯电子体系下生命就是电子：`charge` 是当前这颗电子的剩余电荷，
  * `valence` 是它背后还有几颗满电子。所有价电子耗尽即死亡。
  *
- * 取舍：护盾按**整颗**结算——一次伤害不足 CHARGE_PER_ELECTRON 也会消耗一颗
- * 护盾电子（整数颗数无法表达「半颗护盾」）。昂贵但可预测。
+ * 护盾按**连续点数**结算：精确吸收 amount 中的可用部分，仅把余量传给电荷，
+ * 不再整颗吞掉不足/溢出。传 `bypassShield` 时自损绕开护盾。
+ *
+ * 玻璃大炮代价也在这里结算：只有护盾没全额吸收（伤害真正落地）时才额外扣电子，
+ * 完全吸收则分文不取（用户拍板）。剩余那颗电子按满电荷继续（旧版等价于回满 HP）。
  */
-export function damagePlayerState(amount: number): PlayerDamageResult {
-  if (amount <= 0) return { lostElectron: false, died: gameState.valence <= 0 };
+export function damagePlayerState(amount: number, opts?: PlayerDamageOptions): PlayerDamageResult {
+  if (amount <= 0) return { lostElectron: false, died: gameState.valence <= 0, absorbed: 0 };
   let remaining = amount;
-  // 护盾优先吸收：每颗护盾电子吃掉一整颗电子的电荷量
-  while (remaining > 0 && gameState.shieldElectrons > 0) {
-    gameState.shieldElectrons -= 1;
-    remaining -= CHARGE_PER_ELECTRON;
+  let absorbed = 0;
+  if (!opts?.bypassShield) {
+    // 护盾优先吸收：连续点数精确吃掉可用部分，仅余量进入电荷。
+    // 防御：shieldCharge 若被外部写成负数，先夹回 0 —— 否则吸收量变负、伤害反而放大。
+    const shield = Math.max(0, gameState.shieldCharge);
+    gameState.shieldCharge = shield;
+    if (shield > 0) {
+      absorbed = Math.min(shield, remaining);
+      gameState.shieldCharge = shield - absorbed;
+      remaining -= absorbed;
+    }
+    if (remaining <= 0) return { lostElectron: false, died: false, absorbed };
   }
-  if (remaining <= 0) return { lostElectron: false, died: false };
   gameState.charge -= remaining;
   let lostElectron = false;
   while (gameState.charge <= 0 && gameState.valence > 0) {
@@ -216,9 +243,19 @@ export function damagePlayerState(amount: number): PlayerDamageResult {
   }
   if (gameState.valence <= 0) {
     gameState.charge = 0;
-    return { lostElectron, died: true };
+    return { lostElectron, died: true, absorbed };
   }
-  return { lostElectron, died: false };
+  const penalty = Math.max(0, opts?.glassCannonPenalty ?? 0);
+  if (penalty > 0 && absorbed < amount) {
+    gameState.valence -= penalty;
+    if (gameState.valence <= 0) {
+      gameState.valence = 0;
+      gameState.charge = 0;
+      return { lostElectron, died: true, absorbed };
+    }
+    gameState.charge = gameState.chargeCapacity;
+  }
+  return { lostElectron, died: false, absorbed };
 }
 
 /** 恢复电荷（祝福/遗物回血）：只补当前这颗电子，不凭空长出新的价电子。 */
@@ -227,7 +264,7 @@ export function restorePlayerCharge(amount: number): void {
   gameState.charge = Math.min(gameState.chargeCapacity, gameState.charge + amount);
 }
 
-/** 完全恢复能量：价电子回满、当前电子充满（护盾电子不在此列）。 */
+/** 完全恢复能量：价电子回满、当前电子充满（护盾点数不在此列）。 */
 export function restorePlayerEnergyFull(): void {
   gameState.valence = gameState.maxValence;
   gameState.charge = gameState.chargeCapacity;
@@ -249,8 +286,7 @@ export function resetRun(): void {
     samples: 0,
     kills: 0,
     dashCd: 0,
-    shieldElectrons: 0,
-    shieldTtl: 0,
+    shieldCharge: 0,
     dyeBonus: 0,
     dyeColor: 0,
     bossActive: false,
@@ -273,6 +309,8 @@ export function resetRun(): void {
     dyeSlots: [{ dyeId: null, purity: 1 }, { dyeId: null, purity: 0.5 }, { dyeId: null, purity: 0.25 }],
     bagCapacity: BASE_BAG_CAPACITY,
     carriedGear: [],
+    disposedGear: [],
+    wornGear: emptyWornGear(),
     coupons: 0,
     investedThisRun: 0,
     seenEvents: []

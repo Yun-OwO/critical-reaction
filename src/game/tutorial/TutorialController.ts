@@ -4,6 +4,7 @@ import { profileState, saveProfile } from '../state/ProfileState';
 import { on } from '../events/EventBus';
 import { isTouchDevice } from '../ui/uiScale';
 import { hudPlacement } from '../visual/hudSpace';
+import { findSceneStep } from './tutorialProgress';
 
 /**
  * 新手引导（首次进入游戏后逐步骤解锁，完成/跳过后永久关闭）。
@@ -34,56 +35,56 @@ interface TutorialStep {
 const STEPS: TutorialStep[] = [
   {
     id: 'weapon', where: 'lobby', title: '武器架 · 输出核心',
-    descTouch: '走到武器架按 E：可升级武器、切换形态，武器等级贯穿整局',
-    descDesktop: '走到武器架按 E：可升级武器、切换形态，武器等级贯穿整局',
+    descTouch: '按 E 升级武器 / 切换形态，等级贯穿整局',
+    descDesktop: '按 E 升级武器 / 切换形态，等级贯穿整局',
     highlight: null, station: 'weapon'
   },
   {
     id: 'dye', where: 'lobby', title: '染色台 · 光谱属性',
-    descTouch: '走到染色台按 E：主染料决定攻击属性，敌人有光谱弱点，克制伤害更高',
-    descDesktop: '走到染色台按 E：主染料决定攻击属性，敌人有光谱弱点，克制伤害更高',
+    descTouch: '按 E 换主染料：克制敌人光谱弱点',
+    descDesktop: '按 E 换主染料：克制敌人光谱弱点',
     highlight: null, station: 'dye'
   },
   {
     id: 'gear', where: 'lobby', title: '装备库 · 搜打撤核心',
-    descTouch: '走到装备库按 E：用样本买装备→携带出击→撤离带回/死亡丢失，死了会肉疼',
-    descDesktop: '走到装备库按 E：用样本买装备→携带出击→撤离带回/死亡丢失，死了会肉疼',
+    descTouch: '按 E 买装备：撤离带回，死亡丢失',
+    descDesktop: '按 E 买装备：撤离带回，死亡丢失',
     highlight: null, station: 'gear'
   },
   {
     id: 'attack', where: 'battle', title: '基础攻击',
-    descTouch: '靠近敌人，点击「攻」按钮发起攻击，连点可持续输出',
-    descDesktop: '靠近敌人，点击 鼠标左键 / 空格 发起攻击，按住可连击',
+    descTouch: '点「攻」攻击，连点持续输出',
+    descDesktop: '点击 / 空格攻击，按住连击',
     highlight: 'attack'
   },
   {
     id: 'electron', where: 'battle', title: '收集自由电子',
-    descTouch: '击败敌人会掉落发光电子，走近拾取——环绕在角色旁的卫星就是你的弹药',
-    descDesktop: '击败敌人会掉落发光电子，走近拾取——环绕在角色旁的卫星就是你的弹药',
+    descTouch: '走近拾取敌人掉落的电子——环绕你的卫星就是弹药',
+    descDesktop: '走近拾取敌人掉落的电子——环绕你的卫星就是弹药',
     highlight: 'core'
   },
   {
     id: 'mode', where: 'battle', title: '氧化 / 还原',
-    descTouch: '点「R」切换攻击模式：氧化=夺取电子打伤害，还原=注入电子降温护盾',
-    descDesktop: '按 R 切换攻击模式：氧化=夺取电子打伤害，还原=注入电子降温护盾',
+    descTouch: '点「R」切换：氧化抢血 / 还原控温',
+    descDesktop: '按 R 切换：氧化抢血 / 还原控温',
     highlight: 'mode'
   },
   {
     id: 'special', where: 'battle', title: '特殊攻击',
-    descTouch: '有自由电子时，长按「攻」蓄力后松开：消耗全部电子释放强化一击',
-    descDesktop: '有自由电子时，按住攻击蓄力后松开：消耗全部电子释放强化一击',
+    descTouch: '有电子时长按「攻」蓄力，松开释放强化一击',
+    descDesktop: '有电子时按住攻击蓄力，松开释放强化一击',
     highlight: 'attack'
   },
   {
     id: 'status', where: 'battle', title: '状态面板',
-    descTouch: '点「☰」查看祝福 / 装备 / 属性一览（打开时游戏暂停）',
-    descDesktop: '按 TAB 查看祝福 / 装备 / 属性一览（打开时游戏暂停）',
+    descTouch: '点「☰」查看祝福 / 装备 / 属性（暂停）',
+    descDesktop: '按 TAB 查看祝福 / 装备 / 属性（暂停）',
     highlight: 'status'
   },
   {
     id: 'extract', where: 'battle', title: '撤离结算',
-    descTouch: '清空房间后走到发光的撤离点，长按 E 带走样本——死亡会丢失一切！',
-    descDesktop: '清空房间后走到发光的撤离点，长按 E 带走样本——死亡会丢失一切！',
+    descTouch: '清房后到撤离点长按 E 撤离；死亡丢失一切',
+    descDesktop: '清房后到撤离点长按 E 撤离；死亡丢失一切',
     highlight: 'world-extract'
   }
 ];
@@ -100,9 +101,7 @@ export class TutorialController {
   private sceneKind: TutorialWhere;
   private container: Phaser.GameObjects.Container | null = null;
   private titleText: Phaser.GameObjects.Text | null = null;
-  private descText: Phaser.GameObjects.Text | null = null;
   private counterText: Phaser.GameObjects.Text | null = null;
-  private dots: Phaser.GameObjects.Arc[] = [];
   private bannerBg: Phaser.GameObjects.Rectangle | null = null;
   private skipBtn: Phaser.GameObjects.Text | null = null;
   private hudRing: Phaser.GameObjects.Arc | null = null;
@@ -130,18 +129,16 @@ export class TutorialController {
 
   public start(): void {
     if (profileState.tutorialDone || this.finished) return;
-    // 跳过不属于当前场景的步骤（大厅段在战斗里自动略过，反之亦然）
-    while (this.stepIndex < STEPS.length && STEPS[this.stepIndex].where !== this.sceneKind) {
-      this.stepIndex += 1;
-      resumeStepIndex = this.stepIndex;
-    }
-    if (this.stepIndex >= STEPS.length) {
-      this.complete();
-      return;
-    }
+    // 跳过不属于当前场景的步骤（大厅段在战斗里自动略过，反之亦然）。
+    // 无适用步骤时返回 null：死亡回大厅常见于战斗段中途，不能把剩余进度算完并
+    // 永久关闭教程——只有正常完成/跳过路径才可 complete()。
+    const index = findSceneStep(STEPS, this.stepIndex, this.sceneKind);
+    if (index === null) return;
+    this.stepIndex = index;
+    resumeStepIndex = index;
     this.buildUi();
     this.registerEvents();
-    this.showStep(this.stepIndex);
+    this.showStep(index);
   }
 
   /* ── UI ── */
@@ -154,28 +151,22 @@ export class TutorialController {
     const touch = this.isTouch ? 1.35 : 1;
     this.container = this.scene.add.container(W / 2, 0).setScrollFactor(0).setDepth(9500);
 
+    // 单行提示带（用户 2026-11-28：地图上文字太多破坏沉浸感）：
+    // 原先是「标题 + 两行说明 + 九颗进度点 + 计数」的 92~118px 面板，压住屏幕上方
+    // 近五分之一；现在标题与操作说明合成一条，高度按文字自适应，进度点整行删除。
     const panelW = Math.min((this.isTouch ? 900 : 860) * s * touch, W - 24);
-    const panelH = (this.isTouch ? 118 : 92) * s;
-    this.bannerBg = this.scene.add.rectangle(0, 20 * s, panelW, panelH, 0x06121e, 0.82)
-      .setStrokeStyle(1.5, 0x67e8f9, 0.55)
+    const panelH = (this.isTouch ? 64 : 54) * s;
+    this.bannerBg = this.scene.add.rectangle(0, 20 * s, panelW, panelH, 0x06121e, 0.72)
+      .setStrokeStyle(1.5, 0x67e8f9, 0.42)
       .setOrigin(0.5, 0);
-    this.titleText = this.scene.add.text(0, (20 + 12) * s, '', {
-      color: '#67E8F9', fontFamily: 'monospace', fontSize: `${Math.round(17 * s * touch)}px`, fontStyle: 'bold'
+    this.titleText = this.scene.add.text(0, (20 + 10) * s, '', {
+      color: '#67E8F9', fontFamily: 'monospace', fontSize: `${Math.round(15 * s * touch)}px`,
+      align: 'center', wordWrap: { width: panelW - 44 * s }
     }).setOrigin(0.5, 0);
-    this.descText = this.scene.add.text(0, (20 + 40) * s, '', {
-      color: '#C9DCE4', fontFamily: 'monospace', fontSize: `${Math.round(13 * s * touch)}px`,
-      align: 'center', wordWrap: { width: panelW - 50 * s }
-    }).setOrigin(0.5, 0);
-    this.counterText = this.scene.add.text(panelW / 2 - 16 * s, (20 + 10) * s, '', {
+    this.counterText = this.scene.add.text(panelW / 2 - 16 * s, (20 + 8) * s, '', {
       color: '#5C8FA3', fontFamily: 'monospace', fontSize: `${Math.round(11 * s * touch)}px`
     }).setOrigin(1, 0);
-    this.container.add([this.bannerBg, this.titleText, this.descText, this.counterText]);
-
-    this.dots = STEPS.map((_, i) => {
-      const dot = this.scene.add.circle(-(STEPS.length - 1) * 11 * s + i * 22 * s, 20 * s + panelH + 13 * s, 4.5 * s, 0x274552, 0.9);
-      container_add(this.container, dot);
-      return dot;
-    });
+    this.container.add([this.bannerBg, this.titleText, this.counterText]);
 
     // 位置同样要补偿场景相机缩放：大厅相机 ≈1.22 倍，直接写 W-24/H-30 会被
     // 放大到画面外（用户 m05393：右下角提示被裁切）。战斗场景 zoom≈1，结果不变。
@@ -203,13 +194,13 @@ export class TutorialController {
     }
     const step = STEPS[index];
     const touch = this.isTouch;
-    this.titleText?.setText(`◆ ${step.title}`);
-    this.descText?.setText(touch ? step.descTouch : step.descDesktop);
+    this.titleText?.setText(`◆ ${step.title} · ${touch ? step.descTouch : step.descDesktop}`);
     this.counterText?.setText(`${index + 1}/${STEPS.length}`);
-    this.dots.forEach((dot, i) => {
-      dot.setFillStyle(i < index ? 0x5cffb1 : i === index ? 0x67e8f9 : 0x274552, 0.95);
-      dot.setScale(i === index ? 1.35 : 1);
-    });
+    // 背景高度跟着实际行数走：一行是窄带，窄屏折两行也不会压字。
+    if (this.bannerBg && this.titleText) {
+      const s = Math.max(0.75, Math.min(1, this.scale_width() / 1920));
+      this.bannerBg.setSize(this.bannerBg.width, this.titleText.height + 18 * s);
+    }
     this.stepShownAt = this.scene.time.now;
     if (this.container) {
       this.container.setAlpha(0.0);
@@ -247,7 +238,6 @@ export class TutorialController {
         }
       });
       this.titleText?.setText(skipped ? '教程已跳过' : '◆ 训练完成 · 实验记录已保存');
-      this.descText?.setText(skipped ? '随时可在设置里重置教程' : '记住：氧化抢血，还原控温，活着撤离');
       this.counterText?.setText('');
     }
   }

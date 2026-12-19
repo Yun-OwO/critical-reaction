@@ -12,8 +12,8 @@
 export const HP_BAR_BASE_W = 340;
 /** 每多一颗价电子上限，外框延长的像素（设计尺度 px）——「血量上限增加用外框延长显示」。 */
 export const HP_BAR_EXTRA_W = 26;
-/** 每颗护盾电子从填充末端往回延伸的像素（设计尺度 px）。 */
-export const HP_BAR_SHIELD_W = 14;
+/** 满盾（shieldCharge == shieldCap）时护盾段从填充末端往回延伸的像素（设计尺度 px）。 */
+export const HP_BAR_SHIELD_FULL_W = 56;
 
 export interface HealthBarInput {
   /** 当前总电荷（完整电子 + 当前颗剩余电荷）。 */
@@ -22,8 +22,10 @@ export interface HealthBarInput {
   max: number;
   /** 价电子上限：决定外框长度。 */
   maxValence: number;
-  /** 护盾电子颗数。 */
-  shieldElectrons: number;
+  /** 护盾电荷点数（连续值）。 */
+  shieldCharge: number;
+  /** 当前护盾上限（点数）：护盾条按 shieldCharge / shieldCap 归一，满盾占满护盾段。 */
+  shieldCap: number;
   /** HUD 缩放系数 s。 */
   scale: number;
   /** 屏宽封顶后的最大外框长度（px，已含 s；见 uiScale.hudMaxWidth）。 */
@@ -50,8 +52,10 @@ export function computeHealthBarGeometry(input: HealthBarInput): HealthBarGeomet
   const max = Math.max(1, input.max);
   const ratio = Math.max(0, Math.min(1, input.total / max));
   const fillW = ratio * frameW;
-  // 护盾是「回血段」：从填充末端往回画，不能超过填充长度，也不能超过外框
-  const shieldWant = Math.max(0, Math.floor(input.shieldElectrons)) * HP_BAR_SHIELD_W * scale;
+  // 护盾是「回血段」：从填充末端往回画，不能超过填充长度，也不能超过外框。
+  // 按当前上限归一（cap 随还原态/装备/遗物变化），满盾占满 HP_BAR_SHIELD_FULL_W。
+  const shieldRatio = Math.max(0, Math.min(1, input.shieldCharge / Math.max(1, input.shieldCap)));
+  const shieldWant = shieldRatio * HP_BAR_SHIELD_FULL_W * scale;
   const shieldW = Math.max(0, Math.min(shieldWant, Math.min(frameW, fillW)));
   return { frameW, fillW, shieldW, ratio };
 }

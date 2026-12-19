@@ -26,9 +26,9 @@ export interface UiSoundSink {
   unlock?(): void;
 }
 
+import { resolveSfxCue } from '../game/audio/SfxCues';
+
 const CLICK_MIN_GAP_MS = 45;
-const HOVER_VOLUME = 0.12;
-const DEFAULT_VOLUME = 0.34;
 
 let sink: UiSoundSink | null = null;
 let lastAt = -Infinity;
@@ -40,14 +40,16 @@ export function setUiSoundSink(next: UiSoundSink | null): void {
   sink = next;
 }
 
-/** UI 音效入口。所有面板代码共用一个函数，便于统一音量与去重。 */
-export function uiSfx(key: string, volume = DEFAULT_VOLUME): void {
+/** UI 音效入口。所有面板代码共用一个函数；音量来自 SfxCues 配置，调用点不写数字。 */
+export function uiSfx(cue: string): void {
   if (!sink) return;
+  const resolved = resolveSfxCue(cue);
+  if (!resolved) return; // 数据驱动来的未知 cue（data-sfx 写错）→ 不响，不抛
   const now = nowMs();
   if (now - lastAt < CLICK_MIN_GAP_MS) return;
   lastAt = now;
-  lastKey = key;
-  sink.play({ event: key, volume, local: true });
+  lastKey = resolved.event; // 诊断记录语义事件，不记 cue id
+  sink.play({ event: resolved.event, volume: resolved.volume, local: true });
 }
 
 /** 测试用：读取最近一次播放（不触发声音）。 */
@@ -102,18 +104,19 @@ function isSilent(el: HTMLElement): boolean {
  * 默认音色分类：一次点击应该"像什么"。
  * 没有 data-sfx 时按元素的语义/类名推断，保证新增按钮天然有声。
  */
-export function classifyUiTarget(el: HTMLElement): { key: string; volume: number } | null {
+export function classifyUiTarget(el: HTMLElement): { cue: string } | null {
+  /** 显式 data-sfx 优先（写的是 cue id）。 */
   const explicit = el.dataset.sfx;
-  if (explicit) return { key: explicit, volume: DEFAULT_VOLUME };
-  if (el.hasAttribute('data-tab')) return { key: 'toggle', volume: DEFAULT_VOLUME };
-  if (el.classList.contains('setting-row') || el.classList.contains('setting-value')) return { key: 'toggle', volume: DEFAULT_VOLUME };
-  if (el.classList.contains('dye-node')) return { key: 'toggle', volume: DEFAULT_VOLUME };
-  if (el.classList.contains('dye-slot')) return { key: 'toggle', volume: DEFAULT_VOLUME };
-  if (el.classList.contains('relic-upgrade')) return { key: 'click', volume: DEFAULT_VOLUME };
-  if (el.classList.contains('upgrade-card')) return { key: 'click', volume: DEFAULT_VOLUME };
-  if (el.classList.contains('relic-card')) return { key: 'click', volume: DEFAULT_VOLUME };
-  if (el.classList.contains('ui-button')) return { key: 'click', volume: DEFAULT_VOLUME };
-  if (el.tagName === 'BUTTON') return { key: 'click', volume: DEFAULT_VOLUME };
+  if (explicit) return { cue: explicit };
+  if (el.hasAttribute('data-tab')) return { cue: 'toggle' };
+  if (el.classList.contains('setting-row') || el.classList.contains('setting-value')) return { cue: 'toggle' };
+  if (el.classList.contains('dye-node')) return { cue: 'toggle' };
+  if (el.classList.contains('dye-slot')) return { cue: 'toggle' };
+  if (el.classList.contains('relic-upgrade')) return { cue: 'click' };
+  if (el.classList.contains('upgrade-card')) return { cue: 'click' };
+  if (el.classList.contains('relic-card')) return { cue: 'click' };
+  if (el.classList.contains('ui-button')) return { cue: 'click' };
+  if (el.tagName === 'BUTTON') return { cue: 'click' };
   return null;
 }
 
@@ -142,7 +145,7 @@ export function attachUiSoundLayer(): void {
       if (!el || isSilent(el)) return;
       const tone = classifyUiTarget(el);
       if (!tone) return;
-      uiSfx(tone.key, tone.volume);
+      uiSfx(tone.cue);
     },
     { passive: true, capture: true }
   );
@@ -160,7 +163,7 @@ export function attachUiSoundLayer(): void {
       hovered = el;
       const tone = classifyUiTarget(el);
       if (!tone) return;
-      uiSfx('click', HOVER_VOLUME);
+      uiSfx('hover');
     },
     { passive: true }
   );

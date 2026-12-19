@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { LOAD_PARTICLES } from './Quality';
+import { P } from '../../config/params';
 
 /**
  * 共享粒子池（移植自参考项目「何忆卫」render/fx.js 的 FxSystem 粒子核心）。
@@ -37,7 +38,7 @@ import { LOAD_PARTICLES } from './Quality';
  */
 
 /** 装饰性粒子最多占用配额的比例，余量留给命中与爆发。 */
-const SOFT_CAP = 0.75;
+const SOFT_CAP = P.fx.softCap;
 
 /**
  * 粒子图集的纹理键。四个 `FX_TEX` 名字是它的**帧名**，不是独立纹理键 ——
@@ -49,7 +50,7 @@ export const FX_ATLAS = 'fx-atlas';
  * 预留的成员槽数 = 最高画质档的粒子硬上限（VisualProfile.maxParticles = 1400）。
  * 装不下时宁可丢粒子也不扩容：`resize()` 会整块重传缓冲，是明确的昂贵操作。
  */
-const MAX_MEMBERS = 1400;
+const MAX_MEMBERS = P.fx.maxFxMembers;
 
 export interface FxOpts {
   tint?: number;
@@ -121,7 +122,7 @@ export const FX_TEX = {
 } as const;
 
 /** fx-ring 纹理（48×48，描边半径 21px）在 scale=1 时的像素半径，供 ring() 换算缩放。 */
-const RING_BASE_R = 21;
+const RING_BASE_R = P.fx.ringBaseRadius;
 
 export class FxPool {
   private readonly scene: Phaser.Scene;

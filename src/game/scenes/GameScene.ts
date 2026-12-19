@@ -1,11 +1,12 @@
-﻿import Phaser from 'phaser';
+import Phaser from 'phaser';
 import { emit } from '../events/EventBus';
-import { reactions } from '../data/reactions';
+import { getReaction } from '../data/reactions';
 import { getWeapon, resolveWeaponModifiers } from '../data/weapons';
 import { getWeaponForm, getWeaponLevel } from '../state/ProfileState';
-import { getGear, pickGearDrop, GEAR_RARITY_META, GEAR_SLOTS, GEAR_SLOT_META } from '../data/gear';
+import { getGear, pickGearDrop, aggregateGearEffects, wornGearFromLoadout, wornGearIds, wearFromCarried, unwearToCarried, emptyWornGear, hasCarriedGearRoom, GEAR_RARITY_META, GEAR_SLOTS, GEAR_SLOT_META, CARRIED_GEAR_CAPACITY } from '../data/gear';
+import type { GearSlot, RunGearItem } from '../data/gear';
 import { COMBAT_POOL, EXTRACTION_DEFS, ROOM_ICON_SIZE, ROOM_THEMES, buildComposition, generateRoomDoors, generateStartRoom, makeCombatWaves, getLayerName, getLayerProgress, getLayerHpScale, getLayerSpeedScale, createFinalBossRoom, pickExtraction, settleExtractionSamples } from '../data/rooms';
-import type { EnemyKind, ExtractionDef, InstrumentOffer, RoomDef, RoomEnemyDef, RoomReward, RoomType } from '../data/rooms';
+import type { EnemyKind, ExtractionDef, ExtractionKind, InstrumentOffer, RoomDef, RoomEnemyDef, RoomReward, RoomType } from '../data/rooms';
 import { availableEvents, optionAvailable, rollEvent, type EventContext, type EventDef, type EventOption, type EventOutcome } from '../data/events';
 import {
   computeChargeCapacity,
@@ -19,13 +20,19 @@ import { contactShadow } from '../visual/AoBaker';
 import { CAMERA_ZOOM_IN, cameraZoomFor } from '../visual/cameraZoom';
 import { DESIGN_LONG_EDGE } from '../ui/uiScale';
 import { sleepRenderGate } from '../../ui/renderGate';
-import { MOTION, SCENE_TRANSITION, playOut } from '../../ui/motion';
+import { MOTION, SCENE_TRANSITION, clearMotion, playOut, restartStaticAnimations } from '../../ui/motion';
+import { StatusPanelView, type StatusSnapshot } from '../../ui/statusPanelView';
+import { EventPanelView } from '../../ui/eventPanelView';
+import { ReportPanelView, type ReportGearView } from '../../ui/reportPanelView';
+import { UpgradePanelView, type UpgradeCardView } from '../../ui/upgradePanelView';
+import { curtainDown } from '../../ui/sceneCurtain';
+import { releaseRenderGate } from '../../ui/renderGate';
 import { HexHalo, DEFAULT_HEX_HALO, DEFAULT_PLAYER_HEX_HALO } from '../visual/HexHalo';
 import { LightPool, PLAYER_LIGHT_POOL, createLightPoolTexture } from '../visual/LightPool';
 import { createBoonBeamTexture } from '../visual/lightBeam';
 
 import { WorldPostFx } from '../visual/WorldPostFx';
-import { iconSvg, resolveIconName } from '../visual/iconPaths';
+import { iconSvg, resolveIconName, type IconName } from '../visual/iconPaths';
 import { canSpend, couponsForChest, couponsForRoom, nextSpectrumGoal, rollShop, settleCoupons, spendCoupons, unlockedSpectrum, type ShopSlot } from '../data/shop';
 import { computeEvolutionStats, describeEvolution, NEUTRAL_EVOLUTION_STATS, type EvolutionStats } from '../data/evolution';
 
@@ -41,8 +48,6 @@ import { computeEvolutionStats, describeEvolution, NEUTRAL_EVOLUTION_STATS, type
 interface MerchantStall {
   /** 柜台构件（宽台面 + 后立招牌板 + 台面货箱）。 */
   station: StationView;
-  /** 动态标题「诡商 · 持有 N 样本」，随样本数刷新。 */
-  title: Phaser.GameObjects.Text;
   stands: MerchantStand[];
   /** 定向投资台（与货架分开的第 5 个交互物） */
   investStand?: { station: StationView };
@@ -54,19 +59,23 @@ interface MerchantStand {
   bought: boolean;
 }
 import { getBossConfigForLayer } from '../data/bosses';
-import { BALANCE } from '../data/balance';
-import { ATTACK_BUFFER_SEC, DASH_BUFFER_SEC, HEAVY_HIT_STOP, LIGHT_HIT_STOP, hitTierFor, pitchJitter, squashCurve, stretchCurve } from '../visual/feedback';
+import { pacingHeatRise } from '../data/balance';
+import { dashExitSpeed, dashRampSpeed, dashStartSpeed } from '../combat/dashProfile';
+import { planModeShards } from '../visual/modeShards';
+import { ATTACK_BUFFER_SEC, DASH_BUFFER_SEC, HEAVY_HIT_STOP, LIGHT_HIT_STOP, hitTierFor, pitchJitter, resolveAttackPhase, squashCurve, stretchCurve } from '../visual/feedback';
 import type { FeedbackTier } from '../visual/feedback';
 import { describeElectronState, overloadTick } from '../combat/electronState';
 import type { ElectronState } from '../combat/electronState';
 import { BAG_UPGRADE_AMOUNT, BAG_UPGRADE_COST, loadDashCdMult, loadSpeedMult, describeLoad } from '../combat/load';
-import { pickBoons, getBoonDef, sampleDisabledBoons, rollSpecialChoices, BOON_POOL, SPECIAL_BOONS } from '../data/upgrades';
-import type { BoonDef, BoonRarity } from '../data/upgrades';
+import { rollPressureFraction } from '../combat/electronPressure';
+import { applyShieldDecay, applyShieldGain, clampShieldToCap, computeShieldCap } from '../combat/shield';
+import { pickBoons, getBoonDef, sampleDisabledBoons, rollSpecialChoices, BOON_POOL, SPECIAL_BOONS, boonRarityValue } from '../data/upgrades';
+import { linkKeywords } from '../data/keywords';
+import type { BoonDef } from '../data/upgrades';
 import { SCHOOL_COLORS, RARITY_COLORS, RARITY_LABELS, SCHOOL_NAMES, SCHOOL_SYMBOLS, SLOT_ICONS, SLOT_NAMES, formatBoonDesc } from '../data/upgrades';
 import { gameState } from '../state/GameState';
 import type { ReactionMode } from '../state/GameState';
 import {
-  CHARGE_PER_ELECTRON,
   damagePlayerState,
   gainFreeElectrons,
   playerEnergyRatio,
@@ -76,7 +85,7 @@ import {
 } from '../state/GameState';
 import {
   profileState, saveProfile, applyProgress,
-  getActiveRelicDefs, getRelicLevel, getLoadoutEffects, loseGearOnDeath, bankCarriedGear
+  getActiveRelicDefs, getRelicLevel, settleGearForRun
 } from '../state/ProfileState';
 import { activeRelicSets } from '../data/relics';
 import { dyes, getDye, resolveMix, DYE_SLOT_MULTIPLIERS } from '../data/dyes';
@@ -108,6 +117,7 @@ import { RunRng } from '../utils/RunRng';
 import { FxRng, DualClock } from '../visual/visualEvent';
 import type { VisualKind } from '../visual/visualEvent';
 import { AudioDirector, buildSfxRequest } from '../audio/AudioDirector';
+import { castRampVolume, resolveSfxCue, type SfxCueId } from '../audio/SfxCues';
 import { BgmManager } from '../utils/BgmManager';
 import { SfxLimiter } from '../utils/SfxLimiter';
 import { FxPool, FX_TEX } from '../utils/Fx';
@@ -123,10 +133,13 @@ import { createStation } from '../visual/Stations';
 import type { StationView } from '../visual/Stations';
 import { planIdleSway } from '../fx/presentation';
 import { LoadMonitor } from '../utils/Quality';
+import { BoonSpawnScheduler } from '../utils/BoonSpawnScheduler';
 import { generateTerrain } from '../world/biomes';
 import { addLayers, claimMilestones, isRunawayCancel, reactionDamageMult } from '../combat/reaction';
 import { TutorialController } from '../tutorial/TutorialController';
 import { FONT_STACK } from '../visual/fontStack';
+import { hudStackedLineY } from '../visual/hudSpace';
+import { P } from '../../config/params';
 
 interface RuntimeEnemy {
   // 普通敌人 = MemberSprite 成员位（零显示对象）；精英 = 真 Image（Glow 滤镜需要）。
@@ -198,10 +211,20 @@ interface RuntimeEnemy {
 }
 
 /** 伤害数字合并窗口（ms）：窗口内对同一敌人的多跳伤害累加成一条浮字吐出。 */
-const DAMAGE_FEEDBACK_WINDOW_MS = 110;
+const DAMAGE_FEEDBACK_WINDOW_MS = P.scene.damageFeedbackWindowMs;
 
-/** 仪器图标：使用 Phaser Graphics 矢量绘图（SVG 风格），不使用 emoji。 */
-const INSTRUMENT_ICON_SIZE = 34;
+/** 背包已满提示的最小间隔（ms）：掉落物贴身后每帧都会尝试拾取，提示不能跟着每帧刷新。 */
+const GEAR_DROP_DENIED_COOLDOWN_MS = P.scene.gearDropDeniedCooldownMs;
+
+/** 仪器图标的展示尺寸与配色：图标本体走烘焙勾线纹理（`icon:<name>`），颜色只在此一处维护。 */
+const INSTRUMENT_ICON_SIZE = P.scene.instrumentIconSize;
+const INSTRUMENT_ICON_COLOR: Partial<Record<IconName, number>> = {
+  burner: 0xff6b35,
+  icebath: 0x4ecdc4,
+  still: 0xc084fc,
+  electrolytic: 0xfde047,
+  reactor: 0x5cffb1,
+};
 
 /**
  * 玩家弹体（B2-2b 数据化）：纯数据记录，无显示对象——由 shotBatch（ShapeBatch）
@@ -358,29 +381,41 @@ const BOSS_ORBIT_RADII = [118, 150, 182, 214, 246, 278, 310, 342];
 const BOSS_ORBIT_COLORS = [0xff8a4c, 0xffa34c, 0xfde047, 0xc6f15a, 0x67e8f9, 0x5cd6f2, 0x9d8cff, 0xff5c7a];
 
 /** 特殊攻击长按蓄力时长（秒）。 */
-const SPECIAL_CHARGE_SEC = 0.45;
+const SPECIAL_CHARGE_SEC = P.combat.specialChargeSec;
+
+/**
+ * 光剑（近战）特殊攻击「旋斩」的节拍（用户 2026-11-29：特殊攻击间隔 -35%）。
+ *
+ * 原来三斩在 0/260/520ms 触发、每斩扫掠 320ms，整段约 840ms；间隔压到 65% 后
+ * 变成 0/169/338ms、每斩 208ms，整段约 546ms。扫掠时长同比缩放，避免下一斩
+ * 追上上一斩的残留刀光（两段刀光叠在同一角度会读成「卡住不走」）。
+ * 无敌窗口同步缩放：原 0.42s 覆盖前两斩，现 0.42 × 0.65 ≈ 0.27s。
+ */
+const SPIN_SLASH_INTERVAL_MS = P.combat.spinSlashIntervalMs;
+const SPIN_SLASH_SWEEP_MS = P.combat.spinSlashSweepMs;
+const SPIN_SLASH_IFRAME_SEC = P.combat.spinSlashIframeSec;
 
 /** 裂变冲击基础范围半径（像素），受 AOE 倍率影响。 */
-const FISSION_RADIUS = 200;
+const FISSION_RADIUS = P.world.fissionRadius;
 
 /** 毒雾 / 酸池的持续结算间隔（秒），与描述「每秒」一致。 */
-const POOL_TICK_SEC = 1.0;
+const POOL_TICK_SEC = P.world.poolTickSec;
 
 /** 通往下一个房间的门：竖立拱门的宽高（px）。见 `RoomDoor.platform` 注释。 */
-const GATE_W = 132;
-const GATE_H = 196;
+const GATE_W = P.world.gateW;
+const GATE_H = P.world.gateH;
 
 /** 撤离立柱的尺寸（比房间门更高大，因为它是单局目标的终点）。 */
-const EXTRACT_W = 168;
-const EXTRACT_H = 232;
+const EXTRACT_W = P.world.extractW;
+const EXTRACT_H = P.world.extractH;
 
 /**
  * 用户 m18021 第 2 条：玩家卫星三轴环绕的 z 分量参数。
  * 相对轨道半径的比例、每颗卫星的相位步进（rad）、投影到屏幕 y 的系数（2:1 菱形等距）。
  */
-const ORBIT_Z_RATIO = 0.55;
-const ORBIT_Z_PHASE_STEP = 1.7;
-const ORBIT_Z_Y_RATIO = 0.5;
+const ORBIT_Z_RATIO = P.world.orbitZRatio;
+const ORBIT_Z_PHASE_STEP = P.world.orbitZPhaseStep;
+const ORBIT_Z_Y_RATIO = P.world.orbitZYRatio;
 
 /** 装备槽在 2×2 舞台里的栅格位置（角色占中间第 2 列、跨两行）。 */
 const SLOT_AREA: Record<'armor' | 'core' | 'bag' | 'boots', string> = {
@@ -421,6 +456,11 @@ interface OrbitSatellite {
 
 /** HUD 脉冲通道：UIScene 收到后只做短暂 scale/alpha 动效，不改常驻读数。 */
 type HudPulseChannel = 'ehp' | 'shield' | 'electron' | 'sample' | 'temperature' | 'danger';
+
+/** 状态面板重建前的焦点身份：槽位按槽名，携带格按装备 id（数组下标会随整理挪动）。 */
+type StatusPanelFocusToken =
+  | { kind: 'slot'; slot: GearSlot }
+  | { kind: 'gear'; id: string };
 
 export class GameScene extends Phaser.Scene {
   private readonly worldWidth = 4800;
@@ -471,12 +511,15 @@ export class GameScene extends Phaser.Scene {
   /** 击杀残渣池（搜打撤的「搜」记忆锚点）：撒一次碎屑+焦痕，全部带 TTL 与 FIFO 上限。 */
   private deathResidue!: DeathResidue;
   /**
-   * 一次性表现对象的墙钟兜底清扫（见 `ephemeralFx`）。
+   * 一次性表现对象的兜底清扫（见 `ephemeralFx`）。
    * 为什么要它：tween 的 `onComplete` 在被打断时永不触发，对象会永久留在显示列表里
    * （用户 2026-10-31「攻击产生的粒子有概率残留」）。不用 `time.delayedCall` 兜底，
-   * 因为 Clock 靠每帧累加 delta，卡顿时反而不推进。
+   * 因为 Clock 靠每帧累加 delta，卡顿时反而不推进。登记与清扫统一走 `fxClock`。
    */
   private readonly ephemeral = new EphemeralSweep();
+  /** 清房祝福光团的延时排程：与表现时钟同域，暂停/慢动作时冻结。 */
+  private readonly boonSpawn = new BoonSpawnScheduler();
+  private pendingBoonSpecial = false;
   private bombs: ThrownBomb[] = [];
   private smokeClouds: SmokeCloud[] = [];
   private reactionPairs: ReactionPair[] = [];
@@ -564,13 +607,12 @@ export class GameScene extends Phaser.Scene {
   private travelTimer = 0;
   private pendingSpawns = 0;
   private runWaveCounter = 0;
-  private roomClearRewardGiven = false;
   private extractionEnabled = false;
-  private extractionPressureTimer = 0;
+  /** 本局装备/样本是否已结算（死亡或撤离成功）：防止战报界面再按 E 重复入账。 */
+  private runSettled = false;  private extractionPressureTimer = 0;
   private chest: { station: StationView; reward: RoomReward; gearDrop: string | null; opened: boolean } | null = null;
   private merchant: MerchantStall | null = null;
   /** 摊位标题上一次写进去的样本数（避免每帧重建 Text 纹理）。 */
-  private merchantSampleCount = -1;
   private instrument: { view: StationView['view']; label: Phaser.GameObjects.Text; offer: InstrumentOffer; used: boolean; station: StationView } | null = null;
   private eventTerminal: { view: StationView['view']; label: Phaser.GameObjects.Text; used: boolean; station: StationView } | null = null;
   /** 染料房：染料罐 / 调色盘装置（每个 station 提供一个可吸收的染料 id） */
@@ -593,7 +635,45 @@ export class GameScene extends Phaser.Scene {
   private dashNextReadyTimer = 0;
   private dashWindowTimer = 0;
   private dashMotionTimer = 0;
-  /** 受伤后的无敌窗口剩余时间（秒），见 BALANCE.player.hurtIFrameSeconds */
+  /**
+   * 冲刺的**速度控制窗口**（秒）：= motionSec + rampInSec。
+   * 与 dashMotionTimer（无敌窗口）分开，是为了让「起步加速」不额外增加无敌时间。
+   */
+  private dashControlTimer = 0;
+  private dashControlTotal = 0;
+  /** 本次冲刺的方向与速度剖面（起步值 → 峰值）。 */
+  private dashDirX = 1;
+  private dashDirY = 0;
+  private dashStartSpeed = 0;
+  private dashPeakSpeed = 0;
+  /** 冲刺收尾过渡剩余时间（秒）：期间把速度线性减到常规上限，而不是一帧硬夹。 */
+  private dashExitTimer = 0;
+  /** 收尾过渡开始时的速度（px/s），用于线性插值。 */
+  private dashExitFromSpeed = 0;
+  /**
+   * **本段**冲刺的收尾时长（秒）：一段 1s（滑出去再慢慢收），二段 0.05（急收）。
+   * 二段按下时会把 `dashExitTimer` 清零重新计时，所以两段的减速永不叠加。
+   */
+  private dashExitBlendSec = P.dash.exitBlendSec;
+  /**
+   * **本段**的起步加速时长（秒）＝ min(rampInSec, motionSec)。
+   *
+   * 把 ramp 的读取改成 `this.dashRampSec` 是因为曾经把内容写成
+   * 「控制窗口 = motionSec + rampInSec」，但实际窗口只按 motionSec 走，ramp 被截断。
+   * 现在截断后窗口结束时恰好顶到峰值；若把 rampInSec 调回很小（0.05 之类），
+   * 这里的值就是 ramp 本身。
+   */
+  private dashRampSec = P.dash.rampInSec;
+  /**
+   * 收尾减速的**目标速度**（px/s）：有方向输入 → 常规上限（滑到走路速度无缝接上）；
+   * 松手 → 0（一路滑到停）。
+   *
+   * 说明：这个字段用于「收尾目标 = 玩家当下的意图」，避免最后一段被 drag 掐断。
+   */
+  private dashExitToSpeed = 0;
+  /** 是否处于冲刺速度控制窗口（起步加速 / 峰值巡航）。 */
+  private dashControlActive = false;
+  /** 受伤后的无敌窗口剩余时间（秒），见 P.player.hurtIFrameSec */
   private playerHurtIFrameTimer = 0;
   /** 挥刀瞬间的无敌窗口（秒）：近战出手到收招之间受击无效（用户 m17949）。 */
   private playerSwingIFrameTimer = 0;
@@ -608,8 +688,13 @@ export class GameScene extends Phaser.Scene {
   private lastDirection = new Phaser.Math.Vector2(1, 0);
   private extractZone: Phaser.GameObjects.Rectangle | null = null;
   private extractionText: Phaser.GameObjects.Text | null = null;
+  /** 撤离点图标：与提示文字同色，贴在其左侧。 */
+  private extractionIcon: Phaser.GameObjects.Image | null = null;
   /** 撤离立柱的可见本体（竖立拱门 + 光带），判定仍走 extractZone。 */
   private extractBeacon: Phaser.GameObjects.Graphics | null = null;
+  /** 撤离立柱的发光层（ADD）。与实体分开：ADD 只能加亮，画不出暗面，
+   *  2.5D 的明暗梯度必须由 NORMAL 层承担（见 paintExtractionBeacon 注释）。 */
+  private extractGlow: Phaser.GameObjects.Graphics | null = null;
   /** 当前撤离房呈现的撤离点类型（进房时按温度/试剂/Boss 进度选定，§6.4） */
   private extractionDef: ExtractionDef = EXTRACTION_DEFS.vent;
   private roomBoundaryColor = 0x67e8f9;
@@ -626,13 +711,17 @@ export class GameScene extends Phaser.Scene {
   /** 事件面板已结算完毕，等玩家关闭；期间不再重复结算。 */
   private eventResolved = false;
   private eventKeyHandler: ((ev: KeyboardEvent) => void) | null = null;
+  /** 事件面板视图：懒创建一次，骨架与选项节点跨事件复用（src/ui/eventPanelView.ts）。 */
+  private eventView: EventPanelView | null = null;
   /** 祝福面板的数字键快选监听（1/2/3 直选、Esc 跳过）。必须成对挂/摘，否则多次弹出会叠加。 */
   private boonKeyHandler: ((e: KeyboardEvent) => void) | null = null;
   private boonPickup: { glow: Phaser.GameObjects.Image; ring: Phaser.GameObjects.Ellipse; beam: Phaser.GameObjects.Image; label: Phaser.GameObjects.Text; choices: BoonDef[] } | null = null;
   private ambientLight!: Phaser.GameObjects.Rectangle;
   // ---- 祝福状态（电子轨道系统） ----
-  /** 氧化模式额外夺取电子数（过载打击、链式反应、玻璃大炮） */
+  /** 氧化模式额外夺取电子数（玻璃大炮、染色；过载打击见 boonOverloadPressure） */
   private boonExtraElectronOxidize = 0;
+  /** 过载打击：进入氧化压制概率结算。 */
+  private boonOverloadPressure = 0;
   /** 还原模式额外填充电子数（散热涂层联动） */
   private boonExtraElectronReduce = 0;
   /** 暴击时额外夺取电子数（活性位点 / 紫染·红外染） */
@@ -669,12 +758,11 @@ export class GameScene extends Phaser.Scene {
   private boonMistDps = 0;
   /** 散热涂层：温度上升减速% */
   private boonHeatReduction = 0;
-  /** 碳键护甲：攻击回血价电子数 */
+  /** 碳键护甲：攻击命中生成护盾点数 */
   private boonShieldHeal = 0;
   /** 晶格冲击：眩晕额外夺取电子数 */
   private boonLatticeBonus = 0;
   /** 分子壁垒：护盾墙持续秒数 */
-  private boonWallDuration = 0;
   /** 碳纤冲刺：冲刺获得的护盾值 */
   private boonDashShield = 0;
   /** 活性位点：暴击概率 */
@@ -692,6 +780,10 @@ export class GameScene extends Phaser.Scene {
   private relicReduceBonus = 0;
   private relicCritChance = 0;
   private relicThornsChance = 0;
+  /** 反伤比例（%）：来自遗物档位的 reflectPct，配合 relicThornsChance 决定「反弹多少伤害」。 */
+  private relicThornsReflectPct = 0;
+  /** 反伤伤害累计器：敌人伤害以「电子」为血量单位，累计满一个电子的伤害再抵消一颗。 */
+  private relicThornsPools = new Map<RuntimeEnemy, number>();
   private relicMaxValence = 0;
   /** 遗物「活化电极」：自由电子上限加成 */
   private relicMaxElectron = 0;
@@ -703,11 +795,14 @@ export class GameScene extends Phaser.Scene {
   private gearMoveSpeedPct = 0;
   private gearCdReduction = 0;
   private gearMaxShield = 0;
+  /** 开局（遗物/进化已结算、未含装备）的派生值快照：换装时据此重算，避免重复叠加。 */
+  private gearBaseBagCapacity = 0;
+  private gearBaseChargeCapacity = 0;
   /** 临时电子夺取倍率（共振冲刺等，攻击时设置，攻击后清除） */
   private electronMult = 1;
   /** 电子类祝福折算：每 +1 颗电子请求 → 0.35 压制概率（v0.2.2 平衡：+N 颗 ≈ +35%×N） */
-  private static readonly ELECTRON_TO_PRESSURE = 0.35;
-  /** 全局压制软上限：所有电子类祝福叠加后压制概率不超过此值（防 +N 颗线性爆炸） */
+  private static readonly ELECTRON_TO_PRESSURE = P.boon.electronToPressure;
+  /** 压制软上限：约束伤害/电子态倍率折算出的压制压力（防倍率线性爆炸）；过载打击的独立加值在其之外叠加 */
   private static readonly MAX_PRESSURE_BONUS = 2.2;
   /** 单次交互的电子请求上限（失控取消之外的软保险，防极端构筑瞬杀）。 */
   private static readonly MAX_ELECTRON_REQUEST = 8;
@@ -728,7 +823,7 @@ export class GameScene extends Phaser.Scene {
 
 
   /** 地面装备掉落：稀有度光柱 + 磁吸拾取（搜打撤的「搜」可视化核心）。 */
-  private gearDrops: { beam: Phaser.GameObjects.Ellipse; halo: Phaser.GameObjects.Arc; icon: Phaser.GameObjects.Image | Phaser.GameObjects.Rectangle; def: import('../data/gear').GearDef; x: number; y: number }[] = [];
+  private gearDrops: { beam: Phaser.GameObjects.Ellipse; halo: Phaser.GameObjects.Arc; icon: Phaser.GameObjects.Image | Phaser.GameObjects.Rectangle; def: import('../data/gear').GearDef; x: number; y: number; deniedAt?: number }[] = [];
 
   /**
    * 结算战报面板（撤离成功 / 死亡丢失）：搜打撤的核心反馈，
@@ -741,6 +836,14 @@ export class GameScene extends Phaser.Scene {
    */
   private reportContinue: (() => void) | null = null;
   private reportContinueHandler: (() => void) | null = null;
+  /** 战报键盘出口（Enter/Space/Esc）：窗口级监听，随 hide 摘除。 */
+  private reportKeyHandler: ((e: KeyboardEvent) => void) | null = null;
+  /** 战报是否可见：退场动画期间 show 类还在，键盘出口靠它同步失效。 */
+  private reportVisible = false;
+  /** 战报视图：骨架只建一次，之后每局只 update 增量 patch（2026-12-11 归位）。 */
+  private reportView: ReportPanelView | null = null;
+  /** 三选一视图：卡片按 index 复用，点击/跳过共用一层委托（src/ui/upgradePanelView.ts）。 */
+  private upgradeView: UpgradePanelView | null = null;
 
   private showRunReport(
     title: string,
@@ -753,64 +856,115 @@ export class GameScene extends Phaser.Scene {
     const overlay = document.getElementById('report-overlay');
     const panel = document.getElementById('report-panel');
     if (!overlay || !panel) return;
+    this.reportVisible = true;
     // 先睡主循环再填 DOM：与状态面板同理，避免整世界重绘压在入场动画起始帧上。
     sleepRenderGate();
     // 不再自动退出：等待玩家点「继续」（或面板外暗区）
     this.reportContinue = onContinue ?? null;
     const continueHandler = (): void => {
+      // 幂等：聚焦按钮上按 Enter/Space 会同时产生 keydown 与原生 click，
+      // 两条路径必须只兑现一次「继续」（否则重复淡出、重复转场）。
+      if (this.reportContinueHandler !== continueHandler) return;
+      this.reportContinueHandler = null;
       const cb = this.reportContinue;
       this.reportContinue = null;
-      this.hideRunReport();
-      cb?.();
+      // 逻辑上立刻「已关」（键盘出口摘掉、reportVisible=false），视觉上把遮罩留到
+      // 幕布全黑之后再摘——原来先 hideRunReport() 会让遮罩淡出的这 180ms 里
+      // 露出明亮的战场，正是「突兀」的来源。
+      this.closeRunReportLogic();
+      if (cb) cb();
+      else this.hideRunReport();
     };
     this.reportContinueHandler = continueHandler;
-    const gearHtml = gears.length === 0
-      ? '<span class="report-gear none">无装备进出</span>'
-      : gears.map((g) => {
-          const def = getGear(g.id);
-          if (!def) return '';
-          const meta = GEAR_RARITY_META[def.rarity];
-          return `<span class="report-gear${g.lost ? ' lost' : ''}" style="--gc:${meta.color}">${iconSvg(resolveIconName(def.icon), 15)} ${def.name}${g.lost ? ' ✕' : ''}</span>`;
-        }).join('');
-    panel.style.setProperty('--rc', colorHex);
-    // 结算的节奏（参考 Hades/杀戮尖塔的结算页）：先给一个「这一局最重要的一句话」，
-    // 再给明细。原来 5 行同权重的 key-value 平铺，玩家要先读完全部才知道结果好坏。
+    // 装备芯片与主数值都是纯数据：id → 图标/名字/稀有度色在场景侧定好，
+    // 视图只负责把字符串放到固定节点上（见 src/ui/reportPanelView.ts）。
+    const gearViews: ReportGearView[] = [];
+    for (const g of gears) {
+      const def = getGear(g.id);
+      if (!def) continue;
+      const meta = GEAR_RARITY_META[def.rarity];
+      gearViews.push({ iconSvg: iconSvg(resolveIconName(def.icon), 15), name: def.name, lost: g.lost, color: meta.color });
+    }
+    // 结算的节奏（参考 Hades/杀戮尖塔的结算页）：total 行升格成主数值，其余才是明细。
+    // 原来 5 行同权重的 key-value 平铺，玩家要先读完全部才知道结果好坏。
     const totalRow = rows.find((r) => r.total);
     const detailRows = rows.filter((r) => r !== totalRow);
-    const heroHtml = totalRow
-      ? `<div class="report-hero"><b>${totalRow.value}</b><span>${totalRow.label}</span></div>`
-      : '';
-    panel.innerHTML = `
-      <div class="report-title">${title}</div>
-      ${heroHtml}
-      <div class="report-rows">${detailRows.map((r) => `<div class="report-row"><span>${r.label}</span><b>${r.value}</b></div>`).join('')}</div>
-      <div class="report-gears">${gearHtml}</div>
-      <div class="report-foot">${foot}</div>
-      <button id="report-continue" type="button">继 续</button>`;
+    // 视图只建一次：之后每局 update 增量 patch；空装备的「无装备进出」由视图给。
+    if (!this.reportView) {
+      this.reportView = new ReportPanelView(panel, { onContinue: () => this.reportContinueHandler?.() });
+    }
+    this.reportView.update({
+      title,
+      colorHex,
+      hero: totalRow ? { label: totalRow.label, value: totalRow.value } : null,
+      rows: detailRows.map((r) => ({ label: r.label, value: r.value })),
+      gears: gearViews,
+      foot
+    });
     overlay.classList.add('show');
     overlay.classList.remove('fade-out');
-    this.playSfx('alert', 0.55);
-    document.getElementById('report-continue')?.addEventListener('click', (e) => {
-      e.stopPropagation();
-      this.reportContinueHandler?.();
-    });
+    // 上一轮退场可能停在 cr-out-fade：不清掉的话 renderGate 判「已关」，遮罩期间主循环不休眠。
+    clearMotion(overlay);
+    // 内层 .report-panel 是静态节点，祖先 display 变化不会重播它自身的 cr-pop-in；
+    // 整棵子树一起重启，保证每次战报都有面板入场的缩放淡入（用户 2026-11-29）。
+    restartStaticAnimations(panel);
+    this.playSfx('alert');
     overlay.onclick = (e) => {
       if (e.target === overlay) this.reportContinueHandler?.();
     };
+    // 键盘出口：结算页每局必看，Enter/Space/Esc 与点「继续」走同一条路径。
+    // capture 阶段先于教程等既有 window 监听，且只在战报可见时消费——
+    // 战报显示时按 Esc 不会顺带把还没结束的教程标记完成。
+    this.removeReportKeyHandler();
+    this.reportKeyHandler = (ev: KeyboardEvent): void => {
+      if (!this.reportVisible) return;
+      if (ev.key !== 'Enter' && ev.key !== ' ' && ev.key !== 'Escape') return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      this.reportContinueHandler?.();
+    };
+    window.addEventListener('keydown', this.reportKeyHandler, true);
+    // 面板显示后把焦点交给唯一主出口：键盘/读屏用户不必先 Tab 找按钮。
+    document.getElementById('report-continue')?.focus({ preventScroll: true });
+  }
+
+  /** 摘掉战报键盘监听；未注册或重复调用都安全。 */
+  private removeReportKeyHandler(): void {
+    if (!this.reportKeyHandler) return;
+    window.removeEventListener('keydown', this.reportKeyHandler, true);
+    this.reportKeyHandler = null;
   }
 
   /** 关闭战报面板（回大厅前调用）。 */
-  private hideRunReport(): void {
+  /** 逻辑收起（摘键盘出口、置「已关」）：视觉上遮罩可能还要留到幕布全黑。 */
+  private closeRunReportLogic(): void {
+    this.reportVisible = false;
+    this.removeReportKeyHandler();
+  }
+
+  private hideRunReport(instant = false): void {
+    this.closeRunReportLogic();
     const overlay = document.getElementById('report-overlay');
     if (!overlay) return;
-    this.playSfx('release', 0.45);
+    if (instant) {
+      // 幕布已经全黑：直接摘掉，别让 180ms 的淡出在黑色里「先露出一角战场」。
+      clearMotion(overlay);
+      overlay.classList.remove('show', 'fade-out', 'cr-out-fade');
+      return;
+    }
+    this.playSfx('release');
     overlay.classList.add('fade-out');
     // 统一走动效系统：动画结束才摘 show（时长 MOTION.exit，与 CSS 同源）。
-    void playOut(overlay, 'fade').then(() => overlay.classList.remove('show', 'fade-out'));
+    void playOut(overlay, 'fade').then(() => overlay.classList.remove('show', 'fade-out', 'cr-out-fade'));
   }
 
   /** 状态面板开关（TAB / ☰ 按钮）：打开即暂停游戏，快照当前祝福/装备/属性。 */
   private statusPanelOpen = false;
+  /** 关闭淡出的世代号：淡出途中重开会 +1，旧 playOut 回调据此放弃摘 show，
+   *  否则 180ms 内的重开会被上一轮的 then 立刻关掉。 */
+  private statusPanelEpoch = 0;
+  /** 打开前的焦点元素：关闭退场结束后还原（`isConnected` 兜住已被重建移除的节点）。 */
+  private statusPanelReturnFocus: HTMLElement | null = null;
   private readonly onStatusBackdropClick = (event: MouseEvent): void => {
     if (event.target === event.currentTarget) this.closeStatusPanel();
   };
@@ -821,7 +975,13 @@ export class GameScene extends Phaser.Scene {
     this.closeStatusPanel();
   };
   private onStatusPanelKey = (e: KeyboardEvent): void => {
+    // 关闭时 Tab 是打开快捷键；打开后 Tab 在面板控件内环绕，焦点不逃出面板
+    //（Phaser 的 TAB capture 也在打开时解除，否则浏览器默认焦点遍历会被吃掉）。
     if (e.key === 'Tab') {
+      if (this.statusPanelOpen) {
+        this.trapStatusPanelFocus(e);
+        return;
+      }
       e.preventDefault();
       this.toggleStatusPanel();
       return;
@@ -829,9 +989,28 @@ export class GameScene extends Phaser.Scene {
     // PC 快捷出口：面板打开时 Esc 直接关闭（与事件/祝福面板的肌肉记忆一致）
     if (e.key === 'Escape' && this.statusPanelOpen) {
       e.preventDefault();
+      // 同窗口还挂着教程的 Esc 监听：面板打开时由面板独占，避免一按 Esc 顺手完成教程
+      e.stopImmediatePropagation();
       this.closeStatusPanel();
     }
   };
+
+  /** 面板打开期间的 Tab 焦点环：只在面板控件之间移动，首尾环绕。 */
+  private trapStatusPanelFocus(e: KeyboardEvent): void {
+    e.preventDefault();
+    const overlay = document.getElementById('status-overlay');
+    if (!overlay) return;
+    const controls = Array.from(overlay.querySelectorAll<HTMLElement>(
+      'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+    ));
+    if (controls.length === 0) return;
+    const active = document.activeElement as HTMLElement | null;
+    const current = active ? controls.indexOf(active) : -1;
+    const next = e.shiftKey
+      ? (current <= 0 ? controls.length - 1 : current - 1)
+      : (current === -1 || current === controls.length - 1 ? 0 : current + 1);
+    controls[next]?.focus();
+  }
 
   public toggleStatusPanel(): void {
     // 状态面板走 HTML（用户 2026-10-31：Phaser 版文字/图标重叠错位且没有动画，
@@ -842,25 +1021,84 @@ export class GameScene extends Phaser.Scene {
     }
     if (this.playerDying || this.upgradeSelectionActive) return;
     // 其它 DOM 面板（设置/染色/遗物/装备库）打开时不叠加
-    if (document.querySelector('.ui-panel:not([hidden])')) return;
+    // 关闭态从 2026-12-11 起是 `is-closed`（visibility 隐藏、保留布局），
+    // 不能再按 `[hidden]` 判断——那会把「已关闭」的面板也当成打开着。
+    if (document.querySelector('.ui-panel:not(.is-closed):not([hidden])')) return;
     // 先睡主循环，再改 DOM：observer 的微任务赶不上这一帧，
     // 那一帧仍会跑完整世界重绘并压在入场动画的起始帧上（用户 m06529 的卡顿）。
     sleepRenderGate();
+    // 打开前先记焦点来源：buildStatusPanel() 会重建 innerHTML 并把焦点拽进面板，
+    // 之后再读 activeElement 只能拿到面板内部节点或 body，真实 opener 就丢了。
+    // body 不是有意义的来源（关掉面板把焦点还给 body 等于丢焦点），故排除。
+    const overlay = document.getElementById('status-overlay');
+    const opener = document.activeElement as HTMLElement | null;
+    const openerInPanel = Boolean(opener && overlay?.contains?.(opener));
+    // 退场途中重开（#91）：遮罩的 show 还没摘，这是同一次打开会话的延续，
+    // 沿用首次打开前记下的 opener —— 此时 activeElement 已被拽进面板，
+    // 用「在面板内」去判空会把真实 opener 丢掉。
+    const reopening = Boolean(overlay?.classList.contains('show'));
+    if (!reopening) {
+      if (opener && opener !== document.body && typeof opener.focus === 'function' && !openerInPanel) {
+        this.statusPanelReturnFocus = opener;
+      } else {
+        // 没有可用的 opener（body / 面板内部节点）：必须显式清空，否则关闭时会把焦点
+        // 还原到上一轮遗留的元素上（#94）。
+        this.statusPanelReturnFocus = null;
+      }
+    }
     this.buildStatusPanel();
-    document.getElementById('status-overlay')?.classList.add('show');
+    overlay?.classList.add('show');
+    // 上一次淡出还没走完时重开：清掉 cr-out-fade，入场动画从头播（否则会停在 opacity 0）。
+    if (overlay) {
+      clearMotion(overlay);
+      // 外层遮罩靠 display 开关重播；内层 .status-panel 是静态节点，祖先 display
+      // 变化不会让它重播 cr-pop-in（用户 2026-11-29「仍有概率无过渡动画」）。
+      // 显式重启一次，保证每次打开都有面板自身的缩放淡入，而不只是遮罩变亮。
+      // 可选调用：焦点/世代号测试用的是最小 DOM stub（只有 classList/setAttribute），
+      // 没有 querySelector —— 缺失时跳过重启即可，不影响逻辑正确性。
+      // 整棵子树重启：状态面板里还有 .status-col / 祝福芯片这些静态动画节点，
+      // 只点 .status-panel 会漏掉它们（列会以终态直接出现）。
+      restartStaticAnimations(overlay);
+    }
+    // 作废仍在飞行中的关闭回调（见 statusPanelEpoch 注释）。
+    this.statusPanelEpoch++;
+    // 面板打开后 Tab 归浏览器：解除 Phaser 对 TAB 的 preventDefault 捕获，
+    // 并把焦点移入面板，Tab 从「关闭」开始遍历槽位/携带格按钮。
+    this.input.keyboard?.removeCapture('TAB');
     // 遮罩/关闭按钮的关闭走 closeStatusPanel（恢复场景），否则永久 pause = 卡死
     this.statusPanelOpen = true;
+    // 状态面板 = 世界的「背景层」：BGM 低通后，面板读数成为听觉前景（用户 2026-11-28）。
+    // 放在 pause 之前：滤波器渐变由 AudioContext 时钟驱动，不依赖暂停中的场景 update。
+    this.bgm?.setLowPass(true);
+    document.getElementById('status-close')?.focus();
     this.tutorial?.notifyStatusPanel();
-    this.playSfx('panel-open', 0.55);
+    this.playSfx('panel-open');
     this.scene.pause();
   }
 
   private closeStatusPanel(): void {
     if (!this.statusPanelOpen) return;
-    document.getElementById('status-overlay')?.classList.remove('show');
+    const overlay = document.getElementById('status-overlay');
+    // 逻辑状态即时收起：Esc/Tab/背板立刻按「已关闭」处理（可重开、可恢复场景）。
     this.statusPanelOpen = false;
-    this.playSfx('collapse', 0.45);
+    // 与开面板的低通对称：这里先恢复 BGM，再做面板淡出，关门时音乐先「回来」。
+    this.bgm?.setLowPass(false);
+    this.input.keyboard?.addCapture('TAB');
+    this.playSfx('collapse');
     this.scene.resume();
+    if (!overlay) return;
+    // 视觉延迟摘 show：入场是 cr-fade-in/cr-pop-in，出口若同步摘类就是瞬消（与其它遮罩不一致）。
+    const epoch = ++this.statusPanelEpoch;
+    void playOut(overlay, 'fade').then(() => {
+      if (epoch !== this.statusPanelEpoch) return; // 淡出途中已重开，别摘新面板
+      if (!this.statusPanelOpen) {
+        const restore = this.statusPanelReturnFocus;
+        if (restore && restore.isConnected) restore.focus({ preventScroll: true });
+        // 记录是一次性的：还原（或还原失败）后立刻作废，避免下一轮沿用陈旧元素（#94）。
+        this.statusPanelReturnFocus = null;
+      }
+      overlay.classList.remove('show', 'fade-out', 'cr-out-fade');
+    });
   }
 
   /**
@@ -870,119 +1108,213 @@ export class GameScene extends Phaser.Scene {
    * + 状态网格 + 祝福。信息分组与旧 Canvas 版一一对应，只把绘制方式换成 DOM：
    * 于是能复用 CSS 的 flex/grid 与过渡动画，且不再为面板创建任何 Phaser 对象。
    *
-   * 交互刻意只做「选中 → 显示说明」：局内的装备效果在 create() 时已汇总成快照
-   * （`gearDamageMult` 等），此时改 `profileState.loadout` 会让面板显示与实战数值脱节。
+   * 交互：点「携带格 → 对应槽位」或直接拖放即换装，属性立即按差值重算；
+   * 点穿戴槽再点携带格可卸下。槽位不匹配 / 背包满会拒绝并提示，状态保持不变。
+   */
+  /** 状态面板视图（构建一次、增量 patch）；null 表示尚未创建。 */
+  private statusView: StatusPanelView | null = null;
+  /** 面板内选中态（携带格序号 ↔ 槽位互斥），跨重建保留。 */
+  private statusSelection: { item: number | null; slot: GearSlot | null } = { item: null, slot: null };
+
+  /**
+   * 构建背包/状态面板：HTML 复刻原 Phaser `InventoryUI` 的布局。
+   *
+   * 左区 = 角色 + 四个装备槽（2×2 环绕）+ 属性汇总；右区 = 携带物品格（4 列）+ 货币条
+   * + 状态网格 + 祝福。
+   *
+   * 2026-12-11 归位：**标记与交互都搬到 `src/ui/statusPanelView.ts`**，
+   * 这里只负责「读状态 → 出快照」和「交互回调 → 改状态」。
+   * 改动前每次重建都要重拼 ~200 节点并重挂约 40 个监听（按 Tab 卡一下的来源），
+   * 现在节点按 key 复用、监听只有一层委托。
    */
   private buildStatusPanel(): void {
     const body = document.getElementById('status-panel-body');
     if (!body) return;
+    const focusToken = this.statusPanelOpen ? this.statusPanelFocusToken() : null;
+    if (!this.statusView) {
+      this.statusView = new StatusPanelView(body, {
+        onCellClick: (index) => this.onStatusCellClick(index),
+        onSlotClick: (slot) => this.onStatusSlotClick(slot),
+        onGridClick: () => {
+          if (this.statusSelection.slot !== null) this.unwearStatusSlot(this.statusSelection.slot);
+        },
+        onDropItemOnSlot: (index, slot) => this.wearStatusItem(index, slot),
+        onDropSlotOnGrid: (slot) => this.unwearStatusSlot(slot)
+      });
+    }
+    this.statusView.update(this.buildStatusSnapshot());
+    this.statusView.setSelection(this.statusSelection.item, this.statusSelection.slot);
+    this.focusStatusPanelControl(body, focusToken);
+  }
+
+  /** 读游戏状态 → 面板快照（纯数据，视图不认识 gameState）。 */
+  private buildStatusSnapshot(): StatusSnapshot {
     const st = this.electronState;
     const pressure = 1 + this.electronPressureBonus(gameState.mode);
     const moveBonus = Math.round(this.boonMoveSpeedBonus + this.relicMoveSpeedBonus + this.gearMoveSpeedPct + st.moveSpeedBonus);
     const cdRed = Math.min(80, Math.round(this.boonCdReduction + this.relicCdReduction + this.gearCdReduction * 100 + st.cdReduction));
     const critPct = Math.round((this.boonCritChanceVal + this.relicCritChance / 100) * 100);
-    const row = (label: string, value: string): string => `<div class="report-row"><span>${label}</span><b>${value}</b></div>`;
-    // 三档信息层级：主数值（大、白、等宽数字）/ 标签（小、灰）/ 单位（跟随标签）。
-    // 之前 11 行读数全是同一字号同一颜色，玩家要逐行读完才知道哪个是「我该看的」。
-    const primary = (label: string, value: string, tone: string): string =>
-      `<div class="inv-primary-cell" data-tone="${tone}"><b>${value}</b><span>${label}</span></div>`;
     const damageMult = (st.damageMult * this.evolutionStats.damageMult * this.gearDamageMult * this.weaponMods.damageMult).toFixed(2);
 
-    // 四个装备槽：顺序与旧版一致（armor 左上 / core 右上 / bag 左下 / boots 右下）。
     const slots = GEAR_SLOTS.map((slot) => {
-      const id = profileState.loadout[slot];
-      const def = id ? getGear(id) : null;
+      const item = gameState.wornGear[slot];
+      const def = item ? getGear(item.id) : null;
       const meta = GEAR_SLOT_META[slot];
       const rarity = def ? GEAR_RARITY_META[def.rarity] : null;
-      const cls = def ? 'inv-slot' : 'inv-slot is-empty';
-      const attr = def ? ` data-rarity="${def.rarity}"` : '';
-      const tag = rarity
-        ? `<span class="inv-slot-tag" style="color:${rarity.color}">${rarity.name}</span>`
-        : '<span class="inv-slot-tag">空</span>';
-      // 显式指定栅格位置：2×2 环绕角色。不靠自动排布——中间的角色要跨两行，
-      // 自动排布会把第四槽挤到第三行（真机首版就是「护甲/背包/靴子」竖着摞）。
-      const area = SLOT_AREA[slot];
-      return `<button class="${cls}"${attr} data-slot="${slot}" type="button" style="grid-area:${area}">${iconSvg(resolveIconName(meta.icon))}<span class="inv-slot-name">${def ? def.name : meta.name}</span>${tag}</button>`;
+      return {
+        slot,
+        area: SLOT_AREA[slot],
+        name: def ? def.name : meta.name,
+        rarity: def ? def.rarity : null,
+        rarityColor: rarity ? rarity.color : '',
+        rarityName: rarity ? rarity.name : '空',
+        iconSvg: iconSvg(resolveIconName(meta.icon)),
+        itemId: item ? item.id : null
+      };
     });
 
-    // 携带物品格：4 列，至少 2 行；空格用虚线框占位（与旧版一致）。
-    const cells = gameState.carriedGear.map((id, index) => {
-      const def = getGear(id);
-      if (!def) return '<div class="inv-cell is-empty"></div>';
-      return `<button class="inv-cell" type="button" data-rarity="${def.rarity}" data-item="${index}">${iconSvg(resolveIconName(def.icon))}</button>`;
+    const carried = gameState.carriedGear.map((item, index) => {
+      const def = getGear(item.id);
+      return {
+        index,
+        gearId: def ? def.id : null,
+        rarity: def ? def.rarity : null,
+        name: def ? def.name : '',
+        iconSvg: def ? iconSvg(resolveIconName(def.icon)) : ''
+      };
     });
-    const emptyCells = Math.max(0, 8 - cells.length);
-    const cellsHtml = cells.join('') + '<div class="inv-cell is-empty"></div>'.repeat(emptyCells);
 
-    const boonHtml = gameState.equippedBoons.length > 0
-      ? gameState.equippedBoons.map((b) => `<span class="status-boon">${iconSvg(resolveIconName(b.icon))} ${b.name} <em>Lv.${b.level + 1}</em></span>`).join('')
-      : '<span class="status-boon" style="border-style:dashed;opacity:.4">暂无祝福</span>';
+    return {
+      slots,
+      primary: [
+        { label: '伤害倍率', value: `×${damageMult}`, tone: 'attack' },
+        { label: '暴击率', value: `${(critPct + this.evolutionStats.critRateBonus * 100).toFixed(0)}%`, tone: 'crit' },
+        { label: '移速', value: `+${moveBonus}%`, tone: 'move' }
+      ],
+      attrs: [
+        { label: '电子', value: `${gameState.valence} / ${gameState.maxValence}` },
+        { label: '电荷', value: `${Math.ceil(gameState.charge)} / ${gameState.chargeCapacity}` },
+        { label: '护盾', value: `${Math.ceil(gameState.shieldCharge)} 点` },
+        { label: '冲刺冷却', value: `-${cdRed}%` },
+        { label: '背包容量', value: `${gameState.bagCapacity}` },
+        { label: '氧化态', value: `${gameState.oxidationState}` },
+        { label: '伤害压制', value: `×${pressure.toFixed(2)}` },
+        { label: '催化层数', value: `${gameState.reactionLayers}/${P.reaction.layerCap}` }
+      ],
+      carried,
+      carriedCapacity: CARRIED_GEAR_CAPACITY,
+      boons: gameState.equippedBoons.map((b) => ({
+        iconSvg: iconSvg(resolveIconName(b.icon)),
+        name: b.name,
+        level: b.level + 1
+      })),
+      boonCapacity: 4,
+      disabledNote: `本局禁用${gameState.disabledBoons.map((id) => getBoonDef(id)?.name ?? id).join('、') || '无'}`,
+      detail: '点击装备或物品后选择目的地，也可直接拖放'
+    };
+  }
 
-    body.innerHTML = `
-      <div class="inv">
-        <section class="inv-left">
-          <div class="inv-stage">
-            ${slots[0]}
-            <div class="inv-char"><img src="./assets/sprites/actors/hydrogen-core.svg" alt="角色" /></div>
-            ${slots[1]}
-            ${slots[2]}
-            ${slots[3]}
-          </div>
-          <div class="inv-primary">
-            ${primary('伤害倍率', `×${damageMult}`, 'attack')}
-            ${primary('暴击率', `${(critPct + this.evolutionStats.critRateBonus * 100).toFixed(0)}%`, 'crit')}
-            ${primary('移速', `+${moveBonus}%`, 'move')}
-          </div>
-          <div class="inv-attrs">
-            ${row('电子', `${gameState.valence} / ${gameState.maxValence}`)}
-            ${row('电荷', `${Math.ceil(gameState.charge)} / ${gameState.chargeCapacity}`)}
-            ${row('护盾电子', `${gameState.shieldElectrons}`)}
-            ${row('冲刺冷却', `-${cdRed}%`)}
-            ${row('背包容量', `${gameState.bagCapacity}`)}
-            ${row('氧化态', `${gameState.oxidationState}`)}
-            ${row('伤害压制', `×${pressure.toFixed(2)}`)}
-            ${row('催化层数', `${gameState.reactionLayers}/${BALANCE.reaction.layerCap}`)}
-          </div>
-        </section>
-        <section class="inv-right">
-          <h2>携带物品（${gameState.carriedGear.length}/${gameState.bagCapacity}）</h2>
-          <div class="inv-grid">${cellsHtml}</div>
-          <div class="inv-detail" id="inv-detail">点击装备槽或物品查看说明</div>
-          <div class="inv-sep"></div>
-          <h2>祝福（${gameState.equippedBoons.length}/4）</h2>
-          <div class="status-boons">${boonHtml}</div>
-          <div class="status-notes">
-            <span><em>本局禁用</em>${gameState.disabledBoons.map((id) => getBoonDef(id)?.name ?? id).join('、') || '无'}</span>
-            <span><em>携带装备</em>${gameState.carriedGear.length} 件 · 撤离入库 / 死亡丢失</span>
-          </div>
-        </section>
-      </div>`;
+  /** 清空选中态（携带格 / 槽位）。 */
+  private clearStatusSelection(): void {
+    this.statusSelection = { item: null, slot: null };
+    this.statusView?.setSelection(null, null);
+  }
 
-    // 交互：点槽位 / 物品 → 详情行显示说明（只读，见函数头注释）。
-    const detail = document.getElementById('inv-detail');
-    const show = (text: string): void => { if (detail) detail.textContent = text; };
-    const clearSel = (): void => { body.querySelectorAll('.inv-cell.is-sel').forEach((n) => n.classList.remove('is-sel')); };
-    body.querySelectorAll<HTMLElement>('.inv-slot').forEach((el) => {
-      el.addEventListener('click', () => {
-        const slot = el.dataset.slot as keyof typeof GEAR_SLOT_META | undefined;
-        if (!slot) return;
-        const id = profileState.loadout[slot];
-        const def = id ? getGear(id) : null;
-        const meta = GEAR_SLOT_META[slot];
-        show(def
-          ? `${meta.name} · ${def.name}（${GEAR_RARITY_META[def.rarity].name}）— ${def.desc}`
-          : `${meta.name} · 空槽（出击前在仓库装备）`);
-        clearSel();
-      });
-    });
-    body.querySelectorAll<HTMLElement>('.inv-cell[data-item]').forEach((el) => {
-      el.addEventListener('click', () => {
-        const def = getGear(gameState.carriedGear[Number(el.dataset.item)] ?? '');
-        clearSel();
-        el.classList.add('is-sel');
-        show(def ? `${def.name}（${GEAR_RARITY_META[def.rarity].name}）— ${def.desc}` : '未知装备');
-      });
-    });
+  private onStatusSlotClick(slot: GearSlot): void {
+    if (this.statusSelection.item !== null) {
+      this.wearStatusItem(this.statusSelection.item, slot);
+      return;
+    }
+    const worn = gameState.wornGear[slot];
+    const def = worn ? getGear(worn.id) : undefined;
+    const meta = GEAR_SLOT_META[slot];
+    this.clearStatusSelection();
+    if (def) {
+      this.statusSelection = { item: null, slot };
+      this.statusView?.setSelection(null, slot);
+      this.statusView?.setDetail(
+        `${meta.name} · ${def.name}（${GEAR_RARITY_META[def.rarity].name}）— ${def.desc} · 再点携带格卸下`
+      );
+    } else {
+      this.statusView?.setDetail(`${meta.name} · 空槽（把携带格中的对应装备拖到这里）`);
+    }
+  }
+
+  private onStatusCellClick(index: number): void {
+    // 先点穿戴槽、再点携带格 = 卸下；否则选中这件携带物品。
+    if (this.statusSelection.slot !== null) {
+      this.unwearStatusSlot(this.statusSelection.slot);
+      return;
+    }
+    const item = gameState.carriedGear[index];
+    const def = item ? getGear(item.id) : undefined;
+    this.clearStatusSelection();
+    this.statusSelection = { item: index, slot: null };
+    this.statusView?.setSelection(index, null);
+    this.statusView?.setDetail(
+      def ? `${def.name}（${GEAR_RARITY_META[def.rarity].name}）— ${def.desc} · 点击对应槽位穿戴` : '未知装备'
+    );
+  }
+
+  /** 把携带格 index 的装备穿到 slot（点击与拖放共用）。 */
+  private wearStatusItem(index: number, slot: GearSlot): void {
+    const item = gameState.carriedGear[index];
+    const def = item ? getGear(item.id) : undefined;
+    const res = wearFromCarried(gameState.wornGear, gameState.carriedGear, index, slot);
+    if (!res.ok) {
+      this.statusView?.setDetail(
+        res.reason === 'slot-mismatch' && def
+          ? `槽位不匹配：${def.name} 只能放进「${GEAR_SLOT_META[def.slot].name}」槽`
+          : '无法穿戴这件装备'
+      );
+      return;
+    }
+    gameState.wornGear = res.worn;
+    gameState.carriedGear = res.carried;
+    this.clearStatusSelection();
+    this.refreshWornGear(`已穿戴 ${def?.name ?? ''}，本局属性已重算`);
+  }
+
+  /** 把槽位上的装备卸到携带区（点击与拖放共用）。 */
+  private unwearStatusSlot(slot: GearSlot): void {
+    const item = gameState.wornGear[slot];
+    const def = item ? getGear(item.id) : undefined;
+    // 携带格上限是装备件数（固定 8 格），不是样本容量；背包装备的 bagCapacity
+    // 加成只影响样本负载，不能改变能放几件装备。
+    const res = unwearToCarried(gameState.wornGear, gameState.carriedGear, slot, CARRIED_GEAR_CAPACITY);
+    if (!res.ok) {
+      this.statusView?.setDetail(res.reason === 'bag-full' ? '背包已满，无法卸下装备' : '该槽没有可卸下的装备');
+      return;
+    }
+    gameState.wornGear = res.worn;
+    gameState.carriedGear = res.carried;
+    this.clearStatusSelection();
+    this.refreshWornGear(`已卸下 ${def?.name ?? ''} 到携带格`);
+  }
+
+  /** 重建前记录焦点控件：槽位/携带格各记稳定身份，焦点不在面板控件上时返回 null。 */
+  private statusPanelFocusToken(): StatusPanelFocusToken | null {
+    const el = document.activeElement as HTMLElement | null;
+    const slot = el?.dataset?.slot;
+    if (slot) return { kind: 'slot', slot: slot as GearSlot };
+    const gearId = el?.dataset?.gearId;
+    if (gearId) return { kind: 'gear', id: gearId };
+    return null;
+  }
+
+  /** 重建后把焦点还给同一控件；原控件已消失（如穿戴后携带格被移除）时回到关闭按钮。 */
+  private focusStatusPanelControl(body: HTMLElement, token: StatusPanelFocusToken | null): void {
+    if (!this.statusPanelOpen) return;
+    // 视图按稳定身份找回控件（槽位 / 装备 id）
+    if (token && this.statusView?.focusControl(token)) return;
+    // 视图尚未创建（最小 DOM 桩/测试路径）：退回按 dataset 遍历查找，
+    // 而不是把装备 id 拼进 CSS 选择器（id 里的特殊字符会改变选择器语义）。
+    const target = token
+      ? Array.from(body.querySelectorAll<HTMLElement>('button')).find((el) =>
+          token.kind === 'slot' ? el.dataset.slot === token.slot : el.dataset.gearId === token.id
+        ) ?? null
+      : null;
+    (target ?? document.getElementById('status-close'))?.focus();
   }
   /** UI 缩放因子（1920 设计稿基准）：内部分辨率缩小时等比缩放浮字/提示字号，保持屏幕观感。 */
   private uiScale = 1;
@@ -1005,6 +1337,14 @@ export class GameScene extends Phaser.Scene {
   public get meltdownSecondsLeft(): number {
     return this.meltdownTimer;
   }
+  /** 撤离立柱位置（HUD 屏外指示器用）：没有撤离点时 null，换房时随 extractZone 一起清空。 */
+  public get extractZonePoint(): { x: number; y: number } | null {
+    return this.extractZone ? { x: this.extractZone.x, y: this.extractZone.y } : null;
+  }
+  /** 地面装备掉落位置（HUD 屏外指示器用）：返回新数组，调用方拿不到内部对象。 */
+  public get gearDropPoints(): ReadonlyArray<{ x: number; y: number }> {
+    return this.gearDrops.map((d) => ({ x: d.x, y: d.y }));
+  }
   /** 临界温度（≥80）的周期性震屏计时器。 */
   private heatShakeTimer = 0;
   /** 特殊攻击"电子不足"提示的节流计时器。 */
@@ -1023,13 +1363,11 @@ export class GameScene extends Phaser.Scene {
 
   public create(): void {
     this.input.mouse?.disableContextMenu();
-    // 【帧率策略 2026-10-25 修订（用户指令）】战斗目标 120fps 写成限制。
-    // FramePacer 分频 N=1 = 每个 rAF 拍步进（= 引擎默认全速，120 呈现）。
-    // 余量原则：无限制态须高于 120——B2-2c 完成前实战 p90 仍超 8.33，
-    // 锁定 120 的呈现率依赖后续优化把未受限帧时间整体压进 8.33。
-    // 战斗帧上限 = 设置值（30/45/60/90/120，用户 2026-10-25）
-    const pacer = window.__framePacer;
-    pacer?.setCapFps(getSettings().frameCap);
+    // 【帧率策略 2026-11-28 修订（用户指令）】战斗帧上限直接用 Phaser 原生限帧：
+    // targetFps 只是诊断目标、不会限帧（且已不再设置，不假设面板刷新率）；
+    // 真正生效的是 TimeStep 的 fpsLimit（`setFPSLimit(0)` = 无上限）。
+    // 大厅不调用本方法，保持无上限。
+    this.game.loop.setFPSLimit(getSettings().frameCap);
     // 运动模糊（用户 2026-10-25）：不清屏 + 相机透明 + 每帧衰减遮罩 = 帧残影，
     // 弥补低帧的运动闪烁/抽搐感。仅战斗场景生效（大厅保持清晰）。
     // 共享粒子池：一次性特效（命中/爆发/模式切换）统一走这里，不再逐次新建对象+tween
@@ -1048,7 +1386,7 @@ export class GameScene extends Phaser.Scene {
     this.fxKit = new FxKit({
       scene: this,
       sweep: this.ephemeral,
-      now: () => this.wallClock(),
+      now: () => this.fxClock(),
       rng: this.fxRng,
       fxPool: this.fx,
       camera: () => this.cameras.main ?? null,
@@ -1057,8 +1395,9 @@ export class GameScene extends Phaser.Scene {
     });
     // 共享 AO 合成层（T07）。地面材质默认走 §C3 的「地面金属」参数。
     resetRun();
+    this.runSettled = false;
     // 本局禁用祝福（卫戍协议「每局禁用盟约」简化版）：强制换 build 防背版
-    gameState.disabledBoons = sampleDisabledBoons(BOON_POOL, BALANCE.upgrades.runDisabledCount);
+    gameState.disabledBoons = sampleDisabledBoons(BOON_POOL, P.boon.runDisabledCount);
     this.resetBoonState();
     // 状态面板：TAB 开关（窗口级监听，场景暂停时依然可用），遮罩点击空白处关闭
     this.input.keyboard?.addCapture('TAB');
@@ -1074,22 +1413,45 @@ export class GameScene extends Phaser.Scene {
       this.deathResidue?.clear();
       // 一次性特效的看守表同理：对象随场景一起回收，这里只清登记，避免 restart 后悬挂
       this.ephemeral.clear();
+      // 未触发的清房祝福排程必须取消：restart 后旧场景的定时器不该再生成光团
+      this.boonSpawn.invalidate();
+      this.pendingBoonSpecial = false;
       // 表现组件（残影/循环母题/事件门）必须随场景释放：门内去重表与
       // 循环母题的 tween 都会持有对象引用，restart 后不清就是悬挂源。
       this.fxKit?.clearRoom();
       // 音频声部与监听必须随场景释放，否则 restart 后旧声部继续占用预算
       this.audio?.destroy();
       this.audio = null;
+      // 若在状态面板打开时离场（restart/退出），低通必须复位，否则会带到下一场景。
+      this.bgm?.setLowPass(false);
       window.removeEventListener('keydown', this.onStatusPanelKey);
       document.getElementById('status-overlay')?.removeEventListener('click', this.onStatusBackdropClick);
       document.getElementById('status-close')?.removeEventListener('click', this.onStatusCloseClick);
       this.removeBoonKeyHandler();
+      this.removeReportKeyHandler();
+      // 战报状态复位：场景关闭后，若上一局战报还在退场收口，旧回调仍持有引用，
+      // 重开新场景时可能误触「继续」并泄漏监听；遮罩类也一并摘掉，与其它遮罩收口一致。
+      this.reportVisible = false;
+      this.reportContinueHandler = null;
+      this.reportContinue = null;
+      document.getElementById('report-overlay')?.classList.remove('show', 'fade-out', 'cr-out-fade');
+      // 视图持有常驻节点上的委托监听：不摘的话下一局会在同一块面板上叠加闭包。
+      // 放在类复位之后，保持「复位顺序」与既有源码守卫一致。
+      this.reportView?.destroy();
+      this.reportView = null;
+      this.upgradeView?.destroy();
+      this.upgradeView = null;
+      this.statusView?.destroy();
+      this.statusView = null;
       this.boonOverlayEpoch += 1;
       document.getElementById('upgrade-overlay')?.classList.remove('show', 'fade-out');
-      if (this.statusPanelOpen) {
-        this.statusPanelOpen = false;
-        document.getElementById('status-overlay')?.classList.remove('show');
-      }
+      // 无条件清理状态遮罩的三类退场类：场景销毁时即便逻辑已关，淡出可能仍未结束，
+      // 残留的 show / cr-out-fade 会被下一次挂载的 renderGate 误判为「仍打开」。
+      this.statusPanelOpen = false;
+      document.getElementById('status-overlay')?.classList.remove('show', 'fade-out', 'cr-out-fade');
+      // 场景销毁后不再持有已销毁 DOM 的引用，并作废仍在飞行中的关闭回调（#95）。
+      this.statusPanelReturnFocus = null;
+      this.statusPanelEpoch += 1;
       this.tutorial?.destroy();
       this.tutorial = null;
     });
@@ -1119,8 +1481,13 @@ export class GameScene extends Phaser.Scene {
     this.applyDyeSlotEffects();
     // 应用遗物效果
     this.applyRelicEffects();
+    // 局内装备事实源：开局把持久 loadout 实例化成本局穿戴（之后换装只动局内状态）
+    gameState.wornGear = wornGearFromLoadout(profileState.loadout);
+    // 装备基准快照：包含遗物/进化，不含装备，换装时据此重算派生值
+    this.gearBaseBagCapacity = gameState.bagCapacity;
+    this.gearBaseChargeCapacity = gameState.chargeCapacity;
     // 应用携带装备效果（搜打撤：出击前从仓库选定的 loadout）
-    this.applyGearEffects();
+    this.applyGearEffects(true);
     this.playerDying = false;
     this.enemies = [];
     this.projectiles = [];
@@ -1141,6 +1508,9 @@ export class GameScene extends Phaser.Scene {
     this.dashNextReadyTimer = 0;
     this.dashWindowTimer = 0;
     this.dashMotionTimer = 0;
+    this.dashControlTimer = 0;
+    this.dashExitTimer = 0;
+    this.dashControlActive = false;
     // 初始即处于氧化态（base 态已移除），轨道颜色与模式一致
     this.orbitColor = 0xff8a4c;
     // 设备判定统一走 uiScale.isTouchDevice：GameScene 原先用 device.input.touch、
@@ -1224,7 +1594,7 @@ export class GameScene extends Phaser.Scene {
     this.playerBody.setSize(56, 28);
     this.playerBody.setOffset((92 - 56) / 2, 92 - 28);
     this.playerBody.setCollideWorldBounds(true);
-    this.playerBody.setDrag(BALANCE.player.stopDrag, BALANCE.player.stopDrag);
+    this.playerBody.setDrag(P.player.stopDrag, P.player.stopDrag);
     // 地形棱柱碰撞：障碍组在 createAtmosphere() 里已生成，但当时玩家物理体还不存在，
     // 必须等此处 playerBody 就绪后再注册，否则玩家可穿过棱柱
     this.setupTerrainCollision();
@@ -1281,6 +1651,10 @@ export class GameScene extends Phaser.Scene {
     });
     this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
       if (!pointer.leftButtonDown() || pointer.wasTouch) return;
+      // 点在 HUD 交互件（左缘祝福芯片等）上时不出普攻：那一下是 UI 操作，
+      // 不该顺带打出一刀（用户 2026-11-29 芯片可点击后必须分开这两个语义）。
+      const uiScene = this.scene.get('UIScene');
+      if (uiScene?.input && uiScene.input.hitTestPointer(pointer).length > 0) return;
       // 按下即出普攻（保证点击零延迟响应）；按住不放则转入蓄力，松开触发特殊攻击
       this.mouseAttackHeld = true;
       this.pressAttackFired = true;
@@ -1296,12 +1670,13 @@ export class GameScene extends Phaser.Scene {
     const _showHints = getSettings().hintsEnabled;
     if (_showHints) {
       const _isMob = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
-      this.add.text(40 * this.uiScale, 40 * this.uiScale, '反应釜 / 房间探索', {
+      const _titleText = this.add.text(40 * this.uiScale, 40 * this.uiScale, '反应釜 / 房间探索', {
         color: '#FFFFFF',
         fontFamily: FONT_STACK,
         fontSize: `${Math.round(24 * this.fontScale)}px`
       });
-      this.add.text(40 * this.uiScale, 78 * this.uiScale, _isMob ? '摇杆移动   攻击   冲刺   R 状态   E 互动' : 'WASD 移动   左键/空格攻击   长按蓄力特殊攻击(消耗自由电子强化)   右键冲刺   R 状态   E 互动', {
+      // 第二行跟随第一行实际行盒（触屏 2.4× 字号不再与首行重叠），与 LobbyScene 共用 hudStackedLineY。
+      this.add.text(40 * this.uiScale, hudStackedLineY(40 * this.uiScale, this.uiScale, _titleText.height), _isMob ? '摇杆移动   攻击   冲刺   R 状态   E 互动' : 'WASD 移动   左键/空格攻击   长按蓄力特殊攻击(消耗自由电子强化)   右键冲刺   R 状态   E 互动', {
         color: '#67E8F9',
         fontFamily: FONT_STACK,
         fontSize: `${Math.round(16 * this.fontScale)}px`
@@ -1345,9 +1720,9 @@ export class GameScene extends Phaser.Scene {
     // 后处理跟着同一个负载档退让 Bloom 步数（每帧调用，内部只在档位变化时重配）
     this.worldPostFx?.setLoadLevel(this.loadMonitor.loadLevel);
     this.fx.update(delta);
-    // 一次性特效的表现时钟也跟着慢放走（否则慢放里出生的特效会被墙钟提前清掉）
+    // 一次性特效的表现时钟也跟着慢放走（登记与清扫必须同域，否则慢放/暂停会错杀）
     this.fxClockMs += delta;
-    // 一次性特效的墙钟兜底清扫：tween 被打断时 onComplete 不触发，靠这里回收。
+    // 一次性特效的兜底清扫：tween 被打断时 onComplete 不触发，靠这里回收。
     // 放在早退之前，保证死亡/读卡期间也会清（那些物件本就该走完寿命）。
     this.ephemeral.sweep(this.fxClock());
     // 击杀残渣推进：放在早退之前，玩家死亡时地上的痕迹也会按时淡出
@@ -1382,8 +1757,10 @@ export class GameScene extends Phaser.Scene {
       gameState.maxValence,
       gameState.freeElectrons,
       gameState.maxFreeElectrons,
-      gameState.temperature >= BALANCE.overload.tempThreshold
+      gameState.temperature >= P.overload.tempThreshold
     );
+    // 护盾持续衰减：停止获取即流失（点/秒），护盾为 0 时不衰减。
+    this.decayShield(dt);
     // 过载：温度超限 → 每秒自损换取伤害强化。
     // 有宽限期供玩家反应（切还原态降温是唯一解法），触发瞬间给出明确警告。
     if (this.electronState.overloaded) {
@@ -1392,14 +1769,14 @@ export class GameScene extends Phaser.Scene {
         this.feedbackPop(this.player.x, this.player.y - 112, 0xFF8A4C, 2);
         this.pulseHud('danger');
         this.feedbackPop(this.player.x, this.player.y - 88, 0x94A3B8, 1);
-        this.playSfx('hit-heavy', 0.7);
+        this.playSfx('hit-heavy');
       }
       this.overloadTickTimer += dt;
-      if (overloadTick(this.overloadTickTimer - BALANCE.overload.graceSec)) {
+      if (overloadTick(this.overloadTickTimer - P.overload.graceSec)) {
         this.overloadTickTimer -= 1;
-        const selfDamage = BALANCE.overload.selfDamagePerSec;
-        // 过载自损走统一受伤结算（护盾电子 → 电荷 → 价电子逐级扣除）
-        if (damagePlayerState(selfDamage).died && !this.playerDying) this.playerDeath();
+        const selfDamage = P.overload.selfDamagePerSec;
+        // 过载是温度税：自损绕开护盾，直接吃电荷/价电子（护盾不替你交税）
+        if (damagePlayerState(selfDamage, { bypassShield: true }).died && !this.playerDying) this.playerDeath();
         this.feedbackPop(this.player.x, this.player.y - 92, 0xFF8A4C, 2);
         this.pulseHud('danger');
       }
@@ -1424,7 +1801,8 @@ export class GameScene extends Phaser.Scene {
       this.formSelfDamageTimer += dt;      if (overloadTick(this.formSelfDamageTimer)) {
         this.formSelfDamageTimer -= 1;
         const self = this.weaponMods.selfDamagePerSec;
-        if (damagePlayerState(self).died && !this.playerDying) this.playerDeath();
+        // 形态高输出的代价：同样绕开护盾，直接吃电荷/价电子
+        if (damagePlayerState(self, { bypassShield: true }).died && !this.playerDying) this.playerDeath();
         this.feedbackPop(this.player.x, this.player.y - 108, 0xC4B5FD, 1);
       }
     } else if (this.formSelfDamageTimer !== 0) {
@@ -1462,7 +1840,7 @@ export class GameScene extends Phaser.Scene {
       this.physics.world.resume();
       this.hitStopPaused = false;
     }
-    const accelBase = gameState.mode === 'oxidized' ? BALANCE.player.accelOxidized : BALANCE.player.accelReduced;
+    const accelBase = gameState.mode === 'oxidized' ? P.player.accelOxidized : P.player.accelReduced;
     // §2.1 氧化态（失去价电子提速） + §4.3 负载（携带样本越多越慢）
     const speedBoon = this.boonMoveSpeedBonus + this.relicMoveSpeedBonus + this.gearMoveSpeedPct + this.electronState.moveSpeedBonus; // 移动速度加成
     const loadMult = loadSpeedMult(gameState.samples, gameState.bagCapacity);
@@ -1471,7 +1849,7 @@ export class GameScene extends Phaser.Scene {
     const pScale2 = playerScale * playerScale;
     const accel = accelBase * (1 + speedBoon / 100) * loadMult * pScale2;
     // 拖拽也按 s² 缩放，否则松手后玩家会以「真实时间」停下来，慢放里读作瞬停。
-    this.playerBody.setDrag(BALANCE.player.stopDrag * pScale2, BALANCE.player.stopDrag * pScale2);
+    this.playerBody.setDrag(P.player.stopDrag * pScale2, P.player.stopDrag * pScale2);
     const direction = new Phaser.Math.Vector2(
       Number(this.keys.right.isDown) - Number(this.keys.left.isDown),
       Number(this.keys.down.isDown) - Number(this.keys.up.isDown)
@@ -1497,7 +1875,7 @@ export class GameScene extends Phaser.Scene {
       let effAccel = accel;
       if (speedSq > 40000) {
         const dot = (vx * direction.x + vy * direction.y) / Math.sqrt(speedSq);
-        if (dot < -0.2) effAccel = accel * BALANCE.player.reverseAccelFactor;
+        if (dot < -0.2) effAccel = accel * P.player.reverseAccelFactor;
       }
       this.playerBody.setAcceleration(direction.x * effAccel, direction.y * effAccel);
     } else {
@@ -1509,9 +1887,11 @@ export class GameScene extends Phaser.Scene {
     this.dashNextReadyTimer = Math.max(0, this.dashNextReadyTimer - pdt);
     this.dashWindowTimer = Math.max(0, this.dashWindowTimer - pdt);
     this.dashMotionTimer = Math.max(0, this.dashMotionTimer - pdt);
+    this.dashControlTimer = Math.max(0, this.dashControlTimer - pdt);
+    this.dashExitTimer = Math.max(0, this.dashExitTimer - pdt);
     this.playerHurtIFrameTimer = Math.max(0, this.playerHurtIFrameTimer - pdt);
     this.playerSwingIFrameTimer = Math.max(0, this.playerSwingIFrameTimer - pdt);
-    const BASE_MAX_VEL = BALANCE.player.maxVelocity;
+    const BASE_MAX_VEL = P.player.maxVelocity;
     // 移速加成（黄染/降低活化能/电子加速器/氧化态）与 §4.3 负载同时作用于最大速度与加速度
     const maxVel = Math.round(BASE_MAX_VEL * (1 + speedBoon / 100) * loadMult * playerScale);
     // 命中前冲：在 lungeDur 内按线性衰减覆盖速度，期间不被常规 maxVelocity 归一化打断
@@ -1522,7 +1902,40 @@ export class GameScene extends Phaser.Scene {
       this.playerBody.setMaxVelocity(Math.max(peak, maxVel), Math.max(peak, maxVel));
       this.playerBody.setVelocity(this.lungeVX * k * playerScale, this.lungeVY * k * playerScale);
     }
-    if (this.dashMotionTimer <= 0 && this.lungeTimer <= 0 && this.playerBody.maxVelocity.x !== maxVel) {
+    // ---- 冲刺速度剖面（用户 2026-12-11「平滑变速，略微减少顿挫感」）----
+    // 起步：rampInSec 内把速度从当前值推到峰值（ease-out），而不是 0 → 峰值一步跳；
+    // 收尾：控制窗口结束时不把速度硬夹回常规上限——那一下急刹正是顿挫的来源，
+    //       改为保持放宽的上限，让 drag 自然把速度降到常规上限后再收权。
+    if (this.dashControlActive) {
+      if (this.dashMotionTimer > 0) {
+        const elapsed = this.dashControlTotal - this.dashMotionTimer;
+        const ramp = this.dashRampSec;
+        // 峰值巡航：只在加速段覆盖速度，其余时间交给 drag（与恢复基线一致）。
+        if (ramp > 0 && elapsed < ramp) {
+          const speed = dashRampSpeed(elapsed, ramp, this.dashStartSpeed, this.dashPeakSpeed);
+          this.playerBody.setVelocity(this.dashDirX * speed, this.dashDirY * speed);
+        }
+      } else {
+        this.dashControlActive = false;
+        // 冲刺结束：触发起爆祝福（h-dash-detonate「冲刺结束爆炸」）。
+        this.dashDetonate();
+        const speedNow = Math.hypot(this.playerBody.velocity.x, this.playerBody.velocity.y);
+        this.dashExitFromSpeed = speedNow;
+        // 收尾目标 = maxVel（冲刺收尾减到常规上限为止）
+        this.dashExitToSpeed = maxVel;
+        this.dashExitTimer = speedNow > maxVel ? this.dashExitBlendSec : 0;
+      }
+    }
+    // 收尾：线性减速到常规上限（而不是一帧内从 ~690 硬夹到 506 —— 那一下就是顿挫）
+    if (this.dashExitTimer > 0) {
+      const blend = Math.max(0.001, this.dashExitBlendSec);
+      const elapsed = blend - this.dashExitTimer;
+      const speed = dashExitSpeed(elapsed, blend, this.dashExitFromSpeed, maxVel, P.dash.exitEaseExponent);
+      this.playerBody.setVelocity(this.dashDirX * speed, this.dashDirY * speed);
+      if (elapsed >= blend || speed <= maxVel) this.dashExitTimer = 0;
+    }
+    if (this.dashMotionTimer <= 0 && this.dashControlTimer <= 0 && this.dashExitTimer <= 0
+      && this.lungeTimer <= 0 && this.playerBody.maxVelocity.x !== maxVel) {
       this.playerBody.setMaxVelocity(maxVel, maxVel);
       this.playerBody.setVelocity(
         Phaser.Math.Clamp(this.playerBody.velocity.x, -maxVel, maxVel),
@@ -1556,7 +1969,7 @@ export class GameScene extends Phaser.Scene {
           this.specialDenyHintTimer = 0.9;
           this.feedbackPop(this.player.x, this.player.y - 88, 0x94A3B8, 1);
           this.pulseHud('electron');
-          this.playSfx('deny', 0.5); // 语义同 Chemic duong=失败/不足
+          this.playSfx('deny'); // 语义同 Chemic duong=失败/不足
           this.playTone(200, 0.05, 'sine', 0.03);
         }
       } else {
@@ -1646,9 +2059,6 @@ export class GameScene extends Phaser.Scene {
     // 地图上唯一还在自动冒雾的东西。脉冲本身原本是个圆形环（m03170 要求去掉），
     // 改成撒雾只是把一个不该有的特效换了个形式，所以现在整个删掉。
     this.enforceDiamondBounds();
-    // 护盾衰减：旧版按「每秒 4 点护盾值」做连续衰减，护盾值改成整数颗电子后
-    // 无法再表达小数速率，改为「只在承受命中时消耗」（见 damagePlayerState）。
-    // 取舍：护盾不再随时间流失，但换来与「电子 = 生命」完全一致的可读整数口径。
     const heatRatio = Phaser.Math.Clamp(gameState.temperature / 100, 0, 1);
     const inCombat = this.countAliveHostiles() > 0;
     // 战斗外温度缓慢下降，战斗内温度上升
@@ -1657,7 +2067,7 @@ export class GameScene extends Phaser.Scene {
       // §7 本生灯形态：放热 +50%（伤害换温度压力）
       // 苍蓝通道（进化 S1.4）：控温 —— 升温速率降低，让"堆蓝"成为一种真实的降温路线，
       // 而不是只能靠还原注入
-      const rise = (dt * BALANCE.temperature.riseHeatScale * heatRatio + dt * BALANCE.temperature.riseBase)
+      const rise = (dt * P.temperature.riseHeatScale * heatRatio + dt * P.temperature.riseBase)
         * (1 - heatBoon / 100) * this.weaponMods.heatMult * this.evolutionStats.heatMult;
       gameState.temperature = Math.min(100, gameState.temperature + rise);
     } // 自然散热已移除（v0.2.2）：温度只升不降——还原注入/里程碑/水池是唯一降温手段
@@ -1699,10 +2109,9 @@ export class GameScene extends Phaser.Scene {
         });
         this.pulseHud('danger');
         // 熔毁是致命级反馈：用专属 meltdown 而非通用 alert，音量也高于普通命中
-        this.playSfx('meltdown', 1);
-        this.damagePlayer();
-        this.damagePlayer();
-        this.damagePlayer();
+        this.playSfx('meltdown');
+        // 熔毁 3 段：一次结算总伤害，避免后两段被自己点亮的受击无敌帧吞掉（#46）
+        this.damagePlayer(3);
         this.cameras.main.flash(300, 255, 70, 50);
         this.flashDamageScreen();
         for (const delay of [150, 360]) {
@@ -1949,7 +2358,7 @@ export class GameScene extends Phaser.Scene {
 
   /** 反应层数全局伤害倍率 */
   private reactionDamageMult(): number {
-    return reactionDamageMult(gameState.reactionLayers, BALANCE.reaction.damagePerLayer, this.reactionMilestoneBonus);
+    return reactionDamageMult(gameState.reactionLayers, P.reaction.damagePerLayer, this.reactionMilestoneBonus);
   }
 
   /**
@@ -1999,8 +2408,8 @@ export class GameScene extends Phaser.Scene {
   /** 电子转移累积催化层数：999 封顶，里程碑按序领取并结算奖励。 */
   private gainReactionLayers(gain: number): void {
     if (gain <= 0) return;
-    gameState.reactionLayers = addLayers(gameState.reactionLayers, gain, BALANCE.reaction.layerCap);
-    const claim = claimMilestones(gameState.reactionLayers, this.claimedMilestones, BALANCE.reaction.milestones);
+    gameState.reactionLayers = addLayers(gameState.reactionLayers, gain, P.reaction.layerCap);
+    const claim = claimMilestones(gameState.reactionLayers, this.claimedMilestones, P.reaction.milestones);
     this.claimedMilestones = claim.claimedCount;
     for (const m of claim.rewards) {
       switch (m.reward) {
@@ -2010,7 +2419,7 @@ export class GameScene extends Phaser.Scene {
         case 'damage': this.reactionMilestoneBonus += m.amount; break;
       }
       this.feedbackPop(this.player.x, this.player.y - 128, 0x5CFFB1, 1);
-      this.playSfx('upgrade', 0.7);
+      this.playSfx('upgrade');
     }
   }
   /** 新手引导（仅首次运行激活，完成/跳过后永久关闭） */
@@ -2104,23 +2513,19 @@ export class GameScene extends Phaser.Scene {
    *
    * 兜底计时**不用 `this.time.delayedCall`**：Clock 的到期判定靠每帧累加 delta，
    * 渲染循环被节流时 delta 不补真实时间（实测 2.7s 真实时间只推进 150ms），
-   * 恰好与泄漏诱因（卡顿）负相关。改用墙钟清扫器，见 `EphemeralSweep`。
+   * 恰好与泄漏诱因（卡顿）负相关。改用调用方时钟驱动的清扫器，见 `EphemeralSweep`。
+   * 登记与清扫都必须传同一个 `fxClock()` —— 跨时钟域比较时间戳会直接错杀或漏杀。
    */
   private ephemeralFx<T extends { active: boolean; destroy(...args: never[]): unknown }>(obj: T, ttlMs: number): T {
     return this.ephemeral.add(obj, ttlMs, this.fxClock());
   }
 
-  /** 墙钟毫秒（不依赖游戏时钟，节流/暂停后仍然准确）。 */
-  private wallClock(): number {
-    return typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now();
-  }
-
   /**
-   * 表现时钟（毫秒）：随子弹时间缩放。
+   * 表现时钟（毫秒）：随子弹时间缩放，场景暂停/睡眠时随 update 停走。
    *
-   * `ephemeralFx` 的 TTL 与 tween 是配套的 —— tween 现在会被 `tweens.timeScale`
-   * 拖慢，如果清扫仍用墙钟，慢放期间出生的特效会在自己的 tween 走完之前被删掉。
-   * 所以「登记」与「清扫」统一走这个累计时钟。
+   * `ephemeralFx` 的 TTL 与 tween 是配套的 —— tween 会被 `tweens.timeScale`
+   * 拖慢，登记（FxKit `now`）/清扫（`ephemeral.sweep`）/清房祝福排程必须全部走
+   * 这个累计时钟：慢放期间不提前清，暂停期间不误触发，恢复后补一次。
    */
   private fxClock(): number {
     return this.fxClockMs;
@@ -2669,7 +3074,6 @@ export class GameScene extends Phaser.Scene {
     this.waveIndex = 0;
     this.roomWaveCooldown = 0;
     this.roomClearTimer = 0;
-    this.roomClearRewardGiven = false;
     this.enterRoom(this.roomDef);
   }
 
@@ -2677,6 +3081,9 @@ export class GameScene extends Phaser.Scene {
     // 换房：上一房间的循环表现（母题 tween / 残影节奏 / 事件门）必须在这里收手，
     // 否则「过期特效跟着进新房间」的老问题会以另一种形式复发。
     this.fxKit?.clearRoom();
+    // 上一房间尚未触发的清房祝福排程随房间一起作废，不能带进新房间。
+    this.boonSpawn.invalidate();
+    this.pendingBoonSpecial = false;
     this.roomDef = room;
     gameState.roomIndex = room.depth;
     gameState.layer = room.layer;
@@ -2689,7 +3096,6 @@ export class GameScene extends Phaser.Scene {
     this.roomEnterTimer = 0.9;
     this.roomClearTimer = 0;
     this.pendingSpawns = 0;
-    this.roomClearRewardGiven = false;
     this.extractionEnabled = false;
     this.extractionPressureTimer = 0;
     this.roomDoors = [];
@@ -2713,7 +3119,8 @@ export class GameScene extends Phaser.Scene {
     if (room.type === 'extraction') {
       this.createExtractionZone();
       if (this.extractZone) this.extractZone.setVisible(false);
-      if (this.extractionText) this.extractionText.setText(`${this.extractionDef.name}（清怪后解锁）`);
+      if (this.extractionText) this.extractionText.setText(`${this.extractionDef.name} · 未激活`);
+      this.extractionIcon?.setVisible(false);
     }
     if (room.type === 'finalBoss') {
       // 最终 Boss 房：显示特殊提示
@@ -2728,6 +3135,8 @@ export class GameScene extends Phaser.Scene {
   }
 
   private updateRoom(dt: number): void {
+    // 清房祝福延时与表现时钟同域（慢动作/暂停时冻结，恢复后补触发一次）。
+    if (this.boonSpawn.tick(this.fxClock())) this.spawnPendingBoon();
     // 自适应难度计时：房间内推进秒数（战斗/撤离房均计）
     if (gameState.roomState !== 'travel') {
       this.roomElapsed += dt;
@@ -2754,7 +3163,7 @@ export class GameScene extends Phaser.Scene {
         if (this.countAliveHostiles() + this.pendingSpawns === 0 && this.roomWaveCooldown <= 0) {
           if (this.waveIndex + 1 < this.roomDef.waves.length) {
             this.waveIndex += 1;
-            this.roomWaveCooldown = Math.max(BALANCE.temperature.waveCooldownMin, BALANCE.temperature.waveCooldownBase - (gameState.temperature / 100) * BALANCE.temperature.waveCooldownHeatScale);
+            this.roomWaveCooldown = Math.max(P.temperature.waveCooldownMin, P.temperature.waveCooldownBase - (gameState.temperature / 100) * P.temperature.waveCooldownHeatScale);
             this.spawnRoomWave(this.roomDef, this.waveIndex);
           } else {
             this.onRoomCleared();
@@ -2771,14 +3180,18 @@ export class GameScene extends Phaser.Scene {
           if (this.roomDef.type === 'extraction') {
             this.extractionEnabled = true;
             if (this.extractZone) this.extractZone.setVisible(true);
-            if (this.extractionText) this.extractionText.setText(this.extractionLabel(true));
+            if (this.extractionText) this.extractionText.setText(this.extractionLabel());
+            this.extractionIcon?.setVisible(true);
             gameState.roomState = 'choose';
           } else if (this.roomDef.type === 'finalBoss') {
             // 最终 Boss 击败 → 通关撤离开启：搜打撤的最后一环是把成果带出去
             gameState.runComplete = true;
             this.showRoomBanner('通关！撤离点已开启 · 带走你的成果', '#FFD700');
             emit('run', { type: 'complete', kills: gameState.kills, samples: gameState.samples });
-            this.createExtractionZone();
+            // 终极房就是「隐藏关」：撤离点固定为隐藏撤离（金色 · 稀有样本倍率）。
+            // 不能交给 pickExtraction——它按设计（m17949）永不返回 hidden，
+            // 于是这里会挑成普通通风橱，隐藏撤离/隐藏关保护两条路都永远走不到。
+            this.createExtractionZone('hidden');
             this.extractionEnabled = true;
             gameState.roomState = 'choose';
           } else {
@@ -2819,7 +3232,7 @@ export class GameScene extends Phaser.Scene {
     }
     const hpScale = (getLayerHpScale(room.layer) + this.runWaveCounter * 0.18) * (cfg.elite ? 2 : 1) * this.nextCombatHpMult;
     const speedBonus = getLayerSpeedScale(room.layer) + (cfg.elite ? 14 : 0);
-    const roster = buildComposition(cfg, cfg.count, this.rng.floatFn, BALANCE.combat.equivalentSwapChance);
+    const roster = buildComposition(cfg, cfg.count, this.rng.floatFn, P.combat.equivalentSwapChance);
     for (const def of roster) {
       let angle = this.rng.float() * Math.PI * 2;
       let dist = 600 + this.rng.float() * 800;
@@ -2881,7 +3294,7 @@ export class GameScene extends Phaser.Scene {
     gameState.coupons += amount;
     this.feedbackPop(this.player.x, this.player.y - 128, 0x67E8F9, 1);
     this.pulseHud('sample');
-    this.playSfx('coupon', 0.55);
+    this.playSfx('coupon');
   }
 
   /** 把 gameState 拍成事件/货架逻辑要的只读快照（两个纯函数层共用同一份口径）。 */
@@ -2904,12 +3317,12 @@ export class GameScene extends Phaser.Scene {
 
   private onRoomCleared(): void {
     this.roomClearTimer = 0.45;
-    this.roomClearRewardGiven = true;
     // 自适应难度：通关越快 → 升温越多（快节奏推高压，慢节奏给缓冲）
     this.roomsCleared += 1;
-    this.applyPacingHeat();
-    this.playSfx('pickup', 0.9);
-    emit('room', { type: 'cleared', roomIndex: gameState.roomIndex, roomType: this.roomDef.type, layer: gameState.layer });
+    const pacingRise = this.applyPacingHeat();
+    if (pacingRise > 0) this.pulseHud('temperature');
+    this.playSfx('pickup');
+    emit('room', { type: 'cleared', roomIndex: gameState.roomIndex, roomType: this.roomDef.type, layer: gameState.layer, pacingRise: Math.round(pacingRise) });
     // 祝福「自修复」：每清完房间恢复HP（数值随强化等级提升）
     if (this.boonHealValencePerRoom > 0) {
       const heal = Math.round(this.boonHealValencePerRoom);
@@ -2936,27 +3349,49 @@ export class GameScene extends Phaser.Scene {
     // 战斗房/精英房清空后刷新普通祝福光团；Boss 房给「觉醒祝福」（特殊池，见 SPECIAL_BOONS）
     if (this.roomDef.type === 'combat' || this.roomDef.type === 'boss' || this.roomDef.type === 'elite') {
       gameState.roomState = 'cleared';
-      this.roomClearTimer = 999; // 阻止 cleared case 提前触发
-      const isBoss = this.roomDef.type === 'boss';
-      this.time.delayedCall(400, () => this.spawnBoonPickup(isBoss ? this.rollSpecialChoices(3) : this.rollBoonChoices(3), isBoss));
+      this.roomClearTimer = 999; // 阻止 cleared case 提前触发；光团到点后由 spawnPendingBoon 收尾
+      this.pendingBoonSpecial = this.roomDef.type === 'boss';
+      this.boonSpawn.schedule(this.fxClock(), 400);
     } else {
       gameState.roomState = 'cleared';
     }
   }
 
   /**
+   * 清房祝福到点结算（由 `updateRoom` 用 fxClock tick 触发一次）。
+   *
+   * Boss 的觉醒池可能已被抽空（每局各一次），空池回退普通祝福；
+   * 若普通池也为空，则恢复常规出口计时 —— 不能让 999 把门永久锁死。
+   */
+  private spawnPendingBoon(): void {
+    const special = this.pendingBoonSpecial;
+    this.pendingBoonSpecial = false;
+    if (gameState.roomState !== 'cleared' || this.boonPickup) return;
+    let choices = special
+      ? this.rollSpecialChoices(P.boon.specialChoiceCount)
+      : this.rollBoonChoices(P.boon.choiceCount);
+    // 觉醒标记只可能来自特殊池真的抽到卡；空池时恒为 false。
+    const awakened = special && choices.length > 0;
+    // 只有觉醒池抽空才回退普通池（这批卡是普通祝福，不沿用觉醒配色/标签）；
+    // 普通房已在起点抽过普通池，再抽一次只会白耗随机数。
+    if (special && choices.length === 0) choices = this.rollBoonChoices(P.boon.choiceCount);
+    if (choices.length === 0) {
+      this.roomClearTimer = 0.45;
+      return;
+    }
+    this.spawnBoonPickup(choices, awakened);
+  }
+
+  /**
    * 自适应难度：按本房间清空的快慢给温度压力。
    * 快（< par 秒）= 高压，慢（> par ×2）= 低压，形成「推进越快越危险」的节奏曲线。
+   * 返回本次实际升温（°），供 onRoomCleared 做玩家可见性披露。
    */
-  private applyPacingHeat(): void {
-    const par = BALANCE.temperature.pacingParSeconds;
-    const ratio = Phaser.Math.Clamp(this.roomElapsed / Math.max(1, par), 0, 3);
-    // 快 → 接近 maxRise；慢 → 衰减到 minRise
-    const t = Phaser.Math.Clamp(1 - (ratio - 0.5) / 1.5, 0, 1);
-    const rise = BALANCE.temperature.pacingMinRise
-      + (BALANCE.temperature.pacingMaxRise - BALANCE.temperature.pacingMinRise) * t;
+  private applyPacingHeat(): number {
+    const rise = pacingHeatRise(this.roomElapsed);
     gameState.temperature = Phaser.Math.Clamp(gameState.temperature + rise, 0, 100);
     this.roomElapsed = 0;
+    return rise;
   }
 
   /**
@@ -2984,37 +3419,39 @@ export class GameScene extends Phaser.Scene {
   private showUpgradeSelection(): void {
     this.boonOverlayEpoch += 1;
     this.upgradeSelectionActive = true;
-    if (this.upgradeChoices.length === 0) this.upgradeChoices = this.rollBoonChoices(3);
+    if (this.upgradeChoices.length === 0) this.upgradeChoices = this.rollBoonChoices(P.boon.choiceCount);
 
     const overlay = document.getElementById('upgrade-overlay');
-    const cards = document.getElementById('upgrade-cards');
-    const title = document.getElementById('upgrade-title');
-    const subtitle = document.getElementById('upgrade-subtitle');
-    if (!overlay || !cards) return;
+    if (!overlay) return;
     // 先睡主循环再建卡：卡片入场是 3 段错峰动画，起始帧最怕被整世界重绘抢走。
     sleepRenderGate();
-    cards.innerHTML = '';
+
+    // 卡片与标题交给视图（src/ui/upgradePanelView.ts）：节点按 index 复用，每次只 patch
+    // 变了的字段；点击卡片与跳过共用一个委托监听，不再逐卡 addEventListener。
+    this.upgradeView ??= new UpgradePanelView(overlay, {
+      onSelect: (index) => this.selectUpgrade(index),
+      onSkip: () => this.closeBoonOverlay()
+    });
 
     // 标题显示学派名（三个祝福取第一个的学派）
     const firstSchool = this.upgradeChoices[0].school;
     const schoolColor = SCHOOL_COLORS[firstSchool];
-    if (title) {
-      title.innerHTML = `${iconSvg(resolveIconName(SCHOOL_SYMBOLS[firstSchool]), 24)}<span>${SCHOOL_NAMES[firstSchool]}</span>`;
-      title.style.setProperty('--school-color', schoolColor.light);
-      title.style.setProperty('--school-glow', schoolColor.glow);
-    }
     // 禁用祝福明码标价（Hades 复盘 P1-10）：祝福池里少了什么玩家是看不见的，只能察觉
     // 「怎么一直没出 X」。状态面板（TAB）里已有完整清单，但那要玩家主动去开；这里在
-    // 做抉择的当口直接把名字摆出来 —— 数量恒为 BALANCE.upgrades.runDisabledCount(2) 个，
+    // 做抉择的当口直接把名字摆出来 —— 数量恒为 P.boon.runDisabledCount(2) 个，
     // 两个名字排一行不会把副标题撑破。
-    if (subtitle) {
-      const disabled = gameState.disabledBoons.map((id) => getBoonDef(id)?.name ?? id).join('、');
-      subtitle.textContent = disabled ? `选择一项祝福 · 本局禁用：${disabled}` : '选择一项祝福';
-    }
+    const disabledBoons = gameState.disabledBoons.map((id) => getBoonDef(id)?.name ?? id).join('、');
+    this.upgradeView.setHeader({
+      schoolName: SCHOOL_NAMES[firstSchool],
+      schoolIconSvg: iconSvg(resolveIconName(SCHOOL_SYMBOLS[firstSchool]), 24),
+      schoolColor: schoolColor.light,
+      schoolGlow: schoolColor.glow,
+      subtitle: disabledBoons ? `选择一项祝福 · 本局禁用：${disabledBoons}` : '选择一项祝福'
+    });
 
     // 卡片文案按当前手持武器显示（等离子体：近战加挥斩半径 / 远程加光束宽度）
     const weaponType = getWeapon(gameState.currentWeapon).type;
-    this.upgradeChoices.forEach((boon, i) => {
+    this.upgradeView.update(this.upgradeChoices.map((boon, i): UpgradeCardView => {
       const school = SCHOOL_COLORS[boon.school];
       const rarityColor = RARITY_COLORS[boon.rarity];
       const equipped = gameState.equippedBoons.find((b) => b.slot === boon.slot);
@@ -3024,38 +3461,47 @@ export class GameScene extends Phaser.Scene {
 
       // 强化预览：同祝福已装备且未满级时，展示强化后的效果数值
       let desc = formatBoonDesc(boon, weaponType);
-      let replaceHtml = equipped ? `<div class="card-replace">替换 ${slotName}：${equipped.name}</div>` : '';
+      // 「替换」提示只给内容，`.card-replace` 外壳由视图提供
+      let replaceHtml: string | null = equipped ? `替换 ${slotName}：${equipped.name}` : null;
       if (sameId) {
         if (sameId.level < 2) {
           const nextLevel = sameId.level + 1;
-          const nextVal = this.boonRarityValue(boon, nextLevel);
+          const nextVal = boonRarityValue(boon, nextLevel);
           desc = formatBoonDesc({ ...boon, rarityScale: { ...boon.rarityScale, [boon.rarity]: nextVal } }, weaponType);
-          replaceHtml = `<div class="card-replace" style="color:#5CFFB1">强化 ${boon.name} → Lv.${nextLevel + 1}</div>`;
+          replaceHtml = `<span style="color:#5CFFB1">强化 ${boon.name} → Lv.${nextLevel + 1}</span>`;
         } else {
-          replaceHtml = `<div class="card-replace" style="color:#94a3b8">${boon.name} 已满级</div>`;
+          replaceHtml = `<span style="color:#94a3b8">${boon.name} 已满级</span>`;
         }
       }
 
-      const card = document.createElement('div');
-      card.className = 'upgrade-card';
-      card.style.setProperty('--card-color', school.light);
-      card.style.setProperty('--card-glow', school.glow);
-      card.style.setProperty('--rarity-color', rarityColor);
-      card.innerHTML = `
-        <div class="card-icon-top">${iconSvg(resolveIconName(SCHOOL_SYMBOLS[boon.school]), 32)}</div>
-        <div class="card-name">${boon.name}${sameId ? ` <span style="color:#5CFFB1">Lv.${sameId.level + 1}</span>` : ''}</div>
-        <div class="card-rarity" style="background:${rarityColor};color:#06111d">${RARITY_LABELS[boon.rarity]}</div>
-        <div class="card-desc">${desc}</div>
-        ${replaceHtml}
-        <div class="card-slot-icon">${iconSvg(resolveIconName(slotIcon), 20)}<span>${slotName}</span></div>
-      `;
-      card.addEventListener('click', () => this.selectUpgrade(i));
-      cards.appendChild(card);
-    });
+      return {
+        index: i,
+        schoolIconSvg: iconSvg(resolveIconName(SCHOOL_SYMBOLS[boon.school]), 32),
+        name: boon.name,
+        levelTag: sameId ? `Lv.${sameId.level + 1}` : null,
+        rarityLabel: RARITY_LABELS[boon.rarity],
+        rarityColor,
+        desc,
+        // 描述里的特殊名词加下划线（悬停/点按展开解释）；linkKeywords 内部先转义再包 span
+        descHtml: linkKeywords(desc),
+        replaceHtml,
+        slotIconSvg: iconSvg(resolveIconName(slotIcon), 20),
+        slotName,
+        // 满级与本局禁用都在抽卡阶段就排除了，这里没有 per-card 禁用语义
+        disabled: false,
+        schoolColor: school.light,
+        schoolGlow: school.glow
+      };
+    }));
 
     overlay.classList.add('show');
     overlay.classList.remove('fade-out');
-    this.playSfx('panel-open', 0.6);
+    // 淡出途中重开：清掉残留的 cr-out-fade，否则门控判「已关」、主循环不休眠。
+    clearMotion(overlay);
+    // 整棵子树重启。这里原来点名的是 `.event-panel`——但升级遮罩里根本没有这个类，
+    // 于是 #upgrade-title 的 cr-rise-in 与 .upgrade-card 的 cr-pop-in 从来没重播过。
+    restartStaticAnimations(overlay);
+    this.playSfx('panel-open');
 
     // 数字键 1/2/3 直选、Esc 跳过（PC 端高频操作，此前只能点卡片）
     this.removeBoonKeyHandler();
@@ -3069,10 +3515,6 @@ export class GameScene extends Phaser.Scene {
     };
     window.addEventListener('keydown', this.boonKeyHandler);
 
-    const skipBtn = document.getElementById('upgrade-skip');
-    if (skipBtn) {
-      skipBtn.onclick = () => this.closeBoonOverlay();
-    }
   }
 
   /** 关闭祝福选择面板（跳过时调用） */
@@ -3081,7 +3523,7 @@ export class GameScene extends Phaser.Scene {
     this.upgradeSelectionActive = false;
     this.removeBoonKeyHandler();
 
-    this.playSfx('release', 0.45);
+    this.playSfx('release');
     const overlay = document.getElementById('upgrade-overlay');
     const epoch = this.boonOverlayEpoch;
     const getEl = document.getElementById('upgrade-get');
@@ -3092,10 +3534,9 @@ export class GameScene extends Phaser.Scene {
       // 不再手写 450ms——时长由 CSS 变量与 MOTION.exit 共同决定。
       void playOut(overlay, 'fade').then(() => {
         if (epoch !== this.boonOverlayEpoch) return;
-        overlay.classList.remove('show', 'fade-out');
-        document.querySelectorAll('.upgrade-card').forEach((c) =>
-          c.classList.remove('selected', 'not-selected')
-        );
+        overlay.classList.remove('show', 'fade-out', 'cr-out-fade');
+        // 选中态归位交给视图，不再全局查 DOM
+        this.upgradeView?.setSelection(null);
       });
     }
     if (getEl) getEl.className = '';
@@ -3114,19 +3555,20 @@ export class GameScene extends Phaser.Scene {
 
   /** 抽取觉醒祝福：排除已拥有的，每局各一次。 */
   private rollSpecialChoices(count: number): BoonDef[] {
-    return rollSpecialChoices(count, gameState.ownedSpecialBoons);
+    return rollSpecialChoices(count, gameState.ownedSpecialBoons, this.rng.floatFn);
   }
 
   private selectUpgrade(index: number): void {
     if (!this.upgradeSelectionActive || index >= this.upgradeChoices.length) return;
+    if (this.upgradeView?.isDisabled(index)) return;
     this.upgradeSelectionActive = false;
     this.removeBoonKeyHandler();
     const boon = this.upgradeChoices[index];
     const school = SCHOOL_COLORS[boon.school];
-    this.playSfx('synthesize', 0.8); // 语义同 Chemic ga=合成成功
+    this.playSfx('synthesize'); // 语义同 Chemic ga=合成成功
     // 用墙钟而不是 Phaser Clock：选完祝福后 renderGate 会因遮罩仍在而休眠主循环，
     // Phaser 的 delayedCall 靠每帧累加 delta，休眠时永远不触发（用户 m05299「卡住无法关闭」）。
-    window.setTimeout(() => this.playSfx('upgrade', 0.8), 160); // 升级清脆音
+    this.playSfx('upgrade-afterglow'); // 升级余韵：160ms 延迟写在 cue 配置里
 
     // 重复祝福 → 强化（最多 Lv.3）；新祝福 → 替换同槽位旧祝福
     const existing = gameState.equippedBoons.find((b) => b.id === boon.id);
@@ -3172,15 +3614,8 @@ export class GameScene extends Phaser.Scene {
       }
     }
 
-    // 卡片选择动画
-    const cards = document.querySelectorAll('.upgrade-card');
-    cards.forEach((card, i) => {
-      if (i === index) {
-        card.classList.add('selected');
-      } else {
-        card.classList.add('not-selected');
-      }
-    });
+    // 卡片选择动画（selected/not-selected 由视图按 index 施加）
+    this.upgradeView?.setSelection(index);
 
     // 显示获得提示
     const getEl = document.getElementById('upgrade-get');
@@ -3191,7 +3626,7 @@ export class GameScene extends Phaser.Scene {
       getEl.className = 'show';
     }
 
-    this.playSfx('click', 0.8);
+    this.playSfx('click-panel');
 
     // Phaser 侧特效
     const flash = this.ephemeralFx(this.add.circle(this.diamondCx, this.diamondCy, 60, school.primary, 0.5)
@@ -3208,8 +3643,8 @@ export class GameScene extends Phaser.Scene {
       overlay.classList.add('fade-out');
       void playOut(overlay, 'fade').then(() => {
         if (epoch !== this.boonOverlayEpoch) return;
-        overlay.classList.remove('show', 'fade-out');
-        cards.forEach((c) => c.classList.remove('selected', 'not-selected'));
+        overlay.classList.remove('show', 'fade-out', 'cr-out-fade');
+        this.upgradeView?.setSelection(null);
       });
     }
     this.upgradeChoices = [];
@@ -3233,7 +3668,7 @@ export class GameScene extends Phaser.Scene {
     if (!this.hasBoon(id)) return 0;
     const def = getBoonDef(id);
     if (!def) return 0;
-    return this.boonRarityValue(def, this.getBoonLevel(id));
+    return boonRarityValue(def, this.getBoonLevel(id));
   }
 
   /** 祝福强化等级（0-2）。 */
@@ -3241,22 +3676,11 @@ export class GameScene extends Phaser.Scene {
     return gameState.equippedBoons.find((b) => b.id === id)?.level ?? 0;
   }
 
-  /**
-   * 祝福在指定强化等级下的数值。
-   * 取「稀有度阶梯」与「每级 +50% 线性成长」中的较大值，保证每级强化都有实际提升。
-   * level=0 时即该祝福的基础数值（与原行为一致）。
-   */
-  private boonRarityValue(def: BoonDef, level: number): number {
-    const order: BoonRarity[] = ['common', 'rare', 'epic', 'mythic'];
-    const baseIdx = Math.max(0, order.indexOf(def.rarity));
-    const base = def.rarityScale[def.rarity];
-    const ladder = def.rarityScale[order[Math.min(order.length - 1, baseIdx + level)]];
-    return Math.max(ladder, base * (1 + 0.5 * level));
-  }
 
   /** 重置所有祝福状态字段（新局/重生时调用）。 */
   private resetBoonState(): void {
     this.boonExtraElectronOxidize = 0;
+    this.boonOverloadPressure = 0;
     this.boonExtraElectronReduce = 0;
     this.boonCritBonus = 0;
     this.boonHealValencePerRoom = 0;
@@ -3277,7 +3701,6 @@ export class GameScene extends Phaser.Scene {
     this.boonHeatReduction = 0;
     this.boonShieldHeal = 0;
     this.boonLatticeBonus = 0;
-    this.boonWallDuration = 0;
     this.boonDashShield = 0;
     this.boonCritChanceVal = 0;
     this.boonEchoMult = 1;
@@ -3291,45 +3714,49 @@ export class GameScene extends Phaser.Scene {
     this.relicReduceBonus = 0;
     this.relicCritChance = 0;
     this.relicThornsChance = 0;
+    this.relicThornsReflectPct = 0;
+    this.relicThornsPools.clear();
     this.relicMaxValence = 0;
     this.relicMaxElectron = 0;
     this.relicBagCapacity = 0;
+    // 护盾收益递减窗口按来源记录，新局（或重置祝福状态）时清空，避免跨局/跨选择串窗
+    this.lastShieldGainBySource.clear();
   }
 
   /**
-   * 护盾上限（单位：颗电子）。旧版是 10 点护盾值（1 点 = 1 HP），本作合并为纯电子体系后
-   * 护盾只能是整数颗电子，故按 CHARGE_PER_ELECTRON 换算并保底 1 颗。
-   * 取舍：等价护盾从「10 点 HP」变成「1 颗电子（=吸收一次命中）」，偏强，
-   * 但换来了与「电子 = 生命」一致的可读口径，不再有点/血/电子三套单位。
+   * 护盾上限（连续电荷点数）。旧版按整颗电子换算并保底 1 颗，抹平了
+   * cap/gain/refresh/稀有度的差异；现在直接返回点数，由 shield.ts 统一算法。
    */
-  private shieldCapElectrons(): number {
-    const base = BALANCE.shield.baseMax + this.relicMaxShield + this.gearMaxShield;
-    const points = base * (1 + this.electronState.shieldBonusPct / 100);
-    return Math.max(1, Math.round(points / CHARGE_PER_ELECTRON));
+  private shieldCap(): number {
+    return computeShieldCap(P.shield.baseMax, this.gearMaxShield, this.relicMaxShield, this.electronState.shieldBonusPct);
   }
-  /** 上次获得同源护盾的时间（收益递减窗口判定）。 */
-  private lastShieldGainAt = -9999;
-  /** 护盾获取：上限约束 + 1.2s 窗口内重复获取收益减半（反「一直冲刺无敌」）。 */
+  /** 当前护盾上限点数（HUD 归一化用；与内部结算同源）。 */
+  public get shieldCapPoints(): number {
+    return this.shieldCap();
+  }
+  /** 各来源上次获得护盾的时间（毫秒）：同源 refresh 窗口内再次 gain 收益减半。 */
+  private lastShieldGainBySource = new Map<string, number>();
+  /** 护盾获取（点数）：上限约束 + 1.2s 窗口内**同源**重复获取收益减半（反「一直冲刺无敌」）。 */
   private gainShield(amount: number, source: string): void {
     const now = this.time.now;
-    const sinceLast = now - this.lastShieldGainAt;
-    let gain = amount;
-    if (sinceLast < BALANCE.shield.refreshWindowSec * 1000) {
-      gain = Math.max(1, Math.floor(gain * 0.5));
-    }
-    this.lastShieldGainAt = now;
-    // 护盾收益是「点」，换算成整数颗电子；不足 1 颗也至少给 1 颗，避免刷盾完全无效
-    const gained = Math.max(1, Math.round(gain / CHARGE_PER_ELECTRON));
-    gameState.shieldElectrons = Math.min(this.shieldCapElectrons(), gameState.shieldElectrons + gained);
+    const last = this.lastShieldGainBySource.get(source) ?? -Infinity;
+    const halved = now - last < P.shield.refreshWindowSec * 1000;
+    this.lastShieldGainBySource.set(source, now);
+    gameState.shieldCharge = applyShieldGain(gameState.shieldCharge, this.shieldCap(), amount, halved);
     this.feedbackPop(this.player.x, this.player.y - 62, 0x34D399, 1);
     this.pulseHud('shield');
     // 护盾获得：长音有记忆点，与"护盾破裂/受伤"的短促音区分
-    this.playSfx('shield', 0.6);
+    this.playSfx('shield');
+  }
+  /** 护盾自然衰减（点/秒）：不获取即流失，与帧率解耦；上限下降后同样立即夹紧。 */
+  private decayShield(dt: number): void {
+    if (gameState.shieldCharge > 0) gameState.shieldCharge = applyShieldDecay(gameState.shieldCharge, dt);
+    gameState.shieldCharge = clampShieldToCap(gameState.shieldCharge, this.shieldCap());
   }
 
   /** 冲刺冷却 = §4.3 负载倍率 × 装备(靴子)冷却缩减。 */
   private dashCooldownSeconds(): number {
-    return BALANCE.dash.cooldownSeconds * loadDashCdMult(gameState.samples, gameState.bagCapacity) * (1 - this.gearCdReduction);
+    return P.dash.cooldownSec * loadDashCdMult(gameState.samples, gameState.bagCapacity) * (1 - this.gearCdReduction);
   }
 
   /**
@@ -3341,7 +3768,8 @@ export class GameScene extends Phaser.Scene {
    */
   private electronPressureBonus(mode: 'oxidized' | 'reduced'): number {
     const w = this.weaponMods;
-    // 压制软上限：所有加成叠加后不超过 MAX_PRESSURE_BONUS（v0.2.2：+N 颗不再线性爆炸）
+    // 2.2 软上限只作用于「伤害/电子态倍率」折算出的压制压力（v0.2.2：+N 颗不再线性爆炸）；
+    // 过载打击（overloadPressure）绕过这个 cap，但仍与 electronMult 相乘、并同样受单次 8 颗请求上限约束
     const clampPressure = (value: number): number => Math.min(GameScene.MAX_PRESSURE_BONUS, value);
     const evolutionLevels = Object.values(gameState.dyeEvolution ?? {}).reduce((sum, v) => sum + v, 0);
     const mult = this.electronState.damageMult * this.evolutionStats.damageMult * this.gearDamageMult * w.damageMult
@@ -3352,15 +3780,20 @@ export class GameScene extends Phaser.Scene {
     return clampPressure(Math.max(0, mult - 1));
   }
 
-  /** 电子压制结算：夺取（负向 delta）或注入（正向）n 颗，≥1 保底 + 小数概率。 */
+  /**
+   * 电子压制结算：夺取（负向 delta）或注入（正向）n 颗，≥1 保底 + 小数概率。
+   * @param overloadPressure 过载打击的额外压制量：绕过 MAX_PRESSURE_BONUS（2.2）cap，
+   * 但同样与 `electronMult` 相乘，并受 MAX_ELECTRON_REQUEST（单次 8 颗）上限约束。
+   */
   private applyElectronPressure(
     orbit: OrbitState,
     mode: 'oxidized' | 'reduced',
     onElectron: () => void,
-    onInertify?: () => void
+    onInertify?: () => void,
+    overloadPressure = 0
   ): void {
     // v0.2.2：软上限——单次交互最多请求 8 颗（此前叠满增益可到 15+，直接瞬杀多层怪）
-    let pressure = Math.min(GameScene.MAX_ELECTRON_REQUEST, this.electronPressureBonus(mode) * this.electronMult);
+    let pressure = Math.min(GameScene.MAX_ELECTRON_REQUEST, (this.electronPressureBonus(mode) + overloadPressure) * this.electronMult);
     while (pressure >= 1) {
       pressure -= 1;
       if (mode === 'oxidized') {
@@ -3383,7 +3816,9 @@ export class GameScene extends Phaser.Scene {
         }
       }
     }
-    if (pressure > 0 && this.rng.float() < pressure) {
+    // 不按 orbit.count 短路：保住同一 seed 下 RNG 序列与旧实现（pressure > 0 && float() < pressure）一致；
+    // 空轨道掷中后由内层 guard 早退。
+    if (rollPressureFraction(pressure, this.rng.floatFn)) {
       if (mode === 'oxidized') {
         if (orbit.count <= 0) return;
         annihilatePair(orbit);
@@ -3403,27 +3838,55 @@ export class GameScene extends Phaser.Scene {
   }
 
   /**
-   * 应用携带装备（搜打撤的「带」）：护甲换生存、核心换输出、背包换容量、靴子换机动。
-   * 每次开局重算（直接赋值而非累加），保证反复进出局不会叠加。
+   * 应用穿戴中的装备（搜打撤的「带」）：护甲换生存、核心换输出、背包换容量、靴子换机动。
+   *
+   * 派生值（背包/电荷上限）用开局快照重算，而不是在当前值上累加——
+   * 局内换装因此可以反复发生而不会叠加。`refillCharge` 只在开局为 true
+   * （保持出击回满的原语义）；换装时电荷只按新上限夹紧，不回满。
    */
-  private applyGearEffects(): void {
-    const eff = getLoadoutEffects();
+  private applyGearEffects(refillCharge = false): void {
+    const eff = aggregateGearEffects(wornGearIds(gameState.wornGear));
     this.gearDamageMult = eff.damageMult;
     this.gearSampleMult = eff.sampleMult;
     this.gearMoveSpeedPct = eff.moveSpeedPct;
     this.gearCdReduction = eff.dashCdReduce;
     this.gearMaxShield = eff.maxShield;
-    // 背包容量与「单电子电荷上限」是即时生效的派生值：扩容直接降低 §4.3 负载档位
-    gameState.bagCapacity += eff.bagCapacity;
+    gameState.bagCapacity = this.gearBaseBagCapacity + eff.bagCapacity;
     // 取舍：装备/进化的「最大生命」加值作用于**单电子电荷**（chargeCapacity）而非电子颗数。
     // 理由：电子颗数是整数、颗粒度极大（+20 点生命直接变 +1 颗电子会让小加成消失），
     // 电荷是连续值，能把 hpMult 这类百分比倍率平滑保留。算式见 computeChargeCapacity。
-    gameState.chargeCapacity = computeChargeCapacity(gameState.chargeCapacity, eff.maxEhp, this.evolutionStats.hpMult);
-    gameState.charge = gameState.chargeCapacity;
-    if (this.gearMaxShield > 0) {
-      const gained = Math.max(1, Math.round(this.gearMaxShield / CHARGE_PER_ELECTRON));
-      gameState.shieldElectrons = Math.min(gameState.shieldElectrons + gained, this.shieldCapElectrons());
-    }
+    gameState.chargeCapacity = computeChargeCapacity(this.gearBaseChargeCapacity, eff.maxEhp, this.evolutionStats.hpMult);
+    gameState.charge = refillCharge
+      ? gameState.chargeCapacity
+      : Math.min(gameState.charge, gameState.chargeCapacity);
+    // 装备/遗物只加上限、不即时补盾；上限可能变化，当前盾按新上限夹紧即可。
+    gameState.shieldCharge = clampShieldToCap(gameState.shieldCharge, this.shieldCap());
+  }
+
+  /**
+   * 祝福/事件给予的「单电子电荷上限」永久增量：同步记入基准快照，
+   * 这样局内换装重算时不会被抹掉。当前电荷由调用方按同一增量夹紧。
+   */
+  private adjustChargeCapacity(delta: number): void {
+    this.gearBaseChargeCapacity = Math.max(1, this.gearBaseChargeCapacity + delta);
+    const eff = aggregateGearEffects(wornGearIds(gameState.wornGear));
+    gameState.chargeCapacity = computeChargeCapacity(
+      this.gearBaseChargeCapacity,
+      eff.maxEhp,
+      this.evolutionStats.hpMult
+    );
+  }
+
+  /** 局内拾取/奖励得到的装备：source=loot，撤离入库、死亡丢失。 */
+  private makeLootGear(id: string): RunGearItem {
+    return { id, source: 'loot' };
+  }
+
+  /** 换装成功后重算属性并重建面板（面板 DOM 与实战数值保持同源）。 */
+  private refreshWornGear(notice?: string): void {
+    this.applyGearEffects();
+    this.buildStatusPanel();
+    if (notice) this.statusView?.setDetail(notice);
   }
 
   /** 根据激活的遗物（单个），累积效果到状态字段。 */
@@ -3437,10 +3900,8 @@ export class GameScene extends Phaser.Scene {
     for (const set of activeRelicSets(profileState.activeRelicIds)) {
       this.applySetEffect(set.effect);
     }
-    // 应用护盾上限
-    if (this.relicMaxShield > 0) {
-      gameState.shieldElectrons = Math.min(gameState.shieldElectrons, this.shieldCapElectrons());
-    }
+    // 应用护盾上限：遗物只加上限、不即时补盾；上限变化后当前盾夹紧
+    gameState.shieldCharge = clampShieldToCap(gameState.shieldCharge, this.shieldCap());
     // 应用价电子上限（+n，叠在基础 1 上；撤离充能/水池/商人按此上限恢复）
     if (this.relicMaxValence > 0) {
       gameState.maxValence += this.relicMaxValence;
@@ -3464,8 +3925,11 @@ export class GameScene extends Phaser.Scene {
       case 'dual_state_bonus': this.relicOxidizeBonus += effect.value; this.relicReduceBonus += effect.value; break;
       // 催化循环：冷却与攻速同时再进一步，形成高频循环
       case 'cycle_bonus': this.relicCdReduction += effect.value; this.relicAtkSpeedBonus += effect.value; break;
-      // 惰性护壁：反弹必定触发（纯电子体系下固定抵消 1 颗电子，与倍率无关）
-      case 'wall_bonus': this.relicThornsChance = 100; break;
+      // 惰性护壁：反弹必定触发，且反弹伤害 +50%（文案：反弹必定触发且伤害 +50%）
+      case 'wall_bonus':
+        this.relicThornsChance = 100;
+        this.relicThornsReflectPct = Math.round(this.relicThornsReflectPct * P.relic.thornsSetBonusMult);
+        break;
       // 临界反应堆：资源扩容换爆发
       case 'reactor_bonus': this.relicCritChance += effect.value; break;
     }
@@ -3485,8 +3949,9 @@ export class GameScene extends Phaser.Scene {
       case 'reduce_bonus': this.relicReduceBonus += effect.value; break;
       case 'crit_chance': this.relicCritChance += effect.value; break;
       case 'thorns':
-        // 纯电子体系下反伤固定抵消 1 颗轨道电子，只由概率决定是否触发
+        // 2026-12-12 按文案补实现：概率 × 反弹比例 都来自遗物档位（30%/50%、45%/75%、60%/100%）
         this.relicThornsChance += effect.value;
+        this.relicThornsReflectPct += effect.reflectPct ?? 0;
         break;
       case 'max_valence': this.relicMaxValence += effect.value; break;
       // 活化电极：自由电子上限
@@ -3504,7 +3969,7 @@ export class GameScene extends Phaser.Scene {
       if (!slot.dyeId) continue;
       const dye = getDye(slot.dyeId);
       if (!dye) continue;
-      const mult = DYE_SLOT_MULTIPLIERS[i] ?? 0.25;
+      const mult = DYE_SLOT_MULTIPLIERS[i] ?? P.dye.slotMultipliers[P.dye.slotMultipliers.length - 1];
       this.applyDyeEffect(dye.effectType, dye.effectValue * mult);
       // 混色染料携带的第二条效果（主/副色各贡献一份）
       if (dye.secondEffect) this.applyDyeEffect(dye.secondEffect.type, dye.secondEffect.value * mult);
@@ -3572,30 +4037,29 @@ export class GameScene extends Phaser.Scene {
    * @param sign  1=应用，-1=回退（强化前先回退旧等级，保证净增量为新等级-旧等级）
    */
   private applyBoonEffect(boon: BoonDef, level = 0, sign = 1): void {
-    const v = this.boonRarityValue(boon, level);
+    const v = boonRarityValue(boon, level);
     switch (boon.id) {
       // ===== 觉醒祝福（Boss 后 · 独立槽位）=====
       case 'sp-vitality':
         // 觉醒「生命」按「单电子电荷」加成，理由同 applyGearEffects：整数电子颗粒度太粗
-        gameState.chargeCapacity = Math.max(1, gameState.chargeCapacity + sign * 20);
+        this.adjustChargeCapacity(sign * 20);
         gameState.charge = Math.min(gameState.chargeCapacity, gameState.charge + sign * 20);
         break;
       case 'sp-awaken':
         gameState.extraBoonSlots += sign;
         break;
       case 'sp-capacity':
-        gameState.maxFreeElectrons = Math.min(6, gameState.maxFreeElectrons + sign);
+        gameState.maxFreeElectrons = Math.min(7, gameState.maxFreeElectrons + sign * 2);
         break;
       case 'sp-might':
-        this.reactionMilestoneBonus += sign * 0.08;
+        this.reactionMilestoneBonus += sign * 0.15;
         break;
       case 'sp-swift':
         this.boonMoveSpeedBonus += sign * 10;
         break;
       // ===== 氢·爆裂 (H) =====
       case 'h-atk-overload':
-        // v0.2.2 平衡：+N 颗 → N × 0.35 压制概率（而非直接 +N 颗请求）
-        this.boonExtraElectronOxidize += sign * v * GameScene.ELECTRON_TO_PRESSURE;
+        this.boonOverloadPressure += sign * v * GameScene.ELECTRON_TO_PRESSURE;
         break;
       case 'h-atk-chain':
         this.boonChainCount += sign * v;
@@ -3611,7 +4075,10 @@ export class GameScene extends Phaser.Scene {
         this.boonDetonateCount += sign * v;
         break;
       case 'h-pass-glass':
-        this.boonExtraElectronOxidize += sign * v * GameScene.ELECTRON_TO_PRESSURE;
+        // 文案承诺「氧化夺取 +{n} 颗电子」，必须给**整颗**：按 v 累加（epic=1 / mythic=2），
+        // 消费点 Math.floor((boonExtraElectronOxidize + …) * electronMult) 才能真的多夺取 v 颗。
+        // 旧实现 ×ELECTRON_TO_PRESSURE(0.35) 会被 floor 成 0，单卡不生效（2026-12-19 对齐文案修复）。
+        this.boonExtraElectronOxidize += sign * v;
         this.boonGlassCannonPenalty += sign;
         break;
       // ===== 氧·氧化 (O) =====
@@ -3644,7 +4111,7 @@ export class GameScene extends Phaser.Scene {
         this.boonLatticeBonus += sign * v;
         break;
       case 'c-sp-wall':
-        this.boonWallDuration += sign * v;
+        // 护盾墙的时长由 boonValue('c-sp-wall') 在施放处直接读取，这里不需要累计状态
         break;
       // 用花括号包住 case 体：里面的 const 属于本 case 的块级作用域，
       // 否则 switch 整个 body 共享一个词法作用域，同名 const 在别的 case
@@ -3703,12 +4170,12 @@ export class GameScene extends Phaser.Scene {
     const n = Math.floor(count);
     // 失控取消：对高储备目标单发夺取超限 → 整击取消（卫戍协议「取消而非截断」）
     if (isRunawayCancel(n, target.orbit.count, target.orbit.capacity, {
-      threshold: BALANCE.combat.runawayCancelThreshold,
-      fullRatio: BALANCE.combat.runawayFullRatio
+      threshold: P.combat.runawayCancelThreshold,
+      fullRatio: P.combat.runawayFullRatio
     })) {
       this.feedbackPop(target.view.x, target.view.y - 70, 0xFF4D6D, 2);
       this.pulseHud('danger');
-      this.playSfx('deny', 0.8);
+      this.playSfx('deny');
       emit('reaction', { type: 'runaway' });
       return;
     }
@@ -3758,12 +4225,10 @@ export class GameScene extends Phaser.Scene {
     targets.forEach((target, i) => {
       const pos = this.clampToPlayArea(this.diamondCx + (i - (n - 1) / 2) * 330, baseY, 0.82);
       const theme = ROOM_THEMES[target.type];
-      const extra = target.type === 'finalBoss' ? ' 最终决战' : target.type === 'boss' ? ' Boss' : '';
-      const layerHint = target.layer !== this.roomDef.layer ? ` · ${getLayerName(target.layer)}` : '';
       const station = createStation(this, {
         x: pos.x,
         y: pos.y,
-        title: `${theme.banner}${extra}${layerHint} [E]`,
+        title: theme.banner,
         color: theme.boundary,
         shape: 'gate',
         width: 132,
@@ -3771,12 +4236,14 @@ export class GameScene extends Phaser.Scene {
         iconSize: ROOM_ICON_SIZE * 0.7,
         // 门必须能走进去：它不是障碍，是通道。
         blocking: false,
-        // 房间图标是地物纹理（战斗地物移除后转作图标），不走 ICON_PATHS 烘焙表。
-        customIcon: (scene, ix, iy, size, tint) => scene.add.image(ix, iy, theme.icon)
+        // 房型图标是自带配色的角色级 SVG（2026-11-29 第三轮：五阶明暗梯度），
+        // 因此**不染色、不 ADD**：ADD 会把暗面压成透明、把所有面拉成同一个亮度，
+        // 五阶明暗梯度一到门上就糊成「一片发光的单色」——这正是用户说的
+        // 「颜色太单调，不像主角有深浅明暗变化」。玩家/敌人也是 NORMAL 直出。
+        // 颜色正确性仍由 roomThemeIcons 测试锁定（SVG 主轮廓 == boundary）。
+        customIcon: (scene, ix, iy, size) => scene.add.image(ix, iy, theme.icon)
           .setDisplaySize(size, size)
-          .setTint(tint)
-          .setBlendMode(Phaser.BlendModes.ADD)
-          .setAlpha(0.95),
+          .setAlpha(1),
       }, this.fxKit?.motif ?? null);
       this.roomProps.push(...station.objects);
       this.registerStation(station);
@@ -3799,20 +4266,18 @@ export class GameScene extends Phaser.Scene {
     for (let i = 0; i < this.roomDoors.length; i += 1) {
       const door = this.roomDoors[i];
       const near = Phaser.Math.Distance.Between(this.player.x, this.player.y, door.x, door.y) < 180;
-      door.station.setNear(near);
       if (near && interactPressed) {
         resetQueuedActions();
         gameState.chosenDoor = i;
         gameState.roomState = 'travel';
         this.travelTimer = 0.35;
         this.cameras.main.fadeOut(300, 10, 14, 26);
-        this.playSfx('weapon-swap', 0.6);
+        this.playSfx('weapon-swap');
         return;
       }
     }
     if (this.chest && !this.chest.opened) {
       const near = Phaser.Math.Distance.Between(this.player.x, this.player.y, this.chest.station.x, this.chest.station.y) < 150;
-      this.chest.station.setNear(near);
       if (near && interactPressed) {
         resetQueuedActions();
         this.openChest();
@@ -3821,15 +4286,9 @@ export class GameScene extends Phaser.Scene {
     }
     if (this.merchant) {
       // 货架：4 个独立可交互展台，走到跟前才亮起来，按 E 买这一格
-      // 标签每帧 setText 会重建 Text 纹理（Phaser 不做同值短路），只在数字真变了时写
-      if (this.merchantSampleCount !== gameState.coupons) {
-        this.merchantSampleCount = gameState.coupons;
-        this.merchant.title.setText(`诡商 · 持有 ${gameState.coupons} 样本`);
-      }
       for (const stand of this.merchant.stands) {
         if (stand.bought) continue;
         const near = Phaser.Math.Distance.Between(this.player.x, this.player.y, stand.station.x, stand.station.y) < 130;
-        stand.station.setNear(near);
         if (near && interactPressed) {
           resetQueuedActions();
           this.buyShopSlot(stand);
@@ -3840,7 +4299,6 @@ export class GameScene extends Phaser.Scene {
       const inv = this.merchant.investStand;
       if (inv) {
         const nearInv = Phaser.Math.Distance.Between(this.player.x, this.player.y, inv.station.x, inv.station.y) < 130;
-        inv.station.setNear(nearInv);
         if (nearInv && interactPressed) {
           resetQueuedActions();
           this.investCoupons(inv.station.x, inv.station.y, false);
@@ -3850,7 +4308,6 @@ export class GameScene extends Phaser.Scene {
     }
     if (this.instrument && !this.instrument.used) {
       const near = Phaser.Math.Distance.Between(this.player.x, this.player.y, this.instrument.view.x, this.instrument.view.y) < 150;
-      this.instrument.station.setNear(near);
       if (near && interactPressed) {
         resetQueuedActions();
         this.useInstrument();
@@ -3858,7 +4315,6 @@ export class GameScene extends Phaser.Scene {
     }
     if (this.eventTerminal && !this.eventTerminal.used) {
       const near = Phaser.Math.Distance.Between(this.player.x, this.player.y, this.eventTerminal.view.x, this.eventTerminal.view.y) < 150;
-      this.eventTerminal.station.setNear(near);
       if (near && interactPressed) {
         resetQueuedActions();
         this.openEventOverlay();
@@ -3866,13 +4322,26 @@ export class GameScene extends Phaser.Scene {
     }
     for (const station of this.dyeStations) {
       const near = Phaser.Math.Distance.Between(this.player.x, this.player.y, station.x, station.y) < 150;
-      station.station.setNear(near);
       if (near && interactPressed) {
         resetQueuedActions();
         this.absorbDye(station.dyeId);
         return;
       }
     }
+    // 世界标签统一在这里决定（用户 2026-11-28：只留名称）：
+    // 整张地图同时只显示最近的一个站名。若逐个装置独立 setNear，商店四个货架
+    // 间距只有 132px、19px 名称宽 130px+，同时点亮会叠成一团；只留最近一个，
+    // 既消除叠字，也把"靠近才知道这是什么"的节奏统一成一条规则。
+    let nearest: StationView | null = null;
+    let nearestDist = Number.POSITIVE_INFINITY;
+    for (const station of this.roomStations) {
+      const dist = Phaser.Math.Distance.Between(this.player.x, this.player.y, station.x, station.y);
+      if (dist < 190 && dist < nearestDist) {
+        nearestDist = dist;
+        nearest = station;
+      }
+    }
+    for (const station of this.roomStations) station.setNear(station === nearest);
   }
 
   /**
@@ -3912,12 +4381,10 @@ export class GameScene extends Phaser.Scene {
       if (!dye) return;
       const hex = parseInt(dye.color.replace('#', ''), 16);
       const pos = this.clampToPlayArea(this.diamondCx + (i - (n - 1) / 2) * 340, baseY);
-      const lvl = gameState.dyeEvolution[dyeId] ?? 0;
       // 染料罐：圆形台座 + 装置图标（液体面），颜色跟染料走，骨架与终端/仪器一致。
       const station = createStation(this, {
         x: pos.x, y: pos.y, shape: 'circle', color: hex,
-        title: `${dye.name} 染料 [E]`,
-        subtitle: `${dye.effect} · 进化 Lv.${lvl}→${lvl + 1}`,
+        title: dye.name,
         width: 84, height: 84, iconSize: 34,
         customIcon: (scene, x, y, size, color) => {
           const g = scene.add.graphics().setDepth(7);
@@ -3943,8 +4410,9 @@ export class GameScene extends Phaser.Scene {
     // 进化：等级 +1 → 该染料效果 +30% 基准值（colorist 式喂养）
     gameState.dyeEvolution[dyeId] = (gameState.dyeEvolution[dyeId] ?? 0) + 1;
     const lvl = gameState.dyeEvolution[dyeId];
-    this.applyDyeEffect(dye.effectType, dye.effectValue * 0.3);
-    if (dye.secondEffect) this.applyDyeEffect(dye.secondEffect.type, dye.secondEffect.value * 0.3);
+    // 吸收（而非装备）时的收益系数来自配置：P.dye.absorbGain
+    this.applyDyeEffect(dye.effectType, dye.effectValue * P.dye.absorbGain);
+    if (dye.secondEffect) this.applyDyeEffect(dye.secondEffect.type, dye.secondEffect.value * P.dye.absorbGain);
     // 主槽联动：同色则纯度随等级成长；首次吸收自动设为主染料
     if (!gameState.dyeSlots[0].dyeId) {
       gameState.dyeSlots[0].dyeId = dyeId;
@@ -3956,7 +4424,7 @@ export class GameScene extends Phaser.Scene {
     }
     this.feedbackPop(this.player.x, this.player.y - 78, this.cssHex(dye.color), 1);
     emit('dye', { name: dye.name + '（进化 Lv.' + lvl + '）' });
-    this.playSfx('pickup', 0.9);
+    this.playSfx('pickup');
     this.playTone(880, 0.14, 'sine', 0.06);
     const picked = new Set(this.dyeStations.map((s) => s.station));
     this.roomStations = this.roomStations.filter((s) => !picked.has(s));
@@ -3986,7 +4454,7 @@ export class GameScene extends Phaser.Scene {
     if (!slot.dyeId) return;
     const dye = getDye(slot.dyeId);
     if (!dye) return;
-    const mult = DYE_SLOT_MULTIPLIERS[slotIndex] ?? 0.25;
+    const mult = DYE_SLOT_MULTIPLIERS[slotIndex] ?? P.dye.slotMultipliers[P.dye.slotMultipliers.length - 1];
     this.applyDyeEffect(dye.effectType, dye.effectValue * mult * sign);
     if (dye.secondEffect) this.applyDyeEffect(dye.secondEffect.type, dye.secondEffect.value * mult * sign);
   }
@@ -4005,7 +4473,7 @@ export class GameScene extends Phaser.Scene {
     // 统一装置语言：台座 + 四角刻度 + 图标 + 状态灯（见 src/game/visual/Stations.ts）
     const station = createStation(this, {
       x: pos.x, y: pos.y, icon: 'terminal', tone: 'cyan',
-      title: '实验日志 [E]', subtitle: '未知事件', width: 96, height: 96, iconSize: 32,
+      title: '实验日志', width: 96, height: 96, iconSize: 32,
     }, this.fxKit?.motif ?? null);
     this.roomProps.push(...station.objects);
     this.registerStation(station);
@@ -4021,51 +4489,51 @@ export class GameScene extends Phaser.Scene {
     this.eventResolved = false;
     this.activeEvent = def;
 
-    const overlay = document.getElementById('event-overlay');
-    const title = document.getElementById('event-title');
-    const flavor = document.getElementById('event-flavor');
-    const list = document.getElementById('event-options');
-    const foot = document.getElementById('event-foot');
-    const result = document.getElementById('event-result');
     // 事件面板同样先睡主循环再填内容（入场动画起始帧不能被世界重绘抢走）。
     sleepRenderGate();
-    if (!overlay || !list || !title || !flavor || !foot || !result) {
+    const overlay = document.getElementById('event-overlay');
+    if (!overlay) {
       this.eventOverlayActive = false;
       this.activeEvent = null;
       return;
     }
 
-    title.textContent = def.title;
-    flavor.textContent = def.flavor;
-    result.textContent = '';
-    // 移动端没有键盘，提示语不能再以按键为主； Esc/数字键只是桌面端的快捷方式
-    foot.textContent = '点击选项 · 按 Esc 或「离开」关闭';
-    list.innerHTML = '';
-
+    // 内容交给视图（src/ui/eventPanelView.ts）：骨架建一次、选项按 key 复用，
+    // 每次打开只 patch 变了的字段。视图内部只有一层委托监听，不再给按钮逐个挂 onclick。
+    if (!this.eventView) {
+      this.eventView = new EventPanelView(overlay, {
+        onChoose: (index) => {
+          const opt = this.activeEvent?.options[index];
+          // 置灰项不回调是视图的保证；这里再兜一层，activeEvent 可能在淡出途中被清空
+          if (opt) this.chooseEventOption(opt);
+        },
+        // closeEventOverlay 内部已经播过 release，按钮不再重复播
+        onClose: () => this.closeEventOverlay()
+      });
+    }
     const ctx = this.eventContext();
-    def.options.forEach((opt, i) => {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'event-option';
-      btn.dataset.key = String(i + 1);
-      btn.disabled = !optionAvailable(opt, ctx);
-      const label = document.createElement('span');
-      label.className = 'event-option-label';
-      label.textContent = opt.label;
-      btn.appendChild(label);
-      if (opt.hint) {
-        const hint = document.createElement('span');
-        hint.className = 'event-option-hint';
-        hint.textContent = opt.hint;
-        btn.appendChild(hint);
-      }
-      btn.onclick = () => this.chooseEventOption(opt);
-      list.appendChild(btn);
+    this.eventView.update({
+      title: def.title,
+      flavor: def.flavor,
+      // 移动端没有键盘，提示语不能再以按键为主； Esc/数字键只是桌面端的快捷方式
+      foot: '点击选项 · 按 Esc 或「离开」关闭',
+      result: '',
+      options: def.options.map((opt, i) => ({
+        key: String(i + 1),
+        index: i,
+        label: opt.label,
+        hint: opt.hint ?? null,
+        disabled: !optionAvailable(opt, ctx)
+      }))
     });
 
     overlay.classList.add('show');
     overlay.classList.remove('fade-out');
-    this.playSfx('panel-open', 0.6);
+    // 淡出途中重开：清掉残留的 cr-out-fade，否则门控判「已关」、主循环不休眠。
+    clearMotion(overlay);
+    // 事件面板（.event-panel 的 cr-pop-in）同样需要显式重启，否则只有首次打开有过渡。
+    restartStaticAnimations(overlay);
+    this.playSfx('panel-open');
 
     // 数字键选择：与祝福面板共用肌肉记忆
     this.eventKeyHandler = (ev: KeyboardEvent) => {
@@ -4079,13 +4547,6 @@ export class GameScene extends Phaser.Scene {
       this.chooseEventOption(opt);
     };
     window.addEventListener('keydown', this.eventKeyHandler);
-    // 移动端出口：面板无 Esc 键可依，必须有一个可点的关闭按钮。
-    // 关闭时播 release（松手/退出），与 collapse（收起大面板）区分。
-    const closeBtn = document.getElementById('event-close');
-    if (closeBtn) closeBtn.onclick = () => {
-      this.playSfx('release', 0.5);
-      this.closeEventOverlay();
-    };
   }
 
   /** 结算一个选项：把 resolve 的纯增量落到 gameState 上。 */
@@ -4095,14 +4556,8 @@ export class GameScene extends Phaser.Scene {
       this.applyEventOutcome(outcome);
       this.eventResolved = true;
       this.recordEventSeen(this.activeEvent.id);
-      const result = document.getElementById('event-result');
-      if (result) result.textContent = outcome.text;
-      const foot = document.getElementById('event-foot');
-      if (foot) foot.textContent = '按 E 或 Esc 离开';
-      // 结算后禁用全部按钮，避免同一次面板重复拿收益
-      document.querySelectorAll('#event-options .event-option').forEach((b) => {
-        (b as HTMLButtonElement).disabled = true;
-      });
+      // 结算后禁用全部选项，避免同一次面板重复拿收益（结果/底部文案一并交给视图）
+      this.eventView?.settle(outcome.text, '按 E 或 Esc 离开');
       if (this.eventTerminal) this.eventTerminal.used = true;
     }
   }
@@ -4119,7 +4574,7 @@ export class GameScene extends Phaser.Scene {
       this.feedbackPop(p.x, p.y - 96, o.charge > 0 ? 0x5CFFB1 : 0xFF5C7A, 1);
       this.pulseHud('ehp');
     }
-    if (o.chargeCapacity) gameState.chargeCapacity = Math.max(1, gameState.chargeCapacity + o.chargeCapacity);
+    if (o.chargeCapacity) this.adjustChargeCapacity(o.chargeCapacity);
     if (o.temperature) {
       gameState.temperature = Phaser.Math.Clamp(gameState.temperature + o.temperature, 0, 100);
       this.feedbackPop(p.x, p.y - 62, 0xFF8A4C, 1);
@@ -4136,9 +4591,10 @@ export class GameScene extends Phaser.Scene {
       target.purity = empty ? 1 : 0.25;
       this.feedbackPop(p.x, p.y - 30, 0xF5D0FE, 1);
     }
-    // 「卖掉一件装备」：只摘出携带列表，仓库（局外）不动
+    // 「卖掉一件装备」：移出携带列表并登记处置；结算时 loadout 来源扣仓库副本
     if (o.flags?.includes('sold-gear') && gameState.carriedGear.length > 0) {
-      gameState.carriedGear.shift();
+      const sold = gameState.carriedGear.shift();
+      if (sold) gameState.disposedGear.push(sold);
       this.feedbackPop(p.x, p.y - 30, 0xFF5C7A, 1);
     }
     // 「烧掉一个祝福」：摘掉等级最低的那个，槽位空出来
@@ -4152,14 +4608,15 @@ export class GameScene extends Phaser.Scene {
     }
     // 「借债」：结算时少带一件战利品，用撤离结算兑现（见撤离分支）
     if (o.flags?.includes('debt-carry') && gameState.carriedGear.length > 0) {
-      gameState.carriedGear.pop();
+      const debt = gameState.carriedGear.pop();
+      if (debt) gameState.disposedGear.push(debt);
       this.feedbackPop(p.x, p.y - 30, 0xFF5C7A, 1);
     }
     // 「样本盗窃」的代价：抬高下一战敌人血量
     if (o.nextCombatHpMult) this.nextCombatHpMult = Math.max(this.nextCombatHpMult, o.nextCombatHpMult);
     // 「以身试药」的收益：本局伤害加成
     if (o.flags?.includes('trial-buff')) this.runDamageBonus += 0.12;
-    this.playSfx('pickup', 0.9);
+    this.playSfx('pickup');
   }
 
   private recordEventSeen(id: string): void {
@@ -4174,13 +4631,11 @@ export class GameScene extends Phaser.Scene {
       window.removeEventListener('keydown', this.eventKeyHandler);
       this.eventKeyHandler = null;
     }
-    const closeBtn = document.getElementById('event-close');
-    if (closeBtn) closeBtn.onclick = null;
-    this.playSfx('release', 0.45);
+    this.playSfx('release');
     const overlay = document.getElementById('event-overlay');
     if (overlay) {
       overlay.classList.add('fade-out');
-      void playOut(overlay, 'fade').then(() => overlay.classList.remove('show', 'fade-out'));
+      void playOut(overlay, 'fade').then(() => overlay.classList.remove('show', 'fade-out', 'cr-out-fade'));
     }
   }
 
@@ -4194,7 +4649,7 @@ export class GameScene extends Phaser.Scene {
     // 玩家读作「按了没反应」（用户 2026-11-01 截图里那个停住的仪器）。
     this.feedbackPop(view.x, view.y, 0x67e8f9, 1);
     this.pulseHud('sample');
-    this.playSfx('pickup', 0.7);
+    this.playSfx('pickup');
     const dying = station.objects;
     dying.forEach((o) => this.ephemeralFx(o as Phaser.GameObjects.GameObject & { active: boolean; destroy: () => unknown }, 320 + 200));
     this.tweens.add({
@@ -4213,96 +4668,17 @@ export class GameScene extends Phaser.Scene {
     const offer = this.roomDef.instrument;
     if (!offer) return;
     const pos = this.clampToPlayArea(this.diamondCx, this.diamondCy - 500);
-    // `offer.icon` 是图标 id（burner/still/electrolytic…）。仪器图标沿用本类里的
-    // Graphics 矢量绘制（见 drawInstrumentIcon），装置骨架交给 Stations 统一。
-    const iconColor = offer.icon === 'burner' ? 0xff6b35
-      : offer.icon === 'icebath' ? 0x4ecdc4
-      : offer.icon === 'still' ? 0xc084fc
-      : offer.icon === 'electrolytic' ? 0xfde047
-      : 0x5cffb1;
+    // `offer.icon` 是 `ICON_PATHS` 的 key（burner/still/electrolytic…），颜色同理只取一处，
+    // 图标本体走与房间图标同一套烘焙勾线纹理（Stations 的 icon 路径）。
+    const iconColor = INSTRUMENT_ICON_COLOR[offer.icon] ?? 0x5cffb1;
     const station = createStation(this, {
       x: pos.x, y: pos.y, tone: 'rose', color: iconColor,
-      title: `${offer.name} [E]`, subtitle: offer.desc,
-      width: 110, height: 82, iconSize: INSTRUMENT_ICON_SIZE,
-      customIcon: (scene, x, y, _size, color) => {
-        const g = scene.add.graphics().setDepth(7).setPosition(x, y);
-        this.drawInstrumentIcon(g, offer.icon, color);
-        return g;
-      },
+      title: offer.name,
+      width: 110, height: 82, iconSize: INSTRUMENT_ICON_SIZE, icon: offer.icon,
     }, this.fxKit?.motif ?? null);
     this.roomProps.push(...station.objects);
     this.registerStation(station);
     this.instrument = { view: station.view, label: station.label, offer, used: false, station };
-  }
-
-  /** 绘制仪器图标（SVG 风格矢量图形，不使用 emoji）。 */
-  private drawInstrumentIcon(g: Phaser.GameObjects.Graphics, iconId: string, color: number): void {
-    const s = INSTRUMENT_ICON_SIZE;
-    const r = s / 2;
-    const dark = Phaser.Display.Color.GetColor(
-      Math.max(0, (color >> 16) - 40), Math.max(0, ((color >> 8) & 0xff) - 40), Math.max(0, (color & 0xff) - 40));
-    g.lineStyle(2.5, color, 1);
-    g.fillStyle(color, 1);
-    if (iconId === 'burner') {
-      // 火焰：三层渐变状外轮廓
-      g.fillCircle(0, -6, r * 0.55);
-      g.fillCircle(-r * 0.42, 2, r * 0.45);
-      g.fillCircle(r * 0.42, 2, r * 0.45);
-      g.fillCircle(0, 10, r * 0.5);
-      g.lineStyle(2, color, 0.9);
-      g.strokeCircle(0, -2, r * 0.55);
-    } else if (iconId === 'icebath') {
-      // 冰晶：六角雪花
-      g.lineStyle(2.5, color, 1);
-      for (let i = 0; i < 6; i += 1) {
-        const a = (i * Math.PI) / 3;
-        g.lineBetween(0, 0, Math.cos(a) * r, Math.sin(a) * r);
-        g.lineBetween(Math.cos(a) * r, Math.sin(a) * r, Math.cos(a) * r * 1.45, Math.sin(a) * r * 1.45);
-      }
-      g.fillCircle(0, 0, r * 0.3);
-    } else if (iconId === 'still') {
-      // 蒸馏烧瓶：圆底 + 颈管
-      g.fillCircle(0, 4, r * 0.62);
-      g.fillRect(-r * 0.22, -r * 0.6, r * 0.44, r * 0.62);
-      g.lineStyle(2.5, color, 1);
-      g.strokeCircle(0, 4, r * 0.62);
-      g.strokeRect(-r * 0.22, -r * 0.6, r * 0.44, r * 0.62);
-    } else if (iconId === 'electrolytic') {
-      // 电池：外框 + 正负极
-      g.fillRect(-r * 0.75, -r * 0.5, r * 1.5, r);
-      g.fillRect(-r * 0.35, -r * 0.85, r * 0.7, r * 0.1);
-      g.fillRect(-r * 0.35, r * 0.75, r * 0.7, r * 0.1);
-      g.lineStyle(2.5, color, 1);
-      g.strokeRect(-r * 0.75, -r * 0.5, r * 1.5, r);
-    } else {
-      // reactor：原子核 + 电子轨道（两个倾斜椭圆模拟轨道，避免 Graphics.rotate）
-      g.fillCircle(0, 0, r * 0.32);
-      g.lineStyle(2, color, 0.85);
-      g.strokeCircle(0, 0, r * 0.62);
-      g.strokeCircle(0, 0, r * 0.9);
-      // 椭圆轨道：倾斜 ±30°。
-      // 注意：Phaser 的 `strokeEllipse(x, y, width, height, smoothness)` 第 5 个参数是
-      // **采样点数**，不是旋转角。此前误把角度传进去——负角度会让 GetPoints 循环
-      // 一次都不执行、返回空数组，`strokePoints` 读 `points[0].x` 直接抛 TypeError。
-      // 这个异常发生在 `update()` 里，会打断 Phaser 的 RAF 链，整个游戏卡死
-      // （用户 m05864「进入事件房卡死」：只有抽到「核反应堆」这台仪器时触发）。
-      // 所以轨道点自己算：把椭圆参数点按角度旋转后交给 strokePoints。
-      for (const tilt of [Math.PI / 6, -Math.PI / 6]) {
-        const cos = Math.cos(tilt);
-        const sin = Math.sin(tilt);
-        const orbit: Phaser.Math.Vector2[] = [];
-        for (let i = 0; i < 32; i += 1) {
-          const a = (i / 32) * Math.PI * 2;
-          const px = Math.cos(a) * r * 0.62;
-          const py = Math.sin(a) * r * 0.21;
-          orbit.push(new Phaser.Math.Vector2(px * cos - py * sin, px * sin + py * cos));
-        }
-        g.strokePoints(orbit, true, true);
-      }
-    }
-    // 边框描边增强辨识度
-    g.lineStyle(1.5, dark, 0.35);
-    g.strokeCircle(0, 0, r * 1.05);
   }
 
   /** 使用仪器：结算温度/样本/还原充能，然后销毁装置。 */
@@ -4327,7 +4703,7 @@ export class GameScene extends Phaser.Scene {
       this.pulseHud('electron');
       this.spawnElectronFlow(this.player.x + 60, this.player.y - 40, this.player.x, this.player.y, 0x5cffb1, 6);
     }
-    this.playSfx('pickup', 0.9);
+    this.playSfx('pickup');
     if (offer.samples > 0) emit('treasure', { kind: 'samples', amount: offer.samples });
     const { view, label } = this.instrument;
     this.ephemeralFx(view, 260 + 200);
@@ -4347,7 +4723,7 @@ export class GameScene extends Phaser.Scene {
     const station = createStation(this, {
       x: pos.x,
       y: pos.y,
-      title: '宝箱 [E]',
+      title: '宝箱',
       tone: 'gold',
       shape: 'crate',
       width: 104,
@@ -4365,7 +4741,7 @@ export class GameScene extends Phaser.Scene {
     // 环绕金色微尘
     this.fxKit?.motif.riseDust(
       (_i, offsetX) => {
-        const spark = this.add.circle(pos.x + offsetX, pos.y + this.rng.between(-16, 20), 2, 0xffe9a3, 0.8)
+        const spark = this.add.circle(pos.x + offsetX, pos.y + this.fxRng.between(-16, 20), 2, 0xffe9a3, 0.8)
           .setBlendMode(Phaser.BlendModes.ADD).setDepth(7);
         this.roomProps.push(spark);
         return spark;
@@ -4376,9 +4752,11 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** Hades 风格：房间清空后刷新祝福光团，玩家走近按 E 拾取后弹出选择 UI */
-  private spawnBoonPickup(choices: BoonDef[], special = false): void {
+  private spawnBoonPickup(choices: BoonDef[], awakened: boolean): void {
+    // 空池守卫：没有可选卡就不生成光团（调用方负责恢复出口计时，见 spawnPendingBoon）。
+    if (choices.length === 0) return;
     const firstSchool = choices[0].school;
-    const school = special ? { primary: 0xfde047, light: '#FDE047' } : SCHOOL_COLORS[firstSchool];
+    const school = awakened ? { primary: 0xfde047, light: '#FDE047' } : SCHOOL_COLORS[firstSchool];
     const pos = this.clampToPlayArea(this.diamondCx + (this.rng.float() - 0.5) * 200, this.diamondCy - 200);
 
     // 祝福拾取点：改用专属几何图标（boon-pickup.svg，六边容器 + 上升光柱 + 菱形核），
@@ -4412,8 +4790,8 @@ export class GameScene extends Phaser.Scene {
     this.roomProps.push(beam);
 
     // 提示文字
-    const label = this.add.text(pos.x, pos.y - 60, special ? '觉醒祝福 [E]' : '祝福 [E]', {
-      color: school.light, fontFamily: FONT_STACK, fontSize: special ? '18px' : '16px'
+    const label = this.add.text(pos.x, pos.y - 60, awakened ? '觉醒祝福' : '祝福', {
+      color: school.light, fontFamily: FONT_STACK, fontSize: awakened ? '18px' : '16px'
     }).setOrigin(0.5).setDepth(13).setAlpha(0);
     this.roomProps.push(label);
 
@@ -4455,8 +4833,8 @@ export class GameScene extends Phaser.Scene {
     this.boonPickup = null;
 
     // 播放音效
-    this.playSfx('panel-open', 0.8);
-    this.playSfx('pickup', 0.7);
+    this.playSfx('panel-open');
+    this.playSfx('pickup');
 
     // 延迟弹出选择 UI
     this.time.delayedCall(300, () => this.showUpgradeSelection());
@@ -4473,7 +4851,6 @@ export class GameScene extends Phaser.Scene {
       x: pos.x,
       y: pos.y,
       title: '恢复水池',
-      subtitle: '接触恢复 HP · 降温',
       color: 0x34d399,
       shape: 'basin',
       width: 220,
@@ -4492,7 +4869,7 @@ export class GameScene extends Phaser.Scene {
       loop: true,
       callback: () => {
         if (!station.view.active) return;
-        this.shatterAt(pos.x + this.rng.between(-26, 26), pos.y + this.rng.between(-8, 8), 0x34d399, 4, {
+        this.shatterAt(pos.x + this.fxRng.between(-26, 26), pos.y + this.fxRng.between(-8, 8), 0x34d399, 4, {
           size: 42,
           life: 0.85,
           speed: 0.9,
@@ -4522,7 +4899,7 @@ export class GameScene extends Phaser.Scene {
           this.tweens.add({ targets: flash, scale: { from: 0.5, to: 2.5 }, alpha: 0, duration: 600, onComplete: () => flash.destroy() });
           // 抽干：构件转灰，副标改「已使用」
           station.setUsed(true);
-          station.label.setText('恢复水池\n已使用');
+          station.label.setText('恢复水池 · 已使用');
         }
       }
     });
@@ -4533,13 +4910,13 @@ export class GameScene extends Phaser.Scene {
     this.chest.opened = true;
     // 开启后整台构件转灰（与装置「已使用」同一语言），标签改文案而不是靠透明度区分
     this.chest.station.setUsed(true);
-    this.chest.station.label.setText('已开启');
+    this.chest.station.label.setText('宝箱 · 已开启');
     const reward = this.chest.reward;
     const x = this.chest.station.x;
     const y = this.chest.station.y;
     this.shatterAt(x, y, 0xfde047, 16, { size: 82, life: 0.5, speed: 2.8, up: 0.7 });
     this.cameraShake(60, 0.002);
-    this.playSfx('click', 0.8);
+    this.playSfx('click-panel');
     this.applyReward(reward, '宝箱');
     // 宝箱是局内最大的稳定样本来源，值得专门绕路去开
     this.grantCoupons(couponsForChest(), '宝箱');
@@ -4550,14 +4927,28 @@ export class GameScene extends Phaser.Scene {
   /**
    * 获得一件装备战利品（搜打撤的「搜」）：
    * 暂存于 gameState.carriedGear，撤离成功才写入局外仓库，死亡则丢失。
+   * 返回是否真的拿下——携带格满时拒绝，掉落物不能被凭空吞掉。
    */
-  private gainGearLoot(id: string, x: number, y: number): void {
+  private gainGearLoot(id: string, x: number, y: number): boolean {
     const def = getGear(id);
-    if (!def) return;
-    gameState.carriedGear.push(id);
+    if (!def) return false;
+    if (!hasCarriedGearRoom(gameState.carriedGear)) return false;
+    gameState.carriedGear.push(this.makeLootGear(id));
     this.feedbackPop(x, y - 30, this.cssHex(GEAR_RARITY_META[def.rarity].color), 1);
-    this.playSfx('upgrade', 0.8);
+    this.playSfx('upgrade');
     this.playTone(1320, 0.08, 'sine', 0.05);
+    return true;
+  }
+
+  /**
+   * 背包已满的提示节流：掉落物在磁吸半径内时每帧都会尝试拾取，
+   * 同一件掉落物在冷却窗口内只提示一次，避免 60 次/秒的粒子与提示音冲刷。
+   */
+  private announceGearDropDenied(drop: { x: number; y: number; deniedAt?: number }, now: number): void {
+    if (drop.deniedAt !== undefined && now - drop.deniedAt < GEAR_DROP_DENIED_COOLDOWN_MS) return;
+    drop.deniedAt = now;
+    this.feedbackPop(drop.x, drop.y - 30, 0xFF5C7A, 1);
+    this.playTone(160, 0.1, 'square', 0.08);
   }
 
   /** 生成地面装备掉落：稀有度光柱 + 底部光环 + 浮动图标，玩家靠近磁吸拾取。 */
@@ -4572,7 +4963,7 @@ export class GameScene extends Phaser.Scene {
       .setOrigin(0.5, 1)
       .setBlendMode(Phaser.BlendModes.ADD)
       .setDepth(7);
-    this.tweens.add({ targets: beam, alpha: { from: 0.08, to: 0.22 }, scaleX: { from: 0.85, to: 1.12 }, duration: 900 + this.rng.float() * 400, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
+    this.tweens.add({ targets: beam, alpha: { from: 0.08, to: 0.22 }, scaleX: { from: 0.85, to: 1.12 }, duration: 900 + this.fxRng.float() * 400, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
     const halo = this.add.arc(pos.x, pos.y, 26, rarityHex, 0.25)
       .setStrokeStyle(2.5, rarityHex, 0.9)
       .setBlendMode(Phaser.BlendModes.ADD)
@@ -4590,7 +4981,7 @@ export class GameScene extends Phaser.Scene {
       // 烘焙层缺失时的兜底：实心方块占位（至少指示「这里有东西」）
       : this.add.rectangle(pos.x, pos.y - 30, 18, 18, rarityHex, 0.9).setDepth(8);
     this.gearDrops.push({ beam, halo, icon, def, x: pos.x, y: pos.y });
-    this.playSfx('toggle', 0.5);
+    this.playSfx('toggle');
   }
 
   /** 地面装备更新：磁吸 + 拾取（与自由电子同一套手感参数）。 */
@@ -4609,7 +5000,10 @@ export class GameScene extends Phaser.Scene {
       drop.halo.setPosition(drop.x, drop.y);
       drop.icon.setPosition(drop.x, drop.y - 30 - bob);
       if (dist >= 52) return true;
-      this.gainGearLoot(drop.def.id, drop.x, drop.y);
+      if (!this.gainGearLoot(drop.def.id, drop.x, drop.y)) {
+        this.announceGearDropDenied(drop, this.time.now);
+        return true;
+      }
       const pop = this.ephemeralFx(this.add.circle(drop.x, drop.y, 24, parseInt(GEAR_RARITY_META[drop.def.rarity].color.slice(1), 16), 0.4)
         .setBlendMode(Phaser.BlendModes.ADD).setDepth(90), 260 + 200);
       this.tweens.add({ targets: pop, scale: 2.4, alpha: 0, duration: 260, onComplete: () => pop.destroy() });
@@ -4649,7 +5043,7 @@ export class GameScene extends Phaser.Scene {
     const station = createStation(this, {
       x: pos.x,
       y: pos.y,
-      title: `诡商 · 持有 ${gameState.coupons} 样本`,
+      title: '诡商',
       color: 0xa78bfa,
       shape: 'stall',
       width: 128,
@@ -4692,7 +5086,7 @@ export class GameScene extends Phaser.Scene {
     const investStation = createStation(this, {
       x: ip.x,
       y: ip.y,
-      title: '定向投资\n[E] 投入 1 样本',
+      title: '定向投资 · 1',
       color: 0xb07cff,
       shape: 'plinth',
       width: 120,
@@ -4703,13 +5097,12 @@ export class GameScene extends Phaser.Scene {
     }, this.fxKit?.motif ?? null);
     this.roomProps.push(...investStation.objects);
     this.registerStation(investStation);
-    this.merchant = { station, title: station.label, stands, investStand: { station: investStation } };
-    this.merchantSampleCount = -1;   // 强制首帧把动态标题写进构件标签
+    this.merchant = { station, stands, investStand: { station: investStation } };
   }
 
-  /** 货架文案：价格必须一眼可见且能心算（定价全是 5 的倍数，见 data/shop.ts）。 */
+  /** 货架文案：只留名称 + 价格数字（价格必须一眼可见且能心算，定价全是 5 的倍数）。 */
   private shopSlotText(slot: ShopSlot): string {
-    return `${slot.name}\n${slot.price} 样本\n[E] 购买`;
+    return `${slot.name} · ${slot.price}`;
   }
 
   /** 买下货架上的一件商品：扣样本 → 应用效果 → 标记已购。 */
@@ -4722,12 +5115,19 @@ export class GameScene extends Phaser.Scene {
       this.playTone(160, 0.1, 'square', 0.08);
       return;
     }
+    // 携带格是固定件数上限：满 8 件时不扣样本、不标记已购，货架保持可再来一次
+    if (slot.kind === 'gear' && !hasCarriedGearRoom(gameState.carriedGear)) {
+      this.feedbackPop(stand.station.x, stand.station.y - 60, 0xFF5C7A, 1);
+      this.pulseHud('sample');
+      this.playTone(160, 0.1, 'square', 0.08);
+      return;
+    }
     gameState.coupons = spendCoupons(gameState.coupons, slot.price);
     stand.bought = true;
     stand.station.setUsed(true);
-    stand.station.label.setText(`${slot.name}\n已购出`);
+    stand.station.label.setText(`${slot.name} · 已购出`);
     this.applyShopSlot(slot, stand.station.x, stand.station.y);
-    this.playSfx('click', 0.8);
+    this.playSfx('click-panel');
     this.cameraShake(40, 0.0015);
   }
 
@@ -4752,7 +5152,7 @@ export class GameScene extends Phaser.Scene {
     //（T14 复盘：此前当场入账 + 撤离再入账，同一笔被记两遍）。
     const plan = planInvestment(
       { coupons: gameState.coupons, investedThisRun: gameState.investedThisRun },
-      BALANCE.economy2.investUnit,
+      P.merchant.investUnit,
       all
     );
     if (plan.spend <= 0) {
@@ -4769,7 +5169,7 @@ export class GameScene extends Phaser.Scene {
       : '（图鉴已全解锁）';
     this.feedbackPop(x, y - 70, 0xB07CFF, 1);
     this.pulseHud('sample');
-    this.playSfx('upgrade', 0.7);
+    this.playSfx('upgrade');
   }
 
   /** 把货架商品的载荷落到 gameState 上（每个 kind 的效果都映射到既有状态字段）。 */
@@ -4778,7 +5178,7 @@ export class GameScene extends Phaser.Scene {
       case 'supply': {
         const code = Number(slot.payload);
         if (code === 1) {
-          gameState.maxFreeElectrons = Math.min(6, gameState.maxFreeElectrons + 1);
+          gameState.maxFreeElectrons = Math.min(7, gameState.maxFreeElectrons + 1);
           gainFreeElectrons(1);
           this.feedbackPop(x, y - 80, 0x67E8F9, 1);
           this.pulseHud('electron');
@@ -4791,6 +5191,8 @@ export class GameScene extends Phaser.Scene {
           this.feedbackPop(x, y - 80, 0x5CFFB1, 1);
           this.pulseHud('temperature');
         } else {
+          // 容量类事件奖励也落在基准快照上，换装重算时不会被抹掉
+          this.gearBaseBagCapacity += 1;
           gameState.bagCapacity += 1;
           const load = describeLoad(gameState.samples, gameState.bagCapacity);
           this.feedbackPop(x, y - 80, 0xFDE047, 1);
@@ -4798,7 +5200,7 @@ export class GameScene extends Phaser.Scene {
         break;
       }
       case 'gear': {
-        gameState.carriedGear.push(String(slot.payload));
+        gameState.carriedGear.push(this.makeLootGear(String(slot.payload)));
         this.feedbackPop(x, y - 80, 0xFDE047, 1);
         break;
       }
@@ -4822,7 +5224,6 @@ export class GameScene extends Phaser.Scene {
         break;
       }
     }
-    if (this.merchant) this.merchant.title.setText(`诡商 · 持有 ${gameState.coupons} 样本`);
   }
 
   /** '#RRGGBB' / '#RGB' → 0xRRGGBB；粒子 tint 只接受数字，用于把原先传 CSS 色的调用点接过来。 */
@@ -4922,6 +5323,10 @@ export class GameScene extends Phaser.Scene {
       this.extractionText.destroy();
       this.extractionText = null;
     }
+    if (this.extractionIcon) {
+      this.extractionIcon.destroy();
+      this.extractionIcon = null;
+    }
     this.enemies.forEach((enemy) => {
       enemy.view.destroy();
       enemy.aura?.destroy();
@@ -4979,8 +5384,8 @@ export class GameScene extends Phaser.Scene {
     // 撤离立柱的 Graphics 在 roomProps 里，一并失去引用：置空避免后续 paintExtractionBeacon
     // 对着已销毁对象 clear/draw（换房后 refreshExtractionDef 仍可能被调用）。
     this.extractBeacon = null;
+    this.extractGlow = null;
     this.pendingSpawns = 0;
-    this.roomClearRewardGiven = false;
     this.extractionEnabled = false;
   }
 
@@ -5047,7 +5452,7 @@ export class GameScene extends Phaser.Scene {
     if (gameState.weaponSwitchCd > 0) return;
     gameState.weaponSwitchCd = 0.35;
     gameState.currentWeapon = gameState.currentWeapon === 'platinum-knife' ? 'reaction-cannon' : 'platinum-knife';
-    this.playSfx('weapon-swap', 0.7);
+    this.playSfx('weapon-swap');
     const flash = this.ephemeralFx(this.add.circle(this.player.x, this.player.y, 40, 0xffffff, 0.35)
       .setBlendMode(Phaser.BlendModes.ADD).setDepth(100), 250 + 200);
     this.tweens.add({ targets: flash, alpha: 0, scale: 2, duration: 250, onComplete: () => flash.destroy() });
@@ -5061,7 +5466,7 @@ export class GameScene extends Phaser.Scene {
     // 祝福「催化加速」+ 遗物「催化剂碎片(冷却) / 共价键手套(攻速)」+ 装备(靴子) + §2.1 还原态（自由电子冷却缩减）
     const speedPct = Math.min(80, this.boonCdReduction + this.relicCdReduction + this.relicAtkSpeedBonus + this.electronState.cdReduction + this.gearCdReduction * 100);
     // 用户 m18021 第 3 条：攻击 CD 的唯一来源是 balance 表 —— weapon.cooldown 已由
-    // BALANCE.combat.baseAttackInterval × weaponCooldownMult[type] 推出（见 weapons.ts）。
+    // P.combat.baseAttackIntervalSec × weaponCooldownMult[type] 推出（见 weapons.ts）。
     this.attackTimer = weapon.cooldown * (1 - speedPct / 100) * wmods.cooldownMult;
     // §2.1 氧化态（失去价电子提升出伤） × §7 武器等级/形态 × 攻/防模式倾向 × 装备(核心)
     const modeMult = gameState.mode === 'oxidized' ? wmods.oxidizeMult : wmods.reduceMult;
@@ -5216,7 +5621,7 @@ export class GameScene extends Phaser.Scene {
     // 蓄力完成的瞬间音（一次），语义同 Chemic budong=射线蓄力完成
     if (!this.chargePulseSounded) {
       this.chargePulseSounded = true;
-      this.playSfx('charge', 0.8);
+      this.playSfx('charge');
     }
     const pulse = Math.sin(this.time.now * 0.012) * 0.5 + 0.5;
     fx.outer.setAlpha(0.7 + pulse * 0.3)
@@ -5278,15 +5683,15 @@ export class GameScene extends Phaser.Scene {
         this.specialDenyHintTimer = 0.9;
         this.feedbackPop(this.player.x, this.player.y - 88, 0x94A3B8, 1);
         this.pulseHud('electron');
-        this.playSfx('deny', 0.5);
+        this.playSfx('deny');
         this.playTone(200, 0.05, 'sine', 0.03);
       }
       return;
     }
-    // 消耗自由电子强化特殊攻击（单次上限 BALANCE.combat.specialMaxConsume）：
+    // 消耗自由电子强化特殊攻击（单次上限 P.combat.specialMaxConsume）：
     // 伤害 +25%/颗；氧化态下每颗使命中额外夺取 1 颗电子
     // 重击：从这里开始，本次攻击的命中定格走 0.16（见 applyFeedback）
-    const consumed = Math.min(gameState.freeElectrons, BALANCE.combat.specialMaxConsume);
+    const consumed = Math.min(gameState.freeElectrons, P.combat.specialMaxConsume);
     gameState.freeElectrons -= consumed;
     if (consumed > 0) {
       this.feedbackElectron(this.player.x, this.player.y - 62, -consumed, 0x67E8F9, true);
@@ -5335,7 +5740,7 @@ export class GameScene extends Phaser.Scene {
     if (this.boonCorrodeDps > 0) {
       const cx = target ? target.x : px + Math.cos(aimAngle) * 160;
       const cy = target ? target.y : py + Math.sin(aimAngle) * 160;
-      this.spawnMist(cx, cy, this.boonCorrodeDps * this.boonSpecialElectronMult, 0x5cffb1, 90 * this.boonSpecialAoeMult, 5);
+      this.spawnMist(cx, cy, this.boonCorrodeDps * this.boonSpecialElectronMult, 0x5cffb1, P.boon.corrodeRadius * this.boonSpecialAoeMult, 5);
     }
     // 角色动画反馈：特殊攻击期间电子轨道进入爆发状态
     this.setPlayerOrbitState('special', 0.9);
@@ -5467,7 +5872,7 @@ export class GameScene extends Phaser.Scene {
       // 近战结算一次可能命中多目标：用 heavy 档（硬起音 + 回弹），不是逐目标的轻击
       hapticStrike('heavy');
       // 打击音效偏重中低频，避免“轻飘飘”
-      this.playSfx('hit-heavy', 0.9);
+      this.playSfx('hit-heavy');
       // 击中时玩家轻微前冲，强化“我砍到了”的实体感；重击（特殊攻击）前冲更远
       // 用户 m17949：刀的前冲冲量太大，减 50%（10 → 5，约 39px）
       this.lungePlayer(angle, 5);
@@ -5548,7 +5953,7 @@ export class GameScene extends Phaser.Scene {
     });
     this.time.delayedCall(300, () => trailTimer.remove());
 
-    this.playSfx('swing', 0.7);
+    this.playSfx('swing');
   }
 
   /** 切割亮线：白芯 + 彩色辉光两层光痕粒子，squash 成细长条并旋转到垂直于挥砍的方向。
@@ -5581,7 +5986,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private rangedAttack(baseDamage: number, target: { x: number; y: number; enemy?: RuntimeEnemy; boss?: boolean } | undefined, boost = 0): void {
-    this.playSfx('charge', 0.7); // 语义同 Chemic castSpell=释放法术弹幕
+    this.playSfx('charge'); // 语义同 Chemic castSpell=释放法术弹幕
     const px = this.player.x + this.lastDirection.x * 34;
     const py = this.player.y + this.lastDirection.y * 34;
     const angle = target
@@ -5607,7 +6012,7 @@ export class GameScene extends Phaser.Scene {
     // 普攻命中定格：远程普攻与近战一致，每次攻击只产生一次、与命中数量无关
     this.applyHitStop(LIGHT_HIT_STOP);
     this.cameraShake(70, 0.0011);
-    this.playSfx('cast', 0.9);
+    this.playSfx('cast');
     // 炮（远程）没有前冲，改为反向后坐力（m17673）：开火瞬间把玩家沿开火反方向推开。
     // 距离 6 → peak 660px/s、约 47px 后坐；近战仍是向前 lungePlayer(angle, 10)。
     this.lungePlayer(angle + Math.PI, 6);
@@ -5635,7 +6040,7 @@ export class GameScene extends Phaser.Scene {
   private laserAttack(angle: number, electronBoost = 0): void {
     const color = gameState.mode === 'oxidized' ? 0xff8a4c : 0xfde047;
     const oxidizedBoost = electronBoost > 0 && gameState.mode === 'oxidized';
-    this.playSfx('spray', 0.9); // 语义同 Chemic castRay=释放射线
+    this.playSfx('spray'); // 语义同 Chemic castRay=释放射线
     // 炮的特殊攻击同样是「炮」：起手给一次反向后坐（与 rangedAttack 同源，m17673）。
     this.lungePlayer(angle + Math.PI, 6);
     const beamLen = 2400;
@@ -5798,29 +6203,28 @@ export class GameScene extends Phaser.Scene {
       followEvent.remove();
       tickEvent.remove();
     });
-    // 音效：连续播放 sfx-cannon，音量从 0 渐增到 0.9
+    // 音效：连续释放时音量渐强（端点来自 CAST_RAMP 配置，不写死在循环里）
     const sfxCount = 9;
     for (let i = 0; i < sfxCount; i++) {
       const t = i / (sfxCount - 1); // 0→1
-      const vol = 0.05 + 0.85 * t;  // 0.05→0.9
       this.time.delayedCall(Math.round(totalMs * t), () => {
-        this.playSfx('cast', vol);
+        this.playSfx('cast', { volume: castRampVolume(t) });
       });
     }
-    this.time.delayedCall(Math.round(totalMs * 0.6), () => this.playSfx('hit-light', 0.5));
+    this.time.delayedCall(Math.round(totalMs * 0.6), () => this.playSfx('hit-light'));
   }
 
   /** 刀特殊攻击：360° 全周挥斩 3 次（沿用普攻光剑横扫视觉 + 火花特效）。
    *  electronBoost = 消耗的自由电子数：伤害 +25%/颗、范围 +12%/颗；氧化态下命中额外夺取该数量的电子。 */
   private spinSlash(electronBoost = 0): void {
     // 特殊攻击（旋斩）全程偏长，无敌窗口覆盖三斩的前两段（用户 m17949）。
-    this.playerSwingIFrameTimer = Math.max(this.playerSwingIFrameTimer, 0.42);
+    this.playerSwingIFrameTimer = Math.max(this.playerSwingIFrameTimer, SPIN_SLASH_IFRAME_SEC);
     const color = gameState.mode === 'oxidized' ? 0xff8a4c : 0xfde047;
     const oxidizedBoost = electronBoost > 0 && gameState.mode === 'oxidized';
     const bladeLen = getWeapon(gameState.currentWeapon).range * this.boonSpecialAoeMult * this.weaponMods.rangeMult * (1 + 0.12 * electronBoost);
     const baseDmg = 18 * (1 + 0.25 * electronBoost) * this.electronState.damageMult * this.reactionDamageMult();
     const sweepHalf = Math.PI; // 360° 全周
-    const perSlashMs = 320;
+    const perSlashMs = SPIN_SLASH_SWEEP_MS;
 
     // 起始朝向：视野内最近敌人（仅决定横扫起点，360° 覆盖所有方向）
     let aimAngle = Math.atan2(this.lastDirection.y, this.lastDirection.x);
@@ -6008,13 +6412,13 @@ export class GameScene extends Phaser.Scene {
         });
         this.time.delayedCall(perSlashMs + 60, () => trailEvent.remove());
 
-        this.playSfx('swing', 0.7);
-        if (hitCount > 0) this.playSfx('hit-light', 0.9);
+        this.playSfx('swing');
+        if (hitCount > 0) this.playSfx('hit-light');
       });
     };
     runSlash(0);
-    runSlash(260);
-    runSlash(520);
+    runSlash(SPIN_SLASH_INTERVAL_MS);
+    runSlash(SPIN_SLASH_INTERVAL_MS * 2);
   }
 
   private updateProjectiles(delta: number): void {
@@ -6246,11 +6650,27 @@ export class GameScene extends Phaser.Scene {
    *
    * 现在统一走 AudioDirector（语义解析 → 声部预算/抢占 → 真实播放与释放）。
    */
-  private playSfx(key: string, volume = 1, rate?: number): void {
-    if (!this.audio) return;
-    // 只有调用方显式传了 rate 才写进请求（buildSfxRequest 保证缺省时不写字段），
-    // 缺省时由 AudioDirector 用清单里逐事件调过的 rateJitter 抖动。
-    this.audio.play(buildSfxRequest(key, volume, rate));
+  /**
+   * 播放一条音效 cue。
+   *
+   * 音量、延迟都来自 `audio/SfxCues.ts` 的配置表——调用点只报「发生了什么声音」，
+   * 不写数字。这样同一个事件在任何界面都是同一个响度，调平衡也只改一处。
+   *
+   * `opts.volume` 只给渐强序列用（连续释放时音量由 CAST_RAMP 端点插值），
+   * 其余场合请改配置表里的档位，不要在这里塞数字。
+   */
+  private playSfx(cue: SfxCueId, opts: { rate?: number; volume?: number } = {}): void {
+    const resolved = resolveSfxCue(cue);
+    // 类型层面已禁止未知 cue；运行时兜一层，避免配置被外部字符串污染时静默丢音
+    if (!resolved) return;
+    const fire = (): void => {
+      if (!this.audio) return;
+      // 只有调用方显式传了 rate 才写进请求（buildSfxRequest 保证缺省时不写字段），
+      // 缺省时由 AudioDirector 用清单里逐事件调过的 rateJitter 抖动。
+      this.audio.play(buildSfxRequest(resolved.event, opts.volume ?? resolved.volume, opts.rate));
+    };
+    if (resolved.delayMs > 0) window.setTimeout(fire, resolved.delayMs);
+    else fire();
   }
 
   /**
@@ -6355,7 +6775,7 @@ export class GameScene extends Phaser.Scene {
   private startChargeWindup(enemy: RuntimeEnemy): void {
     // B2-2c：指向线数据化（旋转/收窄/闪烁在 updateEnemies 里推导 + markBatch
     // 绘制）。原 1 个 ADD 矩形 + 2 条 tween。
-    enemy.chargeWindup = BALANCE.combat.tankChargeWindupSeconds;
+    enemy.chargeWindup = P.combat.tankChargeWindupSec;
     enemy.chargeTotal = enemy.chargeWindup;
     this.playTone(90, enemy.chargeWindup, 'sawtooth', 0.05);
   }
@@ -6421,23 +6841,23 @@ export class GameScene extends Phaser.Scene {
           const vr = enemy.view.displayWidth * 0.45;
           const po = this.fx.opts();
           po.tint = enemy.dotFxColor;
-          po.vx = this.rng.between(-14, 14);
-          po.vy = this.rng.between(-56, -30);
+          po.vx = this.fxRng.between(-14, 14);
+          po.vy = this.fxRng.between(-56, -30);
           po.life = 0.55;
           po.s0 = 0.32;
           po.s1 = 0.06;
           po.a0 = 0.85;
           po.a1 = 0;
           po.cosmetic = true;
-          this.fx.particle(FX_TEX.spark, enemy.view.x + this.rng.between(-vr, vr) * 0.7, enemy.view.y + this.rng.between(-vr, vr) * 0.5, po);
+          this.fx.particle(FX_TEX.spark, enemy.view.x + this.fxRng.between(-vr, vr) * 0.7, enemy.view.y + this.fxRng.between(-vr, vr) * 0.5, po);
         }
       }
       // B2-2c 前摇标记（数据化）：按 windupTotal/chargeTotal 推导收束与闪烁
       //（公式复刻原 tween：scale Cubic.in 1→0.32 / 3.4→0.55，alpha yoyo Sine
       // 等效于 0.5-0.5·cos(2π·phase)），经 markBatch SDF 绘制
       if (enemy.windupTimer > 0 && enemy.windupTotal > 0 && this.markBatch) {
-        const total = enemy.windupTotal;
-        const phase = Phaser.Math.Clamp((total - enemy.windupTimer) / total, 0, 1);
+        // 相位由 resolveAttackPhase 判定（与旧 Clamp 公式数值等价），windup 段 t 即收束进度
+        const phase = resolveAttackPhase(enemy.windupTotal, enemy.windupTimer, LIGHT_HIT_STOP).t;
         const shrink = 1 + (0.32 - 1) * phase * phase * phase;
         const blink = 0.35 + 0.6 * (0.5 - 0.5 * Math.cos(Math.PI * 2 * phase));
         const wr = enemy.windupRange * shrink;
@@ -6445,8 +6865,7 @@ export class GameScene extends Phaser.Scene {
         this.markBatch.ring(enemy.view.x, enemy.view.y, wr, 3, 0xff4d6d, Math.min(1, 0.8 * blink));
       }
       if (enemy.chargeWindup > 0 && enemy.chargeTotal > 0 && this.markBatch) {
-        const total = enemy.chargeTotal;
-        const phase = Phaser.Math.Clamp((total - enemy.chargeWindup) / total, 0, 1);
+        const phase = resolveAttackPhase(enemy.chargeTotal, enemy.chargeWindup, LIGHT_HIT_STOP).t;
         const scaleY = 3.4 + (0.55 - 3.4) * phase * phase * phase;
         const blink = 0.3 + 0.65 * (0.5 - 0.5 * Math.cos(Math.PI * 2 * phase));
         const ang = Phaser.Math.Angle.Between(enemy.view.x, enemy.view.y, this.player.x, this.player.y);
@@ -6545,7 +6964,7 @@ export class GameScene extends Phaser.Scene {
         // 玩家既无法提前得知也无法学习规避。
         if (enemy.shotTimer <= 0 && distance < 100 && enemy.windupTimer <= 0) {
           enemy.shotTimer = 2.8 * heatAtkMult;
-          this.startMeleeWindup(enemy, 100, BALANCE.combat.meleeWindupSeconds);
+          this.startMeleeWindup(enemy, 100, P.combat.meleeWindupSec);
         }
       } else if (enemy.kind === 'acid') {
         // 酸怪：2/3 层周期释放酸雾区域（DoT）
@@ -6595,7 +7014,7 @@ export class GameScene extends Phaser.Scene {
             if (!enemy.view.visible) return;
             this.enemyProjectiles.push(this.enemyShotData(enemy.view.x, enemy.view.y, angle, 420, 0x38bdf8, 7, 3, 0xe0f2fe, 18, 0.2));
           });
-          this.playSfx('hit-heavy', 0.6); // 语义同 Chemic：敌人攻击音
+          this.playSfx('hit-heavy'); // 语义同 Chemic：敌人攻击音
           this.playTone(600, 0.15, 'sine', 0.06);
         }
       } else if (enemy.kind === 'summoner') {
@@ -6670,7 +7089,7 @@ export class GameScene extends Phaser.Scene {
       // 同上：贴身接触伤害也给前摇。这一路原先连红圈都没有，纯粹无预警扣血。
       if (meleeContact && distance < 76 && enemy.attackTimer <= 0 && enemy.windupTimer <= 0) {
         enemy.attackTimer = 1.5;
-        this.startMeleeWindup(enemy, 76, BALANCE.combat.contactWindupSeconds);
+        this.startMeleeWindup(enemy, 76, P.combat.contactWindupSec);
       }
     });
   }
@@ -6855,13 +7274,13 @@ export class GameScene extends Phaser.Scene {
     // 电子压制：伤害%加成转译为额外夺取（氧化态/装备/武器形态在此真实生效）
     this.applyElectronPressure(orbit, 'oxidized', () => {
       this.feedbackElectron(target.view.x + 12, target.view.y - 56, -1, 0xE0AAFF);
-    });
+    }, undefined, this.boonOverloadPressure);
     if (orbit.count <= 0) this.breakLayerOrKill(target);
     if (isCrit) {
       this.feedbackPop(target.view.x, target.view.y - 72, 0xFBBF24, 1);
       // 暴击是全场最高频的爽点之一，必须有专属音色——原先它复用 alert（警示音），
       // 等于每次暴击都在喊"注意"，听感上反而削弱了爽感。
-      this.playSfx('crit', 0.8);
+      this.playSfx('crit');
       this.playTone(1800, 0.06, 'square', 0.06);
       // 震动同理：暴击用三段递增波形（末段最长）读作「多打穿一层」，
       // 与 light/heavy 的单/双段区分开。穿透轻击的冷却，保证它不会被压掉。
@@ -6892,7 +7311,7 @@ export class GameScene extends Phaser.Scene {
     // 链式反应弹射（h-atk-chain）：弹射夺取最近敌人 n 颗电子
     if (this.boonChainCount > 0 && orbit.count > 0) {
       let nearest: RuntimeEnemy | null = null;
-      let nearestDist = 300;
+      let nearestDist = P.boon.chainRange;
       for (const e of this.enemies) {
         if (e === target || !e.view.visible || !e.orbit || e.orbit.count <= 0) continue;
         const d = Phaser.Math.Distance.Between(target.view.x, target.view.y, e.view.x, e.view.y);
@@ -6970,8 +7389,8 @@ export class GameScene extends Phaser.Scene {
         .setBlendMode(Phaser.BlendModes.ADD), 240 + 200);
       this.tweens.add({
         targets: spark,
-        x: mx + this.rng.between(-60, 60),
-        y: my + this.rng.between(-60, 60),
+        x: mx + this.fxRng.between(-60, 60),
+        y: my + this.fxRng.between(-60, 60),
         alpha: 0,
         scale: 0.2,
         duration: 240,
@@ -7068,8 +7487,8 @@ export class GameScene extends Phaser.Scene {
           .setBlendMode(Phaser.BlendModes.ADD), 300 + 200);
         this.tweens.add({
           targets: particle,
-          x: arc.x + this.rng.between(-92, 92),
-          y: arc.y + this.rng.between(-92, 92),
+          x: arc.x + this.fxRng.between(-92, 92),
+          y: arc.y + this.fxRng.between(-92, 92),
           alpha: 0,
           scale: 0.25,
           duration: 300,
@@ -7105,7 +7524,7 @@ export class GameScene extends Phaser.Scene {
       if (pip) pip.destroy();
       this.pulseEnemyOrbit(target);
       this.shatterAt(target.view.x, target.view.y, target.glowTint, 16, { size: 84, life: 0.4, speed: 2.8, up: 0.6 });
-      this.playSfx('hit-heavy', 0.7);
+      this.playSfx('hit-heavy');
       this.cameraShake(90, 0.0026);
       hapticStrike('heavy');
       // 破层给 0.25s 僵直：让玩家看清「这一层破了、怪还在」
@@ -7191,13 +7610,13 @@ export class GameScene extends Phaser.Scene {
     // 每次精英击杀都会在显示列表留下一个隐形对象（含 Glow 滤镜）。补墙钟兜底回收。
     if (target.isElite) this.ephemeralFx(target.view as unknown as Phaser.GameObjects.Image, 1200);
     // 击杀专属音（计划 §5.2）：与普通命中分开，否则"打死了"没有确认感
-    this.playSfx(target.isElite ? 'kill' : 'kill', target.isElite ? 0.8 : 0.6);
+    this.playSfx('kill');
     target.aura.setVisible(false);
     target.glow.setVisible(false);
     target.orbitArcs.forEach((arc) => arc.setVisible(false));
-    const heatBonus = Math.floor(gameState.temperature / BALANCE.samples.killHeatDivisor);
+    const heatBonus = Math.floor(gameState.temperature / P.samples.killHeatDivisor);
     // 装备（低温样本仓）提升样本收益
-    const killSamples = Math.round((BALANCE.samples.killBase + heatBonus) * this.gearSampleMult);
+    const killSamples = Math.round((P.samples.killBase + heatBonus) * this.gearSampleMult);
     gameState.samples += killSamples;
     gameState.kills += 1;
     // 遗物「电子心脏」：击杀回血
@@ -7208,7 +7627,7 @@ export class GameScene extends Phaser.Scene {
       this.feedbackPop(this.player.x, this.player.y - 40, 0x22C55E, 1);
       this.pulseHud('ehp');
     }
-    this.playSfx('alert', 0.7);
+    this.playSfx('alert');
     this.playTone(pitchJitter(110), 0.18, 'sawtooth', 0.08);
     // 击杀反馈：按层级给出定格 + 屏震 + 缩放冲击（精英怪更高一级）
     this.applyFeedback(target.isElite ? 'elite' : 'kill');
@@ -7264,40 +7683,82 @@ export class GameScene extends Phaser.Scene {
     hud.flashDamage?.();
   }
 
-  private damagePlayer(): void {
+  /**
+   * 玩家受伤的唯一入口。
+   *
+   * `segments` 是**同一次伤害事件内的段数**（默认 1）：玩家熔毁 3 段、Boss 熔毁 3 段、
+   * Boss AOE 2 段。整段事件按总伤害一次性结算，不能再靠同帧里反复调用本方法 ——
+   * 那样第 1 段点亮 0.7s 受击无敌帧后，后几段会被它原样吞掉（#46）。
+   * 普通单段受击仍受受击无敌帧保护；冲刺/挥刀无敌对任何来源照旧生效。
+   */
+  /**
+   * 遗物「价电子护盾」反伤（2026-12-12 按文案补实现）。
+   *
+   * 卡面写的是「受到伤害时，30% 概率反弹 50% 伤害」，但旧实现只是「概率触发后固定抵消
+   * 最近敌人 1 颗轨道电子」——百分比与「反弹伤害」这两件事都没发生。
+   *
+   * 敌人血量以电子为单位（一颗 ≈ `P.relic.thornsDamagePerElectron` 点伤害），
+   * 所以反伤走**伤害累计器**：每次触发的伤害记在目标头上，累计满一颗电子才真正扣除。
+   * 这样「反弹 50%」在数学上是真的，特效上也能逐次看到伤害数字。
+   */
+  private applyThornsReflect(incoming: number): void {
+    if (this.relicThornsChance <= 0 || this.relicThornsReflectPct <= 0) return;
+    if (this.rng.float() * 100 >= this.relicThornsChance) return;
+    const reflected = Math.max(1, Math.round((incoming * this.relicThornsReflectPct) / 100));
+    let target: RuntimeEnemy | null = null;
+    let nearestDist = Infinity;
+    for (const enemy of this.enemies) {
+      if (!enemy.view.visible) continue;
+      const d = Phaser.Math.Distance.Between(this.player.x, this.player.y, enemy.view.x, enemy.view.y);
+      if (d < nearestDist && d < P.relic.thornsRange) {
+        nearestDist = d;
+        target = enemy;
+      }
+    }
+    // 触发就该有反馈：无论打没打满一颗电子，都先让玩家看见「盾弹回去了」
+    this.feedbackPop(this.player.x, this.player.y - 80, 0x8B5CF6, 1);
+    this.pulseHud('ehp');
+    if (!target) return;
+    const pooled = (this.relicThornsPools.get(target) ?? 0) + reflected;
+    const electrons = Math.floor(pooled / P.relic.thornsDamagePerElectron);
+    this.relicThornsPools.set(target, pooled - electrons * P.relic.thornsDamagePerElectron);
+    if (electrons <= 0) return;
+    const removed = this.annihilateEnemyElectrons(target, electrons);
+    if (removed > 0) {
+      this.damageImpact(target.view.x, target.view.y - 30, removed, '#8B5CF6');
+      if (target.orbit.count <= 0) this.breakLayerOrKill(target);
+    }
+  }
+
+  private damagePlayer(segments = 1): void {
     if (this.playerDying) return;
     // 冲刺全程无敌：本作主输出是 360° 近战挥斩，玩家必须贴脸；没有切入资本时
     // "靠近"是纯亏的。此处免疫来自敌人、弹幕、陷阱的全部伤害。
     if (this.dashMotionTimer > 0) return;
-    // 受伤后的短暂无敌：挡住贴身连击的逐次结算与反馈轰炸，给玩家一个能退出来的空档
-    if (this.playerHurtIFrameTimer > 0) return;
+    // 受伤后的短暂无敌：挡住贴身连击的逐次结算与反馈轰炸，给玩家一个能退出来的空档。
+    // 多段事件是脚本化重击，整段一次结算，不受这条无敌帧拦截（#46）。
+    if (segments <= 1 && this.playerHurtIFrameTimer > 0) return;
     // 挥刀瞬间无敌（用户 m17949）：冲锋与挥砍本身就是「用进攻换安全」的手段。
     if (this.playerSwingIFrameTimer > 0) return;
     // 温度档位（设计文档 §6.1）：过热(60-80)敌人伤害 +10%，临界(80+) +20%
     const heatDmgMult = gameState.temperature >= 80 ? 1.2 : gameState.temperature >= 60 ? 1.1 : 1;
-    const incoming = Math.round(10 * heatDmgMult);
-    const result = damagePlayerState(incoming);
-    // 玻璃大炮：受伤额外失去1个价电子
-    if (this.boonGlassCannonPenalty > 0 && gameState.valence > 0) {
-      gameState.valence -= this.boonGlassCannonPenalty;
-      // 多失去 1 颗价电子后，剩余那颗按满电荷继续（旧版等价于回满 HP）
-      gameState.charge = gameState.chargeCapacity;
-      if (gameState.valence <= 0) {
-        this.playerDeath();
-        return;
-      }
-      this.feedbackPop(this.player.x, this.player.y - 80, 0xFF4D2E, 2);
-      this.pulseHud('danger');
-    }
+    const incoming = Math.round(10 * heatDmgMult) * segments;
+    // 玻璃大炮的额外价电子代价由 damagePlayerState 结算：只有护盾没全额吸收时才扣
+    //（用户：完全吸收则不扣价电子）。这里只在实际吃到伤害时补反馈。
+    const result = damagePlayerState(incoming, { glassCannonPenalty: this.boonGlassCannonPenalty });
     if (result.died) {
       this.playerDeath();
       return;
+    }
+    if (this.boonGlassCannonPenalty > 0 && result.absorbed < incoming) {
+      this.feedbackPop(this.player.x, this.player.y - 80, 0xFF4D2E, 2);
+      this.pulseHud('danger');
     }
     this.applyFeedback('playerHurt');
     this.flashDamageScreen();
     // 受击僵直 0.1s：只锁玩家自己的移动输入，不触碰敌人（m17275）
     this.playerStaggerTimer = 0.1;
-    this.playerHurtIFrameTimer = BALANCE.player.hurtIFrameSeconds;
+    this.playerHurtIFrameTimer = P.player.hurtIFrameSec;
     // 受击形变：向内挤压一下，配合屏震把"被打到"的信息做实
     this.playPlayerSquash(0.16, 0.2);
     this.playTone(pitchJitter(180), 0.1, 'square', 0.08);
@@ -7329,29 +7790,8 @@ export class GameScene extends Phaser.Scene {
         if (!this.playerDying) this.orbitColor = gameState.dyeColor || 0x67e8f9;
       });
     }
-    // 遗物「价电子护盾」反伤：改为直接抵消最近敌人 1 颗轨道电子
-    if (this.relicThornsChance > 0 && this.rng.float() * 100 < this.relicThornsChance) {
-      // 对最近的敌人造成反伤
-      let nearestDist = Infinity;
-      let nearestEnemy: RuntimeEnemy | null = null;
-      for (const enemy of this.enemies) {
-        if (!enemy.view.visible) continue;
-        const d = Phaser.Math.Distance.Between(this.player.x, this.player.y, enemy.view.x, enemy.view.y);
-        if (d < nearestDist) {
-          nearestDist = d;
-          nearestEnemy = enemy;
-        }
-      }
-      if (nearestEnemy && nearestDist < 400) {
-        const removed = this.annihilateEnemyElectrons(nearestEnemy, 1);
-        if (removed > 0) {
-          this.damageImpact(nearestEnemy.view.x, nearestEnemy.view.y - 30, removed, '#8B5CF6');
-          if (nearestEnemy.orbit.count <= 0) this.breakLayerOrKill(nearestEnemy);
-        }
-      }
-      this.feedbackPop(this.player.x, this.player.y - 80, 0x8B5CF6, 1);
-      this.pulseHud('ehp');
-    }
+    // 遗物「价电子护盾」反伤：按文案实现——概率触发、按比例反弹伤害
+    this.applyThornsReflect(incoming);
   }
 
   private applyModeTint(): void {
@@ -7363,12 +7803,12 @@ export class GameScene extends Phaser.Scene {
     this.playerDying = true;
     this.upgradeSelectionActive = false;
     this.removeBoonKeyHandler();
-    this.playSfx('hurt', 1);
+    this.playSfx('hurt');
     // 关闭祝福选择面板（防止死亡时残留）
     const overlay = document.getElementById('upgrade-overlay');
     if (overlay) overlay.classList.remove('show', 'fade-out');
-    const cards = document.getElementById('upgrade-cards');
-    if (cards) cards.innerHTML = '';
+    // 只清选中态：卡片节点留在缓存里，下局直接复用（清空会让下次开面板重建）
+    this.upgradeView?.setSelection(null);
     gameState.valence = 0;
     gameState.charge = 0;
     this.playerBody.setAcceleration(0, 0);
@@ -7376,8 +7816,8 @@ export class GameScene extends Phaser.Scene {
     this.orbitElectrons.forEach((sat) => {
       this.tweens.add({
         targets: sat.electron,
-        x: sat.electron.x + this.rng.between(-160, 160),
-        y: sat.electron.y + this.rng.between(-160, 160),
+        x: sat.electron.x + this.fxRng.between(-160, 160),
+        y: sat.electron.y + this.fxRng.between(-160, 160),
         alpha: 0,
         duration: 600,
         ease: 'Cubic.out'
@@ -7397,51 +7837,81 @@ export class GameScene extends Phaser.Scene {
     this.tweens.add({ targets: flash, alpha: 0, scale: 3, duration: 500, onComplete: () => flash.destroy() });
     this.cameraShake(150, 0.006);
     this.playTone(60, 0.6, 'sawtooth', 0.1);
-      this.time.delayedCall(1000, () => {
-      emit('death', { samples: gameState.samples });
-      // §13.1 + 核心循环「死亡丢失未保险样本」：携带样本随死亡丢失，
-      // 但累计击杀/深度/Boss 进度照常记录（Fail forward 体现在成长而非样本）。
-      // 修正前死亡会把携带样本全额存入档案，导致"送死比撤离更赚"，直接破坏搜打撤循环。
-      const lostSamples = BALANCE.economy.loseCarriedSamplesOnDeath ? gameState.samples : 0;
-      applyProgress({
-        samples: lostSamples > 0 ? 0 : gameState.samples,
-        kills: gameState.kills,
-        bestDepth: Math.max(1, gameState.roomIndex),
-        bestLayer: gameState.layer
-      });
-      // 隐藏关保护：撤离点为「隐藏撤离」时死亡，本局收益不丢失（样本/战利品入库）
-      const hiddenProtection = this.extractionDef.id === 'hidden';
-      let protectedSamples = 0;
-      if (hiddenProtection) {
-        protectedSamples = gameState.samples;
-        bankCarriedGear(gameState.carriedGear);
-        profileState.samples += protectedSamples;
-        this.feedbackPop(this.player.x, this.player.y - 40, 0xFFD700, 1);
-      }
-      // 搜打撤：死亡丢失携带装备与局内搜到的战利品（成功撤离才带得出去）
-      const deathGear = loseGearOnDeath(gameState.carriedGear);
-      saveProfile();
-      // 死亡战报：丢失明明白白划线呈现，保留的成长给出 Fail forward 安慰
-      this.showRunReport(
-        '实验事故',
-        '#FF5C7A',
-        [
-          { label: lostSamples > 0 ? '丢失样本' : '样本', value: hiddenProtection ? `+${protectedSamples}（入库）` : lostSamples > 0 ? `-${lostSamples}` : `${gameState.samples}` },
-          { label: '丢失装备', value: hiddenProtection ? '已入库（隐藏关保护）' : deathGear.lost.length > 0 ? `${deathGear.lost.length} 件` : '—' },
-          { label: '本次击杀', value: `${gameState.kills}` },
-          { label: '到达深度', value: `第 ${gameState.layer + 1} 层 · 房间 ${gameState.roomIndex + 1}` },
-          { label: '保留进度', value: '已记录', total: true }
-        ],
-        [
-          ...(hiddenProtection ? [] : deathGear.lost.map((id) => ({ id, lost: true }))),
-          ...(hiddenProtection ? [] : gameState.carriedGear.map((id) => ({ id, lost: true })))
-        ],
-        hiddenProtection ? '隐藏关保护生效 · 收益已入库（稀有样本资格已失去）' : '实验数据已保留 · 死亡永远带来成长'
-      );
-      resetRun();
-      this.resetBoonState();
-      this.reportContinue = () => this.transitionToLobby();
+    this.time.delayedCall(1000, () => this.settleDeathOnce());
+  }
+
+  /**
+   * 死亡延迟结算（playerDeath 的 1s 延迟回调）。
+   * 首行闩检查：撤离（或死亡）已结算时直接返回——撤离成功后战报仍在展示，
+   * 延迟死亡回调不得二次兑现样本、重复扣装备或覆写战报；
+   * 普通死亡（runSettled 在 run 开始时为 false）照常结算。
+   */
+  private settleDeathOnce(): void {
+    if (this.runSettled) return;
+    emit('death', { samples: gameState.samples });
+    // §13.1 + 核心循环「死亡丢失未保险样本」：携带样本随死亡丢失，
+    // 但累计击杀/深度/Boss 进度照常记录（Fail forward 体现在成长而非样本）。
+    // 修正前死亡会把携带样本全额存入档案，导致"送死比撤离更赚"，直接破坏搜打撤循环。
+    const lostSamples = P.progression.loseCarriedSamplesOnDeath ? gameState.samples : 0;
+    applyProgress({
+      samples: lostSamples > 0 ? 0 : gameState.samples,
+      kills: gameState.kills,
+      bestDepth: Math.max(1, gameState.roomIndex),
+      bestLayer: gameState.layer
     });
+    // 隐藏关保护：在隐藏关（最终 Boss 房）或隐藏撤离点死亡，本局收益不丢失
+    // （样本/战利品入库）。判据必须包含房间类型：终极 Boss 战里死亡时
+    // `extractionDef` 还停在上一间房的类型上，只判 def.id 永远不成立——
+    // 这正是「终极 Boss 失败保护未生效」（用户 2026-12-12 上报）的根因。
+    const hiddenProtection = this.roomDef?.type === 'finalBoss' || this.extractionDef.id === 'hidden';
+    let protectedSamples = 0;
+    if (hiddenProtection) {
+      protectedSamples = gameState.samples;
+      profileState.samples += protectedSamples;
+      this.feedbackPop(this.player.x, this.player.y - 40, 0xFFD700, 1);
+    }
+    // 搜打撤：死亡时 loadout 来源按 source 扣仓库（含已替换进携带格的），loot 来源丢失；
+    // 隐藏关保护把 loot 全部入库（含穿戴中的），loadout 来源的死亡风险不变。
+    // 与撤离路径同构：结算与落闩拆成 try/finally——settleGearForRun 若抛错，
+    // 闩已生效、局内装备已清空，重入路径拿不到可二次结算的实例（极端路径也不再重复结算）。
+    let deathGear: { lost: string[]; banked: string[] };
+    try {
+      deathGear = settleGearForRun('death', gameState.wornGear, gameState.carriedGear, {
+        protectLoot: hiddenProtection,
+        disposed: gameState.disposedGear
+      });
+    } finally {
+      // 无论成败都清空局内装备：入账后清场，抛错也不留可二次结算的现场。
+      this.markRunSettled();
+    }
+    // 死亡战报：丢失明明白白划线呈现，保留的成长给出 Fail forward 安慰
+    this.showRunReport(
+      '实验事故',
+      '#FF5C7A',
+      [
+        { label: lostSamples > 0 ? '丢失样本' : '样本', value: hiddenProtection ? `+${protectedSamples}（入库）` : lostSamples > 0 ? `-${lostSamples}` : `${gameState.samples}` },
+        // 隐藏关保护只救 loot：入库与丢失必须同时列出，不能把仍扣仓库的 loadout 写成「已入库」
+        ...(hiddenProtection
+          ? [{ label: '入库装备', value: deathGear.banked.length > 0 ? `${deathGear.banked.length} 件` : '—' }]
+          : []),
+        { label: '丢失装备', value: deathGear.lost.length > 0 ? `${deathGear.lost.length} 件` : '—' },
+        { label: '本次击杀', value: `${gameState.kills}` },
+        { label: '到达深度', value: `第 ${gameState.layer + 1} 层 · 房间 ${gameState.roomIndex + 1}` },
+        { label: '保留进度', value: '已记录', total: true }
+      ],
+      [
+        ...deathGear.banked.map((id) => ({ id, lost: false })),
+        ...deathGear.lost.map((id) => ({ id, lost: true }))
+      ],
+      hiddenProtection
+        ? deathGear.banked.length > 0
+          ? '隐藏关保护生效 · 战利品已入库 · 出击装备仍按死亡扣除'
+          : '隐藏关保护生效 · 本局无战利品入库 · 出击装备仍按死亡扣除'
+        : '实验数据已保留 · 死亡永远带来成长'
+    );
+    resetRun();
+    this.resetBoonState();
+    this.reportContinue = () => this.transitionToLobby();
   }
 
   /**
@@ -7451,38 +7921,97 @@ export class GameScene extends Phaser.Scene {
    * HUD 还被硬切——整段读作「跳」而不是「回」。
    */
   private transitionToLobby(): void {
-    this.cameras.main.fadeOut(SCENE_TRANSITION.out, SCENE_TRANSITION.color.r, SCENE_TRANSITION.color.g, SCENE_TRANSITION.color.b);
-    this.time.delayedCall(SCENE_TRANSITION.out + 30, () => {
+    const out = SCENE_TRANSITION.out;
+    // 幕布落下：z-index 高于结算遮罩，所以整屏（含结算单）一起渐暗，
+    // 读作一次「熄灯」；相机同步压暗只是极慢设备上幕布迟到时的兜底。
+    void curtainDown(out);
+    this.cameras.main.fadeOut(out, SCENE_TRANSITION.color.r, SCENE_TRANSITION.color.g, SCENE_TRANSITION.color.b);
+    // **必须用 DOM 计时器**：结算/状态遮罩开着时 renderGate 把 Phaser 主循环 sleep 掉了，
+    // this.time.delayedCall 根本不会推进（第一版就卡在幕布全黑处不动）。
+    window.setTimeout(() => {
+      // 先唤醒主循环，再摘遮罩、切场景：scene.start 需要下一帧的 SceneManager 处理。
+      releaseRenderGate();
+      this.hideRunReport(true);
       this.scene.stop('UIScene');
       this.scene.start('LobbyScene');
-    });
+    }, out + 90);
+  }
+
+  // 冲刺引爆（h-dash-detonate）：冲刺「结束」时爆炸，夺取范围内敌人各 n 颗电子。
+  // 由 update 中 dashControlActive 的收尾分支（dashMotionTimer 归零那一刻）调用，对齐文案「冲刺结束爆炸」。
+  private dashDetonate(): void {
+    if (this.boonDetonateCount <= 0) return;
+    const detonateRadius = P.boon.detonateRadius * this.boonAoeMult;
+    for (const enemy of this.enemies) {
+      if (!enemy.view.visible) continue;
+      const d = Phaser.Math.Distance.Between(this.player.x, this.player.y, enemy.view.x, enemy.view.y);
+      if (d < detonateRadius) {
+        const mode = gameState.mode;
+        if (enemy.orbit && enemy.enteredCombat) {
+          if (mode === 'oxidized') this.oxidizeInteraction(enemy, enemy.view.x, enemy.view.y);
+          else this.reduceInteraction(enemy, enemy.view.x, enemy.view.y);
+          // 基础互动已取 1 颗，剩余按强化等级补齐
+          this.stealElectrons(enemy, this.boonDetonateCount - 1, '#FF8A4C');
+        } else {
+          const spectralBonus = 1 + this.getSpectralBonus(enemy);
+          const finalDmg = 5 * spectralBonus;
+          const detonateRemoved = this.damageEnemy(enemy, finalDmg);
+          this.damageImpact(enemy.view.x, enemy.view.y - 30, detonateRemoved, '#FF8A4C');
+        }
+      }
+    }
   }
 
   private doDash(): void {
     const isSecondDash = this.dashCount === 1;
     this.dashCount = isSecondDash ? 0 : 1;
-    this.dashNextReadyTimer = isSecondDash ? 0 : BALANCE.dash.nextReadySeconds;
-    this.dashWindowTimer = isSecondDash ? 0 : BALANCE.dash.windowSeconds;
+    this.dashNextReadyTimer = isSecondDash ? 0 : P.dash.nextReadySec;
+    this.dashWindowTimer = isSecondDash ? 0 : P.dash.windowSec;
     if (isSecondDash) gameState.dashCd = this.dashCooldownSeconds();
     const dir = this.lastDirection.clone();
     // 二段冲刺更远更快（用户 m02094）：位移与速度都按二段专用参数走
-    const dashMotion = isSecondDash ? BALANCE.dash.secondMotionSeconds : BALANCE.dash.motionSeconds;
-    const dashVelocity = isSecondDash ? BALANCE.dash.secondVelocity : BALANCE.dash.velocity;
-    const dashMaxVelocity = isSecondDash ? BALANCE.dash.secondMaxVelocity : BALANCE.dash.maxVelocity;
+    const dashMotion = isSecondDash ? P.dash.secondMotionSec : P.dash.motionSec;
+    const dashVelocity = isSecondDash ? P.dash.secondVelocity : P.dash.velocity;
+    const dashMaxVelocity = isSecondDash ? P.dash.secondMaxVelocity : P.dash.maxVelocity;
+    // 无敌窗口仍是 motionSec（起步加速不应该额外送无敌时间）
     this.dashMotionTimer = dashMotion;
+    // 速度控制窗口 = 运动时长 + 起步加速段：起步是「平滑升速」而不是 0 → 峰值一跳，
+    // 多出来的 ramp 时长用来补偿升速段少走的距离，整体位移基本不变。
+    const dashScale = this.fxKit?.timeWarp.playerScale ?? 1;
+    this.dashDirX = dir.x;
+    this.dashDirY = dir.y;
+    this.dashPeakSpeed = dashVelocity * dashScale;
+    // 起步速度取「当前速度在冲刺方向上的投影」：从奔跑切冲刺是连续加速，不是从 0 起跳
+    this.dashStartSpeed = dashStartSpeed(
+      this.playerBody.velocity.x * dashScale,
+      this.playerBody.velocity.y * dashScale,
+      dir.x,
+      dir.y,
+      this.dashPeakSpeed
+    );
+    this.dashControlTotal = dashMotion;
+    this.dashControlTimer = this.dashControlTotal;
+    this.dashControlActive = true;
+    // 加速段截到运动窗口之内：窗口结束时正好顶到峰值（详见 dashRampSec 的注释）
+    this.dashRampSec = Math.min(P.dash.rampInSec, dashMotion);
+    // 收尾时长按段选：一段 1s 的长减速滑行，二段是「空爆」所以急收（0.05s）。
+    this.dashExitBlendSec = isSecondDash ? P.dash.secondExitBlendSec : P.dash.exitBlendSec;
+    // **打断**上一段的减速：一段的 1s 收尾还在跑时按二段，必须在同一帧清掉，
+    // 否则两段减速会叠加成一条又长又慢的曲线（用户 2026-12-12 明确要求不叠加）。
+    this.dashExitTimer = 0;
+    this.dashExitFromSpeed = 0;
     // 冲刺拉伸：沿移动方向拉长本体，让位移方向与速度感一致
     this.playPlayerSquash(0.16, 0.2, true);
     // 冲刺音（语义修正）：原先借用 collapse（Chemic 的"面板收起"），
     // 玩家会把冲刺听成关面板。dash 是清单里为冲刺准备的语义。
-    this.playSfx('dash', 0.55);
+    this.playSfx('dash');
     // 冲刺速度同样跟玩家自己的时间步（慢放里玩家也慢时，冲刺不会跑出「世界时间」）
-    const dashScale = this.fxKit?.timeWarp.playerScale ?? 1;
     this.playerBody.setMaxVelocity(dashMaxVelocity * dashScale, dashMaxVelocity * dashScale);
-    this.playerBody.setVelocity(dir.x * dashVelocity * dashScale, dir.y * dashVelocity * dashScale);
+    this.playerBody.setVelocity(this.dashDirX * this.dashStartSpeed, this.dashDirY * this.dashStartSpeed);
     // ---- 冲刺祝福 ----
     // 碳纤冲刺：冲刺获得护盾（先于 EHP 吸收伤害）
     if (this.boonDashShield > 0) {
-      this.gainShield(Math.round(this.boonDashShield), 'dash');
+      this.gainShield(this.boonDashShield, 'dash');
       const ring = this.ephemeralFx(this.add.circle(this.player.x, this.player.y, 70, 0x67e8f9, 0)
         .setStrokeStyle(3, 0x67e8f9, 0.8)
         .setBlendMode(Phaser.BlendModes.ADD).setDepth(90), 300 + 200);
@@ -7492,28 +8021,8 @@ export class GameScene extends Phaser.Scene {
     if (this.boonMistDps > 0) {
       this.spawnMist(this.player.x, this.player.y, this.boonMistDps);
     }
-    // 冲刺引爆：冲刺爆炸夺取范围内敌人各 n 颗电子
-    if (this.boonDetonateCount > 0) {
-      const detonateRadius = 180 * this.boonAoeMult;
-      for (const enemy of this.enemies) {
-        if (!enemy.view.visible) continue;
-        const d = Phaser.Math.Distance.Between(this.player.x, this.player.y, enemy.view.x, enemy.view.y);
-        if (d < detonateRadius) {
-          const mode = gameState.mode;
-          if (enemy.orbit && enemy.enteredCombat) {
-            if (mode === 'oxidized') this.oxidizeInteraction(enemy, enemy.view.x, enemy.view.y);
-            else this.reduceInteraction(enemy, enemy.view.x, enemy.view.y);
-            // 基础互动已取 1 颗，剩余按强化等级补齐
-            this.stealElectrons(enemy, this.boonDetonateCount - 1, '#FF8A4C');
-          } else {
-            const spectralBonus = 1 + this.getSpectralBonus(enemy);
-            const finalDmg = 5 * spectralBonus;
-            const detonateRemoved = this.damageEnemy(enemy, finalDmg);
-            this.damageImpact(enemy.view.x, enemy.view.y - 30, detonateRemoved, '#FF8A4C');
-          }
-        }
-      }
-    }
+    // 冲刺引爆：已移到「冲刺结束」触发（见 dashDetonate()，由 update 中 dashControlActive 的收尾分支调用），
+    // 对齐文案 h-dash-detonate「冲刺结束爆炸」；不再于冲刺开始时结算。
     // 共振冲刺：下一次攻击电子夺取倍率
     if (this.boonEchoMult > 1) {
       this.nextAttackBoost = this.boonEchoMult;
@@ -7530,12 +8039,20 @@ export class GameScene extends Phaser.Scene {
     if (isSecondDash) {
       // 空爆的「力量感」有一半在镜头与节奏里，不在形状里：
       //  - 强屏震 + 推近（受屏震开关控制）
-      //  - 极短世界慢放（默认玩家豁免）—— 读作「世界被炸得让了一下路」，
-      //    而玩家自己的冲刺不被减速，否则会打断位移手感
+      //  - 世界慢放 0.3s（`P.dash.secondWarp`，与切换氧化/还原同一套 timeWarp，
+      //    但玩家豁免：世界被炸得让了一下路，而玩家自己的冲刺不被减速，
+      //    否则会打断位移手感）
       //  - 玩家本体沿冲刺方向再硬拉一次（冲锋的形变）
       this.fxKit?.cinematic.shake(140, 0.0045);
       this.fxKit?.cinematic.punchZoom(1.03, 160);
-      this.fxKit?.timeWarp.burst({ scale: 0.6, holdMs: 80, rampInMs: 25, rampOutMs: 220, includePlayer: false });
+      const warp = P.dash.secondWarp;
+      this.fxKit?.timeWarp.burst({
+        scale: warp.scale,
+        holdMs: warp.holdMs,
+        rampInMs: warp.rampInMs,
+        rampOutMs: warp.rampOutMs,
+        includePlayer: warp.includePlayer
+      });
       this.playPlayerSquash(0.34, 0.18, true);
       this.setPlayerOrbitState('attack', 0.34);
       this.playTone(520, 0.12, 'triangle', 0.08);
@@ -7774,16 +8291,16 @@ export class GameScene extends Phaser.Scene {
         pool.bubbleAcc = 140;
         const po = this.fx.opts();
         po.tint = pool.color;
-        po.vx = this.rng.between(-10, 10);
-        po.vy = this.rng.between(-34, -16);
+        po.vx = this.fxRng.between(-10, 10);
+        po.vy = this.fxRng.between(-34, -16);
         po.life = 0.7;
         po.s0 = 0.3;
         po.s1 = 0.04;
         po.a0 = 0.7;
         po.a1 = 0;
         po.cosmetic = true;
-        const ang = this.rng.float() * Math.PI * 2;
-        const rr = this.rng.float() * pool.radius * 0.8;
+        const ang = this.fxRng.float() * Math.PI * 2;
+        const rr = this.fxRng.float() * pool.radius * 0.8;
         this.fx.particle(FX_TEX.spark, pool.x + Math.cos(ang) * rr, pool.y + Math.sin(ang) * rr * 0.6, po);
       }
       if (pool.ttl <= 0) {
@@ -7985,7 +8502,7 @@ export class GameScene extends Phaser.Scene {
         const shotColor = boss.config.id === 'electrolysis' ? 0x67e8f9 : boss.config.id === 'oxidation' ? 0xff6b35 : 0xff5c7a;
         this.enemyProjectiles.push(this.enemyShotData(boss.view.x, boss.view.y, angle, 300, shotColor, 7, 3, 0xfff7c2, 16, 0.15));
       }
-      this.playSfx('hit-heavy', 0.6); // 语义同 Chemic：敌方攻击音
+      this.playSfx('hit-heavy'); // 语义同 Chemic：敌方攻击音
       this.playTone(380, 0.1, 'sawtooth', 0.05);
     }
 
@@ -8104,9 +8621,8 @@ export class GameScene extends Phaser.Scene {
       boss.meltdownTimer -= delta;
       gameState.temperature = Math.min(100, gameState.temperature + delta * 0.8);
       if (boss.meltdownTimer <= 0) {
-        this.damagePlayer();
-        this.damagePlayer();
-        this.damagePlayer();
+        // Boss 熔毁 3 段：同上，一次结算总伤害（#46）
+        this.damagePlayer(3);
         // 熔毁是全屏级危险：用最高的反馈层级（重定格 + 强震 + 缩放冲击）宣告
         this.applyFeedback('meltdown');
         this.cameras.main.flash(300, 255, 100, 50);
@@ -8130,8 +8646,8 @@ export class GameScene extends Phaser.Scene {
         if (!boss.view.visible) return;
         const d = Phaser.Math.Distance.Between(this.player.x, this.player.y, boss.view.x, boss.view.y);
         if (d < aoeRadius) {
-          this.damagePlayer();
-          this.damagePlayer();
+          // Boss AOE 2 段：一次结算总伤害（#46）
+          this.damagePlayer(2);
           this.cameraShake(130, 0.006);
         }
         for (let r = 0; r < 3; r += 1) {
@@ -8208,7 +8724,7 @@ export class GameScene extends Phaser.Scene {
         const arc2 = boss.orbitArcs[layer][orbit.count];
         this.tweens.add({ targets: arc2, alpha: 0, scale: 0.3, duration: 220, onComplete: () => arc2.setVisible(false) });
         this.feedbackElectron(boss.view.x, boss.view.y - 190, -1, 0x67E8F9);
-      });
+      }, undefined, this.boonOverloadPressure);
     } else {
       const result = captureElectron(orbit);
       if (result.inertified) {
@@ -8251,12 +8767,12 @@ export class GameScene extends Phaser.Scene {
     // 失控取消：Boss 同样受「过量试剂」规则约束（单发 ≥ 阈值且储备 ≥80%）
     const bossCap = boss.orbits.reduce((sum, o) => sum + o.capacity, 0);
     if (isRunawayCancel(count, this.bossElectronCount(boss), bossCap, {
-      threshold: BALANCE.combat.runawayCancelThreshold,
-      fullRatio: BALANCE.combat.runawayFullRatio
+      threshold: P.combat.runawayCancelThreshold,
+      fullRatio: P.combat.runawayFullRatio
     })) {
       this.feedbackPop(boss.view.x, boss.view.y - 220, 0xFF4D6D, 2);
       this.pulseHud('danger');
-      this.playSfx('deny', 0.8);
+      this.playSfx('deny');
       emit('reaction', { type: 'runaway' });
       return;
     }
@@ -8350,9 +8866,9 @@ export class GameScene extends Phaser.Scene {
       });
     }
     for (let i = 0; i < 20; i += 1) {
-      const angle = this.rng.float() * Math.PI * 2;
-      const dist = this.rng.between(40, 200);
-      const spark = this.ephemeralFx(this.add.circle(boss.view.x, boss.view.y, this.rng.between(3, 7),
+      const angle = this.fxRng.float() * Math.PI * 2;
+      const dist = this.fxRng.between(40, 200);
+      const spark = this.ephemeralFx(this.add.circle(boss.view.x, boss.view.y, this.fxRng.between(3, 7),
         BOSS_ORBIT_COLORS[i % BOSS_ORBIT_COLORS.length]).setBlendMode(Phaser.BlendModes.ADD), 600 + 200);
       this.tweens.add({
         targets: spark,
@@ -8360,7 +8876,7 @@ export class GameScene extends Phaser.Scene {
         y: boss.view.y + Math.sin(angle) * dist,
         alpha: 0,
         scale: 0.1,
-        duration: this.rng.between(300, 600),
+        duration: this.fxRng.between(300, 600),
         ease: 'Cubic.out',
         onComplete: () => spark.destroy()
       });
@@ -8376,7 +8892,10 @@ export class GameScene extends Phaser.Scene {
   }
 
   private spawnReaction(x: number, y: number, element: string): void {
-    const reaction = element === 'O' ? reactions[0] : reactions[5];
+    // 语义对应保持原样：氧（'O'）→ R001 氢氧爆鸣；其余元素 → R006 聚合。
+    const reaction = getReaction(element === 'O' ? 'R001' : 'R006');
+    // 数据缺失属于表配置错误，不应中断战斗：跳过本次反应（无 HUD 脉冲、无碎裂特效）。
+    if (!reaction) return;
     // v0.2.2：攻击反应热已移除——温度改由「通关推进速度」驱动（自适应难度，见 applyPacingHeat）
     // 反应只带来电子转移收益，不再直接惩罚输出频率
     emit('reaction', reaction);
@@ -8406,7 +8925,7 @@ export class GameScene extends Phaser.Scene {
     // 用户 m00801：**移除切态条件**（方案 5 的「电荷代价」整条删除，见 git 历史的
     // modeSwitchCost 注释）。切态现在是无条件动作，代价改由「时间打了个嗝」承担 ——
     // 切态瞬间整个世界含玩家一起慢放，见函数末尾的 timeWarp.burst。
-    this.playerStaggerTimer = Math.max(this.playerStaggerTimer, BALANCE.player.modeSwitchStaggerSeconds);
+    this.playerStaggerTimer = Math.max(this.playerStaggerTimer, P.player.modeSwitchStaggerSec);
     this.tutorial?.notifyModeSwitched();
     this.reactionPairs.forEach((p) => { p.mine.destroy(); p.theirs.destroy(); });
     this.reactionPairs = [];
@@ -8429,7 +8948,7 @@ export class GameScene extends Phaser.Scene {
       ease: 'Cubic.in',
       onComplete: () => {
         inhale.destroy();
-        this.spawnModeBurst(color);
+        this.spawnModeShards(color);
       }
     });
     this.cameras.main.flash(150, Math.round(flash[0] * 0.4), Math.round(flash[1] * 0.4), Math.round(flash[2] * 0.4));
@@ -8441,21 +8960,70 @@ export class GameScene extends Phaser.Scene {
     this.playTone(nextMode === 'oxidized' ? 660 : 330, 0.12, 'triangle', 0.06);
   }
 
-  /** 切换氧化/还原态时的爆发：一撮向上炸开的小碎片。 */
-  private spawnModeBurst(color: number): void {
+  /**
+   * 切换氧化/还原态时的三角碎片（用户 2026-12-12）：
+   * 切态瞬间围着角色**弹出去** 5–10 片三角形，切态完成时再被**吸回角色**，
+   * 靠近时沉到角色本体之后（深度低于玩家）被本体挡住，然后消失——
+   * 读作「碎片被身体吃回去」，而不是「凭空淡出」。
+   */
+  private spawnModeShards(color: number): void {
     const px = this.player.x;
     const py = this.player.y;
-    // 切态反馈：一撮**向上炸开的小碎片**，读作「切态了」而不是「有东西扩散出去」。
-    this.shatterAt(px, py, color, 10, { size: 62, life: 0.38, speed: 2.6, up: 1.0 });
+    const cfg = P.fx.modeShards;
+    const behindDepth = this.player.depth + cfg.depthOffset;
+    for (const plan of planModeShards(() => this.rng.float())) {
+      const sx = px + Math.cos(plan.angle) * plan.startRadius;
+      const sy = py + Math.sin(plan.angle) * plan.startRadius;
+      const [x1, y1, x2, y2, x3, y3] = plan.points;
+      const shard = this.ephemeralFx(
+        this.add.triangle(sx, sy, x1, y1, x2, y2, x3, y3, color, 0.95)
+          .setStrokeStyle(1.2, 0xffffff, 0.5)
+          .setDepth(this.player.depth + 1),
+        cfg.flyMs + cfg.retractMs + 200
+      );
+      const tx = px + Math.cos(plan.angle) * plan.endRadius;
+      const ty = py + Math.sin(plan.angle) * plan.endRadius;
+      // 阶段一：弹出去（同时自转）
+      this.tweens.add({
+        targets: shard,
+        x: tx,
+        y: ty,
+        angle: plan.spinDeg,
+        alpha: { from: 1, to: 0.85 },
+        duration: cfg.flyMs,
+        ease: 'Cubic.out',
+        // 阶段二：切态完成时被吸回角色；先沉到本体之后，再收缩消失
+        onComplete: () => {
+          shard.setDepth(behindDepth);
+          this.tweens.add({
+            targets: shard,
+            x: px,
+            y: py,
+            scale: 0.3,
+            angle: plan.spinDeg * 1.6,
+            alpha: { from: 0.85, to: 0 },
+            duration: cfg.retractMs,
+            ease: 'Cubic.in',
+            onComplete: () => shard.destroy()
+          });
+        }
+      });
+    }
   }
 
-  private createExtractionZone(): void {
+  /**
+   * @param forceKind 强制撤离点类型：最终 Boss 房（隐藏关）固定用 `hidden`，
+   *   其余房间按实时状态走 `pickExtraction`（§6.4）。
+   */
+  private createExtractionZone(forceKind?: ExtractionKind): void {
     // 撤离点类型按进房时的实时状态选定（温度/试剂/Boss 进度），§6.4
-    this.extractionDef = pickExtraction({
-      temperature: gameState.temperature,
-      freeElectrons: gameState.freeElectrons,
-      bossKills: profileState.progress.bossKills
-    });
+    this.extractionDef = forceKind
+      ? EXTRACTION_DEFS[forceKind]
+      : pickExtraction({
+          temperature: gameState.temperature,
+          freeElectrons: gameState.freeElectrons,
+          bossKills: profileState.progress.bossKills
+        });
     const def = this.extractionDef;
     const pos = this.clampToPlayArea(2400, 2000);
     // 地面上的光晕：保留压扁形状（它是投在地上的光，不是立起来的物件），
@@ -8470,49 +9038,206 @@ export class GameScene extends Phaser.Scene {
     // 尺寸与立柱底部一致，避免「看得见的立柱」与「判定框」不一致；立柱再按它的位置绘制。
     this.extractZone = this.add.rectangle(pos.x, pos.y, EXTRACT_W, 96, def.color, 0)
       .setStrokeStyle(0, def.color, 0);
-    this.extractBeacon = this.add.graphics().setDepth(4).setBlendMode(Phaser.BlendModes.ADD);
+    // 实体层走 NORMAL：2.5D 需要「受光面亮、暗面暗、贴边月牙最深」的梯度，
+    // ADD 只能往上加光，暗面一律被压平——这正是撤离点读作「一张贴纸」的原因。
+    this.extractBeacon = this.add.graphics().setDepth(4);
+    // 发光层（通道内的光带/口部辉光）继续走 ADD，只负责「亮」。
+    this.extractGlow = this.add.graphics().setDepth(5).setBlendMode(Phaser.BlendModes.ADD);
     this.paintExtractionBeacon(def.color);
-    this.roomProps.push(this.extractBeacon);
+    this.roomProps.push(this.extractBeacon, this.extractGlow);
+    // 呼吸只作用在发光层：实体层跟着一起变亮变暗会读成「整根柱子在闪」。
     this.tweens.add({
-      targets: this.extractBeacon,
-      alpha: { from: 0.78, to: 1 },
+      targets: this.extractGlow,
+      alpha: { from: 0.62, to: 1 },
       duration: 1700, yoyo: true, repeat: -1, ease: 'Sine.inOut'
     });
     this.extractionText = this.add.text(pos.x, pos.y - EXTRACT_H - 26, this.extractionLabel(), {
       color: `#${def.color.toString(16).padStart(6, '0')}`, fontFamily: FONT_STACK, fontSize: '18px', align: 'center'
     }).setOrigin(0.5, 1);
+    // 图标锚在立柱左侧中部、不依赖文字 bounds：撤离中文案会从多行
+    // （名称/E 撤离/说明）切成单行倒计时，宽度每次都变。原先把图标放在立柱
+    // 左上角（与文案同高处）会被最宽文案的水平延伸压进图标（半宽约 130 > 91）。
+    // 这里改锚到固定的立柱左沿中部：文案保持居中（不随行数改变视觉重心），
+    // 与图标在垂直方向完全脱开；立柱位置固定（EXTRACT_W/EXTRACT_H），图标随之稳定。
+    this.extractionIcon = this.add.image(pos.x - EXTRACT_W / 2 - 18, pos.y - EXTRACT_H * 0.6, iconTextureKey(def.icon))
+      .setDisplaySize(22, 22)
+      .setTint(def.color);
+    this.roomProps.push(this.extractionText, this.extractionIcon);
   }
 
-  /** 绘制撤离立柱（颜色变化时重绘；形状固定，只换色）。 */
+  /**
+   * 绘制撤离立柱（颜色变化时重绘；形状固定，只换色）。
+   *
+   * 2026-11-29 第三轮：从「平面描边矩形 + 一条光带」改成 2.5D 站台。
+   * 与房间门/大堂站点同一套语言：**接地影 + 有厚度的基座 + 立起来的拱门**，
+   * 明暗按五阶梯度铺（受光面 / 暗面 / 贴边月牙 / 亮边 / 通道内光），
+   * 而不是只描一圈线。原来整根柱子是 ADD 混合的单一描边，所有面亮度相同，
+   * 远看就是「地上一张贴纸」——ADD 画不出暗面，所以实体层改走 NORMAL，
+   * 只有通道里的光带留在 ADD 层（见 extractGlow）。
+   */
   private paintExtractionBeacon(color: number): void {
     const g = this.extractBeacon;
     if (!g) return;
+    const glow = this.extractGlow;
     const zone = this.extractZone;
     const x = zone ? zone.x : 2400;
     const y = zone ? zone.y : 2000;
+    // 五阶梯度：0 = 最深，1 = 最亮。两端都从**撤离点自己的颜色**推：
+    // 暗端压向近黑（保留一点色相），亮端只提亮到 42% —— 直接混白会把青/蓝/橙
+    // 全部洗成灰，撤离点的类型色就没了（第一版实拍就是这个毛病）。
+    const tone = (t: number): number => {
+      const k = Phaser.Math.Clamp(t, 0, 1);
+      const a = Phaser.Display.Color.ValueToColor(color);
+      const b = Phaser.Display.Color.ValueToColor(k < 0.5 ? 0x040a12 : 0xffffff);
+      const amount = k < 0.5 ? (0.5 - k) * 2 * 0.86 : (k - 0.5) * 2 * 0.42;
+      const p = Phaser.Display.Color.Interpolate.ColorWithColor(a, b, 100, Math.round(amount * 100));
+      return Phaser.Display.Color.GetColor(p.r, p.g, p.b);
+    };
+    const poly = (pts: [number, number][], fill: number, alpha = 1): void => {
+      g.fillStyle(fill, alpha);
+      g.beginPath();
+      g.moveTo(pts[0][0], pts[0][1]);
+      for (let i = 1; i < pts.length; i += 1) g.lineTo(pts[i][0], pts[i][1]);
+      g.closePath();
+      g.fillPath();
+    };
     g.clear();
-    // 接地影：把立柱「钉」在地面上
-    g.fillStyle(0x000000, 0.3);
-    g.fillEllipse(x, y + 6, 176, 44);
-    // 圆顶拱门外框
-    g.fillStyle(color, 0.14);
-    g.fillRoundedRect(x - EXTRACT_W / 2, y - EXTRACT_H, EXTRACT_W, EXTRACT_H, { tl: EXTRACT_W / 2, tr: EXTRACT_W / 2, bl: 8, br: 8 });
-    g.lineStyle(3, color, 0.85);
-    g.strokeRoundedRect(x - EXTRACT_W / 2, y - EXTRACT_H, EXTRACT_W, EXTRACT_H, { tl: EXTRACT_W / 2, tr: EXTRACT_W / 2, bl: 8, br: 8 });
-    // 内部竖直光带：从地面往上收窄，读作「通道」
-    g.fillStyle(color, 0.3);
-    g.fillRoundedRect(x - EXTRACT_W * 0.26, y - EXTRACT_H * 0.86, EXTRACT_W * 0.52, EXTRACT_H * 0.84, { tl: EXTRACT_W * 0.26, tr: EXTRACT_W * 0.26, bl: 4, br: 4 });
+
+    // ---- 接地影：把立柱「钉」在地面上（压扁的椭圆是投影，不是立起来的物件）----
+    g.fillStyle(0x000000, 0.34);
+    g.fillEllipse(x, y + 8, EXTRACT_W * 1.06, 48);
+
+    // ---- 基座（2.5D 台）：菱形顶面 + 左右两个侧面，厚度 26 ----
+    const halfW = EXTRACT_W / 2;
+    const topY = y - 30;          // 顶面菱形中心
+    const apexY = y - 64;         // 顶面远端
+    const nearY = y - 4;          // 顶面近端
+    const thick = 26;
+    // 左侧面（最暗）
+    poly([[x - halfW, topY], [x, nearY], [x, nearY + thick], [x - halfW, topY + thick]], tone(0.3));
+    // 右侧面（中间调）
+    poly([[x, nearY], [x + halfW, topY], [x + halfW, topY + thick], [x, nearY + thick]], tone(0.56));
+    // 顶面（受光）
+    poly([[x - halfW, topY], [x, apexY], [x + halfW, topY], [x, nearY]], tone(0.86));
+    // 顶面贴边月牙（远端最暗，交代厚度）
+    poly([[x, apexY], [x + halfW, topY], [x + halfW * 0.72, topY - 2], [x, apexY + 6]], tone(0.34), 0.85);
+    // 顶面等距排线（暗侧）
+    g.lineStyle(1.2, tone(0.14), 0.55);
+    for (let i = 1; i <= 3; i += 1) {
+      const t = i / 4;
+      const lx = x - halfW * (1 - t);
+      const ly = topY + (nearY - topY) * t;
+      g.lineBetween(lx + 6, ly + 4, x + halfW * 0.34 - 6, ly + 4);
+    }
+    // 基座亮边（受光的两条上缘）
+    g.lineStyle(2.2, tone(0.94), 0.9);
+    g.lineBetween(x - halfW, topY, x, apexY);
+    g.lineBetween(x, apexY, x + halfW, topY);
+
+    // ---- 拱门（立起来的通道）：先画厚度背板，再画正面 ----
+    const archW = 132;
+    const archH = 176;
+    const archBottom = y - 34;
+    const archTop = archBottom - archH;
+    const depthX = 18;
+    const depthY = 12;
+    const r = archW / 2;
+    // 背板（厚度，最暗）
+    g.fillStyle(tone(0.12), 0.96);
+    g.fillRoundedRect(x - archW / 2 + depthX, archTop - depthY, archW, archH,
+      { tl: r, tr: r, bl: 8, br: 8 });
+    // 正面（中间调）
+    g.fillStyle(tone(0.66), 0.98);
+    g.fillRoundedRect(x - archW / 2, archTop, archW, archH, { tl: r, tr: r, bl: 8, br: 8 });
+    // 正面右侧暗面（硬边分面）
+    poly([
+      [x + archW * 0.16, archTop + 6],
+      [x + archW / 2, archTop + 22],
+      [x + archW / 2, archBottom],
+      [x + archW * 0.16, archBottom]
+    ], tone(0.24), 0.92);
+    // 正面左侧受光面
+    poly([
+      [x - archW / 2, archTop + 22],
+      [x - archW * 0.2, archTop + 6],
+      [x - archW * 0.2, archBottom],
+      [x - archW / 2, archBottom]
+    ], tone(0.9), 0.9);
+    // 正面暗面排线
+    g.lineStyle(1.2, tone(0.1), 0.5);
+    for (let i = 1; i <= 5; i += 1) {
+      const ly = archTop + 40 + i * 24;
+      if (ly > archBottom - 6) break;
+      g.lineBetween(x + archW * 0.2, ly, x + archW / 2 - 8, ly);
+    }
+
+    // ---- 通道口（内凹）：最深的月牙 + 内部光 ----
+    const mouthW = archW - 40;
+    const mouthH = archH - 34;
+    g.fillStyle(tone(0.03), 1);
+    g.fillRoundedRect(x - mouthW / 2, archTop + 16, mouthW, mouthH,
+      { tl: mouthW / 2, tr: mouthW / 2, bl: 4, br: 4 });
+    // 口部上沿的亮边（受光弧）
+    g.lineStyle(2.4, tone(0.98), 0.85);
+    g.beginPath();
+    g.arc(x, archTop + 16 + mouthW / 2, mouthW / 2, Math.PI * 1.06, Math.PI * 1.94, false);
+    g.strokePath();
+    // 口部内壁右侧暗面
+    poly([
+      [x + mouthW * 0.1, archTop + 24],
+      [x + mouthW / 2, archTop + 40],
+      [x + mouthW / 2, archBottom],
+      [x + mouthW * 0.1, archBottom]
+    ], tone(0.08), 0.9);
+
+    // ---- 拱门亮边：受光侧的轮廓 ----
+    g.lineStyle(2.6, tone(0.92), 0.9);
+    g.beginPath();
+    g.arc(x, archTop + r, r, Math.PI * 1.02, Math.PI * 1.62, false);
+    g.strokePath();
+    g.lineBetween(x - archW / 2, archTop + r, x - archW / 2, archBottom);
+    // 顶盖（2.5D 上缘厚度）
+    poly([
+      [x - archW / 2 + 4, archTop + 4],
+      [x - archW * 0.1, archTop - depthY + 2],
+      [x + archW / 2 + depthX - 4, archTop + 2],
+      [x + archW / 2, archTop + 16]
+    ], tone(0.84), 0.55);
+
+    // ---- 发光层（ADD）：通道内的光带 + 口部辉光 ----
+    if (!glow) return;
+    glow.clear();
+    // 通道内竖直光带：从地面往上收窄，读作「通道」
+    glow.fillStyle(color, 0.3);
+    glow.fillRoundedRect(x - mouthW * 0.34, archTop + 24, mouthW * 0.68, mouthH - 12,
+      { tl: mouthW * 0.34, tr: mouthW * 0.34, bl: 4, br: 4 });
+    glow.fillStyle(color, 0.42);
+    glow.fillRoundedRect(x - mouthW * 0.18, archTop + 40, mouthW * 0.36, mouthH - 30,
+      { tl: mouthW * 0.18, tr: mouthW * 0.18, bl: 3, br: 3 });
+    // 口部辉光
+    glow.fillStyle(color, 0.16);
+    glow.fillEllipse(x, archBottom - 18, mouthW * 1.5, 56);
+    // 基座顶面的一圈环境光
+    glow.fillStyle(color, 0.1);
+    glow.fillEllipse(x, topY + 6, EXTRACT_W * 0.9, 40);
   }
 
-  /** 撤离点未激活/已激活两种文案。 */
-  private extractionLabel(active = false): string {
-    const def = this.extractionDef;
-    if (active) return `${def.icon} ${def.name}\n按 E 撤离\n${def.desc}`;
-    return `${def.icon} ${def.name}\n${def.desc}`;
+  /**
+   * 撤离点未激活/已激活两种文案。
+   *
+   * 图标不拼进文案：`def.icon` 是 `ICON_PATHS` 的 key，拼进来就是又一个 R21 违例。
+   * 图标改由 `extractionIcon` 贴在这段文字左侧（与 ROOM_THEMES.icon 同源的烘焙勾线纹理）。
+   */
+  private extractionLabel(): string {
+    // 只留名称（用户 2026-11-28）：可用条件与说明交给教程/面板，地图上不写句子。
+    return this.extractionDef.name;
   }
 
   /** 按实时状态复核撤离点类型并同步视觉（类型变化时才重绘）。 */
   private refreshExtractionDef(): void {
+    // 最终 Boss 房的撤离点是固定的隐藏撤离：这里若再按实时状态重挑，
+    // 一交互就会被换回普通通风橱，隐藏倍率与「隐藏关保护」同时失效。
+    if (this.roomDef.type === 'finalBoss') return;
     const next = pickExtraction({
       temperature: gameState.temperature,
       freeElectrons: gameState.freeElectrons,
@@ -8523,12 +9248,73 @@ export class GameScene extends Phaser.Scene {
     this.paintExtractionBeacon(next.color);
     this.extractionText
       ?.setColor(`#${next.color.toString(16).padStart(6, '0')}`)
-      .setText(this.extractionLabel(true));
+      .setText(this.extractionLabel());
+    // 换型后重设显示尺寸：setTexture 只换帧，缩放比不变，图标原始画布尺寸不同时
+    // 会漂移成大小不一的图标。
+    this.extractionIcon?.setTexture(iconTextureKey(next.icon)).setTint(next.color).setDisplaySize(22, 22);
+  }
+
+  /**
+   * 撤离装备结算的唯一入口：本局只结算一次。
+   * 第二次调用返回 null，调用方据此跳过装备入账（战报仍出，装备区呈现「无装备进出」）。
+   */
+  private settleExtractionGearOnce(): { lost: string[]; banked: string[] } | null {
+    // 闩已落：装备在首次结算的 finally 里已清空，没有可重复结算的实例。
+    if (this.runSettled) return null;
+    // 先落闩再结算：settleGearForRun 若抛错，闩已生效，战报期间/重入路径都无法二次提现。
+    // 保守策略：宁可本局收益作废，也绝不重复扣仓库（双扣比少兑现更难挽回）。
+    this.runSettled = true;
+    try {
+      return settleGearForRun('extraction', gameState.wornGear, gameState.carriedGear, {
+        disposed: gameState.disposedGear
+      });
+    } finally {
+      // 无论成败都在此后清空局内装备：入账后清场，抛错也不留可二次结算的现场。
+      this.markRunSettled();
+    }
+  }
+
+  /** 本局结算落闩：清空局内三份装备状态，任何后续路径都拿不到可重复结算的实例。 */
+  private markRunSettled(): void {
+    this.runSettled = true;
+    gameState.carriedGear.length = 0;
+    gameState.disposedGear.length = 0;
+    gameState.wornGear = emptyWornGear();
+  }
+
+  /**
+   * 撤离战报的装备摘要：入库与损失并列。
+   * 事件卖掉/抵债移出携带格的 loadout 会在撤离结算里扣掉仓库副本，
+   * 必须作为「损失」呈现，否则战报会把真实损失写成零。
+   */
+  private extractionGearReport(settled: { lost: string[]; banked: string[] } | null): {
+    rows: { label: string; value: string }[];
+    gears: { id: string; lost: boolean }[];
+  } {
+    // 无装备结算（早退路径）也出战报：两行显示「—」，gears 为空时战报呈现「无装备进出」。
+    const gear = settled ?? { lost: [], banked: [] };
+    return {
+      rows: [
+        { label: '入库装备', value: gear.banked.length > 0 ? `${gear.banked.length} 件` : '—' },
+        { label: '损失装备', value: gear.lost.length > 0 ? `${gear.lost.length} 件` : '—' }
+      ],
+      gears: [
+        ...gear.banked.map((id) => ({ id, lost: false })),
+        ...gear.lost.map((id) => ({ id, lost: true }))
+      ]
+    };
   }
 
   private updateExtraction(delta: number): void {
-    // 仅在撤离房清怪解锁后生效
-    if (gameState.currentRoomType !== 'extraction' || !this.extractionEnabled || !this.extractZone || !this.extractionText) return;
+    // 仅在撤离房清怪解锁后生效；本局已结算或玩家已死时彻底停摆——
+    // 战报界面仍在这个场景里，任何输入都不能再触发第二次结算。
+    if (this.runSettled || this.playerDying) return;
+    // 能撤离的两种房间：撤离房（清怪解锁）与最终 Boss 房（通关后开启的隐藏撤离）。
+    // 只判 `currentRoomType === 'extraction'` 会让终极 Boss 清房后出现的撤离立柱
+    // 完全没反应——判定框在、文案在、按 E 什么都不发生（用户 2026-12-12 上报）。
+    const roomAllowsExtraction =
+      gameState.currentRoomType === 'extraction' || gameState.currentRoomType === 'finalBoss';
+    if (!roomAllowsExtraction || !this.extractionEnabled || !this.extractZone || !this.extractionText) return;
     // 移动端交互容差：判定框外扩 90px（触屏站位精度低，实测反馈「无响应」）
     const zoneBounds = this.extractZone.getBounds();
     zoneBounds.x -= 90;
@@ -8540,6 +9326,12 @@ export class GameScene extends Phaser.Scene {
       // 撤离瞬间按实时状态复核撤离点类型（升温/降温或补到试剂都会改变可用类型）
       this.refreshExtractionDef();
       gameState.extracting = true;
+      // 试剂在启动瞬间于同一分支内原子扣除：资格已由 refreshExtractionDef 的选点判定
+      // 保证（freeElectrons 足够），所以精确扣款、不用 Math.max 掩盖不足。
+      // 倒计时内的攻击/新获得电子不会改变已选撤离成本，完成结算也不再二次扣款。
+      if (this.extractionDef.reagentCost > 0) {
+        gameState.freeElectrons -= this.extractionDef.reagentCost;
+      }
       // 设计文档 §6.4：温度超过 95 时，撤离倒计时减半
       const hold = this.extractionDef.holdSeconds * (gameState.temperature >= 95 ? 0.5 : 1);
       gameState.extraction = hold;
@@ -8560,26 +9352,24 @@ export class GameScene extends Phaser.Scene {
         this.telegraphSpawn(def, pos.x, pos.y, Math.round(def.baseHp * (1 + this.runWaveCounter * 0.1)), def.baseSpeed + gameState.roomIndex * 2);
       }
       this.extractionText.setText(`${this.extractionDef.name}稳定化中 ${gameState.extraction.toFixed(1)}s`);
+      this.extractionText.setAlpha(1);
+      this.extractionIcon?.setAlpha(1);
       if (gameState.extraction <= 0) {
         gameState.extracting = false;
-        const heatBonus = Math.floor(gameState.temperature / BALANCE.samples.extractionHeatDivisor);
+        const heatBonus = Math.floor(gameState.temperature / P.samples.extractionHeatDivisor);
         // 撤离才是"变现"：携带样本 + 完成奖励，再乘撤离点倍率与损坏率。
         // （修正前只结算完成奖励，携带的战利品反而不入账，与死亡入账形成倒挂）
         const carried = gameState.samples;
         // 装备「样本收益」加成只作用于撤离的基础+温度部分（携带样本已在获取时结算过）
-        const settled = Math.round((BALANCE.samples.extractionBase + heatBonus) * this.gearSampleMult);
+        const settled = Math.round((P.samples.extractionBase + heatBonus) * this.gearSampleMult);
         // 通关撤离：一次性通关奖励（不打折、不吃倍率，账目单列）
-        const clearBonus = gameState.runComplete ? BALANCE.samples.finalClearBonus : 0;
+        const clearBonus = gameState.runComplete ? P.samples.finalClearBonus : 0;
         // 局内样本只在「活着撤离」这一步按 0.5 折算进局外样本。
         // 折算率就是「局内花掉的样本 = 放弃的撤离收益」，商店因此仍有取舍。
         const couponGain = settleCoupons(gameState.coupons, true);
         const carriedCoupons = gameState.coupons;
         gameState.coupons = 0;
         const gained = settleExtractionSamples(carried + settled + clearBonus + couponGain, this.extractionDef);
-        // 稳定化反应消耗 1 自由电子作为试剂
-        if (this.extractionDef.reagentCost > 0) {
-          gameState.freeElectrons = Math.max(0, gameState.freeElectrons - this.extractionDef.reagentCost);
-        }
         gameState.samples = gained;
         profileState.samples += gained;
         // 定向投资兑现：投入的样本**不吃结算折扣**，也不重复折成样本——
@@ -8594,10 +9384,13 @@ export class GameScene extends Phaser.Scene {
           bestDepth: Math.max(1, gameState.roomIndex),
           bestLayer: gameState.layer
         });
-        // 搜打撤：局内搜到的装备战利品成功撤离后写入局外仓库（携带装备自然保留）
-        const bankedIds = [...gameState.carriedGear];
-        const bankedGear = bankCarriedGear(gameState.carriedGear);
-        saveProfile();
+        // 搜打撤：撤离按来源结算——loot 入库（穿戴中的同时写入下局 loadout 槽），
+        // loadout 来源只更新下局穿戴方案、不重复入库；一次 settle 内完成。
+        // 结算即落闩并清空局内装备：战报期间按 E 也不会二次入账。
+        // 早退（settledGear 为 null，即本局已结算过）仍要出战报：样本/进度/投资已在上面入账，
+        // 静默 return 会让玩家「账已入、报不见」。
+        const settledGear = this.settleExtractionGearOnce();
+        const gearReport = this.extractionGearReport(settledGear);
         // 结算战报：搜打撤的核心反馈——「带出了什么」必须明明白白
         this.showRunReport(
           gameState.runComplete ? '撤离成功 · 通关结算' : `撤离成功 · ${this.extractionDef.name}`,
@@ -8605,17 +9398,17 @@ export class GameScene extends Phaser.Scene {
           [
             { label: '携带样本', value: `+${carried}` },
             { label: '完成奖励', value: `+${settled}` },
-            ...(gameState.runComplete ? [{ label: '通关奖励', value: `+${BALANCE.samples.finalClearBonus}` }] : []),
+            ...(gameState.runComplete ? [{ label: '通关奖励', value: `+${P.samples.finalClearBonus}` }] : []),
             { label: '局内样本', value: `${carriedCoupons} → +${couponGain}（0.5 折算）` },
             { label: '撤离点', value: `×${this.extractionDef.rewardMult}${this.extractionDef.lossRate > 0 ? ` · 损坏 ${Math.round(this.extractionDef.lossRate * 100)}%` : ''}` },
-            { label: '入库装备', value: bankedGear > 0 ? `${bankedGear} 件` : '—' },
+            ...gearReport.rows,
             { label: '总入账样本', value: `+${gained}`, total: true }
           ],
-          bankedIds.map((id) => ({ id, lost: false })),
-          gameState.runComplete ? '通关！全部实验成果已入库 · 实验记录永存' : '按 E 开始下一轮 · 装备已存入装备库'
+          gearReport.gears,
+          gameState.runComplete ? '通关！全部实验成果已入库 · 实验记录永存' : '点「继续」返回大厅 · 装备已存入装备库'
         );
-        this.playSfx('synthesize', 0.9);
-        this.playSfx('pickup', 0.9);
+        this.playSfx('synthesize');
+        this.playSfx('pickup');
         emit('extraction', { active: false, success: true });
         this.cameras.main.flash(300, 50, 115, 125);
         this.reportContinue = () => {
@@ -8626,8 +9419,12 @@ export class GameScene extends Phaser.Scene {
       }
     } else if (nearZone) {
       this.extractionText.setAlpha(1);
+      this.extractionIcon?.setAlpha(1);
     } else {
-      this.extractionText.setAlpha(0.35);
+      // 撤离点也不常驻文字（用户 2026-11-28）：远处只留立柱与图标，
+      // 走进交互半径才读得到名字与可用条件。
+      this.extractionText.setAlpha(0);
+      this.extractionIcon?.setAlpha(0.35);
     }
   }
 

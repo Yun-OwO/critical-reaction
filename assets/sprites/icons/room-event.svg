@@ -1,13 +1,36 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 88">
-  <!-- 房间类型图标 · event
-    视觉语言（规格 R02/R03/R12）：
-      · 简洁几何、霓虹细勾线、明显明暗面（硬边分割）
-      · 禁止渐变、厚描边、拟物高光
+  <!--
+    房间图标 · 事件房（2026-11-29 第三次重绘：五阶明暗梯度）
+    梯度：深底 #24102e → 暗面 #421a52 → 受光面 #b25cc8 → 亮边 #f3d0ff → 亮芯 #fbe2ff
+    问号改成加粗的角折钩 + 分离的点：原来钩弯太浅，53px 下读成「7」。
   -->
-  <!-- 事件房：问号由几何折线拼出 + 底座 -->
-  <path d="M28 26 34 16 52 16 58 26 48 38 40 44 40 54 32 54 32 42 44 32 48 26 40 24 34 24Z"
-        fill="#180a26" stroke="#e879f9" stroke-width="2.2" stroke-linejoin="miter" fill-opacity=".5"/>
-  <path d="M28 26 34 16 52 16 58 26 40 24 34 24Z" fill="#5c2070" fill-opacity=".5"/>
-  <rect x="28" y="58" width="24" height="8" fill="#180a26" stroke="#e879f9" stroke-width="2" fill-opacity=".5"/>
-  <path d="M14 72 66 72" stroke="#e879f9" stroke-width="2" stroke-opacity=".8"/>
+  <defs>
+    <clipPath id="rvB"><path d="M26 58 54 58 54 70 26 70Z"/></clipPath>
+  </defs>
+
+  <!-- 问号钩（角折粗笔画） -->
+  <path d="M24 32 30 16 52 16 62 30 54 44 44 50 44 56 34 56 34 44 46 36 52 30 45 24 33 26Z"
+        fill="#24102e" stroke="#e879f9" stroke-width="3.2" stroke-linejoin="miter" fill-opacity=".92"/>
+  <!-- 顶部受光面 -->
+  <path d="M24 32 30 16 52 16 62 30 52 30 45 24 33 26Z" fill="#b25cc8" fill-opacity=".8"/>
+  <!-- 右肩暗面 -->
+  <path d="M62 30 54 44 46 44 52 30Z" fill="#421a52" fill-opacity=".95"/>
+  <!-- 立柱暗面 -->
+  <path d="M38 44 44 44 44 56 38 56Z" fill="#421a52" fill-opacity=".9"/>
+  <!-- 笔画内侧亮边 -->
+  <path d="M26 31 31 17 51 17" fill="none" stroke="#f3d0ff" stroke-width="2.2" stroke-opacity=".85"/>
+
+  <!-- 底座 -->
+  <rect x="26" y="58" width="28" height="12" fill="#24102e" stroke="#e879f9" stroke-width="2.6" fill-opacity=".92"/>
+  <path d="M26 58 54 58 54 62 26 62Z" fill="#6e2a8c" fill-opacity=".9"/>
+  <g clip-path="url(#rvB)" stroke="#341a44" stroke-width="1.2">
+    <line x1="24" y1="64" x2="56" y2="64"/>
+    <line x1="24" y1="68" x2="56" y2="68"/>
+  </g>
+  <!-- 点（亮芯） -->
+  <rect x="33" y="60" width="8" height="8" fill="#fbe2ff"/>
+  <!-- 金芒：事件身份 -->
+  <path d="M64 34 68 40 64 46 60 40Z" fill="#fde047" stroke="#ffb020" stroke-width="1.2"/>
+  <!-- 地面线 -->
+  <path d="M14 76 66 76" stroke="#e879f9" stroke-width="2.6" stroke-opacity=".85"/>
 </svg>

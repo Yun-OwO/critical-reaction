@@ -83,8 +83,8 @@ export const SPECTRUM_COLORS: Record<string, SpectrumPalette> = {
   D05: { name: '青染', color: 0x06b6d4, glow: 0x67e8f9, glyph: '✚', wavelength: '495-520nm' },
   D06: { name: '蓝染', color: 0x3b82f6, glow: 0x93c5fd, glyph: '▼', wavelength: '450-495nm' },
   D07: { name: '紫染', color: 0x8b5cf6, glow: 0xc4b5fd, glyph: '★', wavelength: '380-450nm' },
-  D08: { name: '紫外染', color: 0x6a0dad, glow: 0xb388ff, glyph: '✳', wavelength: '<380nm' },
-  D09: { name: '红外染', color: 0x991b1b, glow: 0xf87171, glyph: '⬟', wavelength: '>750nm' }
+  D08: { name: '紫外染', color: 0x7c3aed, glow: 0xb388ff, glyph: '✳', wavelength: '<380nm' },
+  D09: { name: '红外染', color: 0xdc2626, glow: 0xf87171, glyph: '⬟', wavelength: '>750nm' }
 };
 
 /** 混色结果的展示色（§15.6）。 */

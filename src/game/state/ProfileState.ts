@@ -1,19 +1,16 @@
 import { dyes } from '../data/dyes';
 import {
-  aggregateGearEffects,
-  applyDeathLoss,
-  bankFoundGear,
   defaultLoadout,
-  getGear,
-  loadoutGearIds,
   normalizeLoadout,
   normalizeWarehouse,
   purchaseGear,
+  settleRunGear,
   toggleEquipGear,
   type GearLoadout,
   type GearSlot,
   type GearWarehouse,
-  type ResolvedGearEffects
+  type RunGearItem,
+  type WornGear
 } from '../data/gear';
 import {
   clampActiveRelics,
@@ -85,27 +82,108 @@ export const profileState: ProfileState = {
   tutorialDone: false
 };
 
-/** 从 indexedDB 异步加载档案（返回是否成功加载到数据）。 */
-export async function loadProfileFromStorage(): Promise<boolean> {
+/**
+ * 档案水合状态。
+ *
+ * `pending` / `loaded` / `empty` 之外的两种状态都**禁止写盘**：
+ * `failed` = 读取抛错（打不开库、读事务失败……），此时手上的 profileState 只是
+ * 默认值，写下去会把玩家的既有进度整个覆盖掉；`no-save` = 玩家在启动警告里
+ * 明确选择「本次不保存」，只有整页重载后才可能恢复。
+ */
+export type ProfileHydrationStatus = 'pending' | 'loaded' | 'empty' | 'failed' | 'no-save';
+
+export type ProfileHydrationResult = { status: 'loaded' | 'empty' } | { status: 'failed'; error: Error };
+
+let hydrationStatus: ProfileHydrationStatus = 'pending';
+let inFlight: Promise<ProfileHydrationResult> | null = null;
+
+const NO_SAVE_ERROR_MESSAGE = 'profile writes disabled for this session';
+
+/** 当前水合状态（只读，供启动分支与测试判断写盘闸门）。 */
+export function getProfileHydrationStatus(): ProfileHydrationStatus {
+  return hydrationStatus;
+}
+
+/**
+ * 从 indexedDB 异步加载档案。
+ *
+ * 幂等：同一时刻只有一次读库在飞，并发调用共享同一个结果；
+ * 已经 `loaded`/`empty` 后再调用直接返回现状；`no-save` 后不再重试
+ * （玩家已选择放弃本次会话的保存权，恢复的唯一途径是整页重载）。
+ * `failed` 后调用即开始一次新的尝试（供启动失败页的重试按钮使用）。
+ */
+export function loadProfileFromStorage(): Promise<ProfileHydrationResult> {
+  if (hydrationStatus === 'loaded' || hydrationStatus === 'empty') {
+    return Promise.resolve({ status: hydrationStatus });
+  }
+  if (hydrationStatus === 'no-save') {
+    return Promise.resolve({ status: 'failed', error: new Error(NO_SAVE_ERROR_MESSAGE) });
+  }
+  if (inFlight) return inFlight;
+  const attempt: Promise<ProfileHydrationResult> = readProfile().then((result) => {
+    // 「本次不保存」可能在读库飞行途中被选择：迟到的结果一律丢弃，
+    // 绝不能再把字段写进活档，也不得把状态改回 loaded/empty。
+    if (hydrationStatus === 'no-save') {
+      return { status: 'failed', error: new Error(NO_SAVE_ERROR_MESSAGE) };
+    }
+    if (result.status === 'failed') {
+      hydrationStatus = 'failed';
+      return result;
+    }
+    if (result.status === 'loaded') Object.assign(profileState, result.profile);
+    hydrationStatus = result.status;
+    return { status: result.status };
+  });
+  inFlight = attempt;
+  void attempt.then(() => {
+    inFlight = null;
+  });
+  return attempt;
+}
+
+/** 读库的内部结果：loaded 携带完整候选快照，由调用方决定是否提交。 */
+type ProfileReadResult =
+  | { status: 'loaded'; profile: ProfileState }
+  | { status: 'empty' }
+  | { status: 'failed'; error: Error };
+
+/** 先在候选快照上改动；确认可写盘后才整体提交给活档。 */
+function cloneProfile(source: ProfileState): ProfileState {
+  return {
+    ...source,
+    progress: { ...source.progress },
+    unlockedRelics: [...source.unlockedRelics],
+    activeRelicIds: [...source.activeRelicIds],
+    relicLevels: { ...source.relicLevels },
+    weaponLevels: { ...source.weaponLevels },
+    weaponForms: { ...source.weaponForms },
+    warehouse: { ...source.warehouse },
+    loadout: { ...source.loadout }
+  };
+}
+
+async function readProfile(): Promise<ProfileReadResult> {
   try {
     const stored = await storageGet<Partial<ProfileState>>(STORAGE_KEY);
-    if (!stored) return false;
-    if (typeof stored.samples === 'number') profileState.samples = Math.max(0, stored.samples);
+    // 缺失键 = 新档：默认值就是真档，可以正常落盘
+    if (stored === undefined) return { status: 'empty' };
+    const next = cloneProfile(profileState);
+    if (typeof stored.samples === 'number') next.samples = Math.max(0, stored.samples);
     // 旧存档没有该字段：缺失时按 0 处理，解锁进度自然回退到未解锁
     if (typeof stored.totalInvested === 'number' && Number.isFinite(stored.totalInvested)) {
-      profileState.totalInvested = Math.max(0, Math.floor(stored.totalInvested));
+      next.totalInvested = Math.max(0, Math.floor(stored.totalInvested));
     }
     if (typeof stored.equippedDyeId === 'string' && dyes.some((d) => d.id === stored.equippedDyeId)) {
-      profileState.equippedDyeId = stored.equippedDyeId;
+      next.equippedDyeId = stored.equippedDyeId;
     }
     if (typeof stored.equippedDyeSubId === 'string' && dyes.some((d) => d.id === stored.equippedDyeSubId)) {
-      profileState.equippedDyeSubId = stored.equippedDyeSubId;
+      next.equippedDyeSubId = stored.equippedDyeSubId;
     } else if (stored.equippedDyeSubId === null) {
-      profileState.equippedDyeSubId = null;
+      next.equippedDyeSubId = null;
     }
     if (stored.progress) {
       const p = stored.progress;
-      profileState.progress = {
+      next.progress = {
         samples: typeof p.samples === 'number' ? Math.max(0, p.samples) : 0,
         kills: typeof p.kills === 'number' ? Math.max(0, p.kills) : 0,
         bestDepth: typeof p.bestDepth === 'number' ? Math.max(0, p.bestDepth) : 0,
@@ -114,15 +192,15 @@ export async function loadProfileFromStorage(): Promise<boolean> {
       };
     }
     if (Array.isArray(stored.unlockedRelics)) {
-      profileState.unlockedRelics = stored.unlockedRelics.filter((id) => relicDefs.some((r) => r.id === id));
+      next.unlockedRelics = stored.unlockedRelics.filter((id) => relicDefs.some((r) => r.id === id));
     }
     // 多槽激活：先读新字段；旧存档只有 activeRelicId，迁移进来后再裁一次槽位
     if (Array.isArray(stored.activeRelicIds)) {
-      profileState.activeRelicIds = clampActiveRelics(
+      next.activeRelicIds = clampActiveRelics(
         stored.activeRelicIds.filter((id) => typeof id === 'string')
       );
     } else if (typeof stored.activeRelicId === 'string' && relicDefs.some((r) => r.id === stored.activeRelicId)) {
-      profileState.activeRelicIds = clampActiveRelics([stored.activeRelicId]);
+      next.activeRelicIds = clampActiveRelics([stored.activeRelicId]);
     }
     if (stored.relicLevels && typeof stored.relicLevels === 'object') {
       const levels: Record<string, number> = {};
@@ -131,12 +209,12 @@ export async function loadProfileFromStorage(): Promise<boolean> {
           levels[id] = Math.min(2, Math.max(0, Math.floor(level)));
         }
       }
-      profileState.relicLevels = levels;
+      next.relicLevels = levels;
     }
     if (stored.weaponLevels && typeof stored.weaponLevels === 'object') {
       for (const [id, level] of Object.entries(stored.weaponLevels)) {
         if (weapons.some((w) => w.id === id) && typeof level === 'number') {
-          profileState.weaponLevels[id] = Math.min(MAX_WEAPON_LEVEL, Math.max(1, Math.floor(level)));
+          next.weaponLevels[id] = Math.min(MAX_WEAPON_LEVEL, Math.max(1, Math.floor(level)));
         }
       }
     }
@@ -144,22 +222,32 @@ export async function loadProfileFromStorage(): Promise<boolean> {
       for (const [id, formId] of Object.entries(stored.weaponForms)) {
         const weapon = weapons.find((w) => w.id === id);
         if (!weapon) continue;
-        profileState.weaponForms[id] = typeof formId === 'string' && weapon.forms.some((f) => f.id === formId)
+        next.weaponForms[id] = typeof formId === 'string' && weapon.forms.some((f) => f.id === formId)
           ? formId
           : null;
       }
     }
     // 旧存档没有这两个字段：normalize* 会把缺失/非法数据清洗成空仓库与空携带槽
-    profileState.warehouse = normalizeWarehouse(stored.warehouse);
-    profileState.loadout = normalizeLoadout(stored.loadout, profileState.warehouse);
-    profileState.tutorialDone = stored.tutorialDone === true;
-    return true;
-  } catch {
-    return false;
+    next.warehouse = normalizeWarehouse(stored.warehouse);
+    next.loadout = normalizeLoadout(stored.loadout, next.warehouse);
+    next.tutorialDone = stored.tutorialDone === true;
+    return { status: 'loaded', profile: next };
+  } catch (err) {
+    return { status: 'failed', error: err instanceof Error ? err : new Error(String(err)) };
   }
 }
 
+/**
+ * 玩家在启动警告里选择「本次不保存」（不可逆，整页重载才能恢复）。
+ * 已加载/新档/已选择过时忽略——只有启动失败期间的选择才有意义。
+ */
+export function acknowledgeNoSave(): void {
+  if (hydrationStatus === 'failed' || hydrationStatus === 'pending') hydrationStatus = 'no-save';
+}
+
+/** 唯一的持久化写入口：只有水合完成（loaded/empty）时才落盘。 */
 export async function saveProfile(): Promise<void> {
+  if (hydrationStatus !== 'loaded' && hydrationStatus !== 'empty') return;
   try {
     await storageSet(STORAGE_KEY, {
       samples: profileState.samples,
@@ -258,11 +346,18 @@ export function getWeaponForm(weaponId: string): string | null {
 /** 记录累计进度，并自动解锁满足条件的遗物。返回本次新增解锁的遗物。 */
 export function applyProgress(partial: Partial<RelicProgress>): string[] {
   const p = profileState.progress;
+  // 计数字段（kills / bossKills）累加增量；记录字段（samples / bestDepth /
+  // bestLayer）只保留更优值，传更小值不回退。
   if (typeof partial.samples === 'number') p.samples = Math.max(p.samples, partial.samples);
-  if (typeof partial.kills === 'number') p.kills += Math.max(0, partial.kills);
+  // 累加字段先排除 NaN / Infinity：一旦写入会永久污染存档与解锁判定。
+  if (typeof partial.kills === 'number' && Number.isFinite(partial.kills)) {
+    p.kills += Math.max(0, partial.kills);
+  }
   if (typeof partial.bestDepth === 'number') p.bestDepth = Math.max(p.bestDepth, partial.bestDepth);
   if (typeof partial.bestLayer === 'number') p.bestLayer = Math.max(p.bestLayer, partial.bestLayer);
-  if (typeof partial.bossKills === 'number') p.bossKills = Math.max(p.bossKills, partial.bossKills);
+  if (typeof partial.bossKills === 'number' && Number.isFinite(partial.bossKills)) {
+    p.bossKills += Math.max(0, partial.bossKills);
+  }
 
   const newlyUnlocked: string[] = [];
   for (const def of relicDefs) {
@@ -346,35 +441,25 @@ export function unequipGearSlot(slot: GearSlot): void {
   void saveProfile();
 }
 
-/** 当前携带的装备 id（按槽位顺序）。 */
-export function getCarriedGearIds(): string[] {
-  return loadoutGearIds(profileState.loadout);
-}
-
-/** 汇总当前携带装备的属性修正（出击时由 GameScene 消费）。 */
-export function getLoadoutEffects(): ResolvedGearEffects {
-  return aggregateGearEffects(getCarriedGearIds());
-}
-
 /**
- * 死亡结算：携带装备从仓库各扣 1 件，局内搜到的战利品全部丢失。
- * 返回丢失清单供 UI 提示。
+ * 一局结束的装备结算（死亡 / 撤离 / 隐藏关保护）：
+ * 以本局 wornGear + carriedGear 为唯一事实源，一次写回仓库与下一局 loadout，
+ * 只触发一次 saveProfile。返回丢失/入库清单供战报展示。
  */
-export function loseGearOnDeath(carriedLoot: readonly string[] = []): { lost: string[]; lostLoot: number } {
-  const res = applyDeathLoss(profileState.warehouse, profileState.loadout, carriedLoot);
+export function settleGearForRun(
+  outcome: 'death' | 'extraction',
+  worn: WornGear,
+  carried: readonly RunGearItem[],
+  opts: { protectLoot?: boolean; disposed?: readonly RunGearItem[] } = {}
+): { lost: string[]; banked: string[] } {
+  const res = settleRunGear(profileState.warehouse, profileState.loadout, worn, carried, {
+    outcome,
+    ...opts
+  });
   profileState.warehouse = res.warehouse;
   profileState.loadout = res.loadout;
   void saveProfile();
-  return { lost: res.lost, lostLoot: res.lostLoot };
-}
-
-/** 撤离结算：局内搜到的战利品写入仓库；返回实际入库件数。 */
-export function bankCarriedGear(found: readonly string[]): number {
-  const valid = found.filter((id) => getGear(id));
-  if (valid.length === 0) return 0;
-  profileState.warehouse = bankFoundGear(profileState.warehouse, valid);
-  void saveProfile();
-  return valid.length;
+  return { lost: res.lost, banked: res.banked };
 }
 
 // 兼容旧式同步读取（新数据从 indexedDB 异步加载，启动时先 showStart 默认值）

@@ -4,12 +4,18 @@
  * data/events.test.ts 覆盖的是「resolve 返回什么」，
  * 这里覆盖的是「拿到这些增量之后，局内状态变成什么样」——
  * 包括那些只在接线时才暴露的问题：电荷上限能不能被压到 0 以下、
- * 卖装备是不是只动局内携带列表而不动局外仓库。
+ * 卖装备是不是只动局内携带列表并保留来源供结算扣账。
  */
 
 import { describe, expect, it, beforeEach } from 'vitest';
 import { getEvent, optionAvailable } from '../src/game/data/events';
 import { gameState, resetRun } from '../src/game/state/GameState';
+import type { RunGearItem } from '../src/game/data/gear';
+
+/** 本局装备实例；结算只按 source 区分来源。 */
+function runGear(id: string, source: RunGearItem['source'] = 'loot'): RunGearItem {
+  return { id, source };
+}
 
 /** 与 GameScene.applyEventOutcome 保持同构的落地逻辑（不含 Phaser 表现）。 */
 function applyOutcome(o: {
@@ -29,14 +35,20 @@ function applyOutcome(o: {
     target.dyeId = dyeId;
     target.purity = empty ? 1 : 0.25;
   }
-  if (o.flags?.includes('sold-gear') && gameState.carriedGear.length > 0) gameState.carriedGear.shift();
+  if (o.flags?.includes('sold-gear') && gameState.carriedGear.length > 0) {
+    const sold = gameState.carriedGear.shift();
+    if (sold) gameState.disposedGear.push(sold);
+  }
   if (o.flags?.includes('burned-boon') && gameState.equippedBoons.length > 0) {
     const idx = gameState.equippedBoons.reduce(
       (min, b, i, arr) => (b.level < arr[min].level ? i : min), 0
     );
     gameState.equippedBoons.splice(idx, 1);
   }
-  if (o.flags?.includes('debt-carry') && gameState.carriedGear.length > 0) gameState.carriedGear.pop();
+  if (o.flags?.includes('debt-carry') && gameState.carriedGear.length > 0) {
+    const debt = gameState.carriedGear.pop();
+    if (debt) gameState.disposedGear.push(debt);
+  }
   const nextCombatHpMult = o.nextCombatHpMult ?? 1;
   const runDamageBonus = o.flags?.includes('trial-buff') ? 0.12 : 0;
   return { runDamageBonus, nextCombatHpMult };
@@ -112,10 +124,11 @@ describe('局内增量落地', () => {
 });
 
 describe('代价类 flag 的语义', () => {
-  it('卖装备只动局内携带列表', () => {
-    gameState.carriedGear = ['armor-plate', 'core-platinum'];
+  it('卖装备只动局内携带列表，并把被卖件的来源登进处置账', () => {
+    gameState.carriedGear = [runGear('armor-plate', 'loadout'), runGear('core-platinum', 'loot')];
     applyOutcome({ coupons: 45, flags: ['sold-gear'] });
-    expect(gameState.carriedGear).toEqual(['core-platinum']);
+    expect(gameState.carriedGear.map((i) => i.id)).toEqual(['core-platinum']);
+    expect(gameState.disposedGear).toEqual([{ id: 'armor-plate', source: 'loadout' }]);
     expect(gameState.coupons).toBe(45);
   });
 
@@ -123,22 +136,24 @@ describe('代价类 flag 的语义', () => {
     gameState.carriedGear = [];
     expect(() => applyOutcome({ flags: ['sold-gear'] })).not.toThrow();
     expect(gameState.carriedGear).toEqual([]);
+    expect(gameState.disposedGear).toEqual([]);
   });
 
   it('焚毁摘掉等级最低的祝福', () => {
     gameState.equippedBoons = [
-      { id: 'b1', name: '甲', slot: 'core', level: 2 },
-      { id: 'b2', name: '乙', slot: 'boots', level: 0 }
+      { id: 'b1', name: '甲', icon: 'attack', slot: 'attack', school: 'H', level: 2 },
+      { id: 'b2', name: '乙', icon: 'passive', slot: 'passive', school: 'O', level: 0 }
     ];
     applyOutcome({ flags: ['burned-boon'] });
     expect(gameState.equippedBoons.map((b) => b.name)).toEqual(['甲']);
   });
 
   it('借贷当场 +60 券，同时典当一件装备（卖的是最后一件）', () => {
-    gameState.carriedGear = ['armor-plate', 'core-platinum'];
+    gameState.carriedGear = [runGear('armor-plate'), runGear('core-platinum')];
     applyOutcome({ coupons: 60, flags: ['debt-carry'] });
     expect(gameState.coupons).toBe(60);
-    expect(gameState.carriedGear).toEqual(['armor-plate']);
+    expect(gameState.carriedGear.map((i) => i.id)).toEqual(['armor-plate']);
+    expect(gameState.disposedGear).toEqual([{ id: 'core-platinum', source: 'loot' }]);
   });
 
   it('以身试药给本局伤害加成，样本盗窃给敌人血量倍率', () => {
@@ -152,7 +167,7 @@ describe('选项门槛在局内状态下的真实表现', () => {
     const opt = getEvent('ev-scrap-deal')!.options[0];
     gameState.carriedGear = [];
     expect(optionAvailable(opt, ctx())).toBe(false);
-    gameState.carriedGear = ['armor-plate'];
+    gameState.carriedGear = [runGear('armor-plate')];
     expect(optionAvailable(opt, ctx())).toBe(true);
   });
 

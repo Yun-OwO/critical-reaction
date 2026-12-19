@@ -1,5 +1,7 @@
 /** 敌方电子轨道容量标准值（填满 8 颗触发惰化击杀）。 */
-export const ORBIT_CAPACITY = 8;
+import { P } from '../../config/params';
+
+export const ORBIT_CAPACITY = P.economy.orbitCapacity;
 
 /**
  * 敌人最少携带的电子数。
@@ -7,7 +9,7 @@ export const ORBIT_CAPACITY = 8;
  * 纯电子体系下**没有「一击秒杀、不产生轨道」的敌人**：任何敌人都必须
  * 至少留下 2 颗电子，否则氧化/还原两条交互都会在第一次命中时失去作用对象。
  */
-export const MIN_ENEMY_ELECTRONS = 2;
+export const MIN_ENEMY_ELECTRONS = P.combat.minEnemyElectrons;
 
 export interface OrbitState {
   /** 当前轨道电子数量。 */
@@ -69,7 +71,7 @@ export function annihilatePair(orbit: OrbitState): boolean {
 }
 
 /** 电子对从轨道脱离后的存在时间（秒），到期自动破碎。 */
-export const ELECTRON_PAIR_LIFETIME = 1.1;
+export const ELECTRON_PAIR_LIFETIME = P.combat.electronPairLifetimeSec;
 
 /** 电子对互绕的视觉参数。 */
 export const ELECTRON_PAIR_ANIM = {

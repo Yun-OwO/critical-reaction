@@ -13,6 +13,8 @@
  * 联动是纯数据声明 + 纯函数判定，可全量单测。
  */
 
+import { P } from '../../config/params';
+
 export type RelicRarity = 'common' | 'rare' | 'legendary';
 
 /**
@@ -21,11 +23,15 @@ export type RelicRarity = 'common' | 'rare' | 'legendary';
  * 稀有给 2 个槽（而不是 1），是因为套装「原电池」要求同时激活 r06/r07 两个稀有遗物；
  * 若稀有只有 1 槽，这条联动玩家永远凑不齐，等于写了死内容。
  * 这条约束已被单测守住：`套装组合不得超出槽位配额`。
+ *
+ * 为什么是配置而不是内容：槽位配额决定「一局能开几个遗物」，直接乘在玩家的总收益上
+ * （普通 2 + 稀有 2 + 传说 1 = 4 个同时生效）。它属于**养成强度旋钮**，不是某个遗物的
+ * 效果文案；调它要连带评估套装能否凑齐（见上），所以真源在 P.relic。
  */
 export const RELIC_SLOTS: Record<RelicRarity, number> = {
-  common: 2,
-  rare: 2,
-  legendary: 1
+  common: P.relic.slotsCommon,
+  rare: P.relic.slotsRare,
+  legendary: P.relic.slotsLegendary
 };
 
 /** 解锁进度来源类型 */
@@ -43,6 +49,12 @@ export interface RelicEffect {
   type: string;
   value: number;
   description: string;
+  /**
+   * 第二数值：目前只给 thorns（反伤）用——`value` 是触发概率(%)，`reflectPct` 是反弹比例(%)。
+   * 2026-12-12 按文案补实现：以前数据里只有概率，代码固定抵消 1 颗电子，
+   * 卡面写的「反弹 50% 伤害」从来没有生效过。
+   */
+  reflectPct?: number;
 }
 
 export interface RelicDef {
@@ -209,14 +221,14 @@ export const relicDefs: RelicDef[] = [
     id: 'r09',
     name: '价电子护盾',
     icon: 'relicShield',
-    description: '受到伤害时，30%概率反弹50%伤害',
+    description: '受到伤害时，30% 概率反弹 50% 伤害',
     rarity: 'legendary',
     color: 0x8b5cf6,
     unlock: { kind: 'boss', target: 1, label: '达成某个隐藏条件后解锁' },
     tiers: [
-      { type: 'thorns', value: 30, description: '受到伤害时，30%概率反弹50%伤害' },
-      { type: 'thorns', value: 45, description: '受到伤害时，45%概率反弹75%伤害' },
-      { type: 'thorns', value: 60, description: '受到伤害时，60%概率反弹100%伤害' }
+      { type: 'thorns', value: 30, reflectPct: 50, description: '受到伤害时，30% 概率反弹 50% 伤害' },
+      { type: 'thorns', value: 45, reflectPct: 75, description: '受到伤害时，45% 概率反弹 75% 伤害' },
+      { type: 'thorns', value: 60, reflectPct: 100, description: '受到伤害时，60% 概率反弹 100% 伤害' }
     ]
   },
   {
@@ -308,6 +320,11 @@ export function getRarityLabel(rarity: RelicRarity): string {
  * - 催化循环：冷却 + 攻速 → 高频小输出的循环流
  * - 惰性护壁：护盾 + 反弹 → 挨打流，把承伤变成输出
  * - 临界反应堆：价电子 + 自由电子 → 大容量高爆发的资源流
+ *
+ * **加成数值为什么是配置而不是内容**：`value` 不是「这个套装做什么」（那是 `type` 与
+ * `requires`，属于内容），而是**套装强度**——四个套装同档位、可横向比较，改一个就得
+ * 一起看另外三个，否则某条路线会变成白送的免费数值。因此真源在 `P.relic.setBonus*`，
+ * 展示文案用模板串从同一个值派生，避免「配置改了、面板还写着 25%」的漂移。
  */
 export interface RelicSet {
   id: string;
@@ -322,30 +339,30 @@ export const relicSets: RelicSet[] = [
   {
     id: 'set-galvanic',
     name: '原电池',
-    desc: '氧化与还原同时强化：两种反应态都 +25% 伤害',
+    desc: `氧化与还原同时强化：两种反应态都 +${P.relic.setBonusDualState}% 伤害`,
     requires: ['r06', 'r07'],
-    effect: { type: 'dual_state_bonus', value: 25, description: '氧化/还原双态伤害各 +25%' }
+    effect: { type: 'dual_state_bonus', value: P.relic.setBonusDualState, description: `氧化/还原双态伤害各 +${P.relic.setBonusDualState}%` }
   },
   {
     id: 'set-catalytic',
     name: '催化循环',
-    desc: '攻速与冷却同时强化：冷却额外 -10%，攻速额外 +10%',
+    desc: `攻速与冷却同时强化：冷却额外 -${P.relic.setBonusCycle}%，攻速额外 +${P.relic.setBonusCycle}%`,
     requires: ['r02', 'r03'],
-    effect: { type: 'cycle_bonus', value: 10, description: '冷却额外 -10%、攻速额外 +10%' }
+    effect: { type: 'cycle_bonus', value: P.relic.setBonusCycle, description: `冷却额外 -${P.relic.setBonusCycle}%、攻速额外 +${P.relic.setBonusCycle}%` }
   },
   {
     id: 'set-inert',
     name: '惰性护壁',
-    desc: '护盾与反弹同时生效：反弹必定触发，且反弹伤害 +50%',
+    desc: `护盾与反弹同时生效：反弹必定触发，且反弹伤害 +${P.relic.setBonusWall}%`,
     requires: ['r04', 'r09'],
-    effect: { type: 'wall_bonus', value: 50, description: '反弹必定触发且伤害 +50%' }
+    effect: { type: 'wall_bonus', value: P.relic.setBonusWall, description: `反弹必定触发且伤害 +${P.relic.setBonusWall}%` }
   },
   {
     id: 'set-critical',
     name: '临界反应堆',
-    desc: '价电子与自由电子同时扩容：暴击率额外 +8%',
+    desc: `价电子与自由电子同时扩容：暴击率额外 +${P.relic.setBonusReactor}%`,
     requires: ['r10', 'r11'],
-    effect: { type: 'reactor_bonus', value: 8, description: '暴击率额外 +8%' }
+    effect: { type: 'reactor_bonus', value: P.relic.setBonusReactor, description: `暴击率额外 +${P.relic.setBonusReactor}%` }
   }
 ];
 

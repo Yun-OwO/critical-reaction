@@ -16,3 +16,10 @@ export const reactions: ReactionData[] = [
   { id: 'R005', equation: 'U-235 + n -> 裂变', deltaH: -200, reactants: ['U', 'neutron'], radius: 240, damage: 80, effectId: 'fission' },
   { id: 'R006', equation: 'nC -> 聚合', deltaH: -50, reactants: ['C'], radius: 90, damage: 12, effectId: 'polymer-wall' }
 ];
+
+// 按 id 查表，供运行时按语义 id 取反应，避免依赖数组下标（R001 = 氧爆，R006 = 聚合）。
+const REACTION_BY_ID = new Map<string, ReactionData>(reactions.map((reaction) => [reaction.id, reaction]));
+
+export function getReaction(id: string): ReactionData | undefined {
+  return REACTION_BY_ID.get(id);
+}

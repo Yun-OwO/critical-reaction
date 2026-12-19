@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { BALANCE } from '../src/game/data/balance';
+import { P } from '../src/config/params';
 import { weapons } from '../src/game/data/weapons';
 
 /**
@@ -13,14 +13,14 @@ describe('武器攻击 CD 集中在 balance（用户 m18021 第 3 条）', () =>
     const melee = weapons.find((w) => w.type === 'melee')!;
     const ranged = weapons.find((w) => w.type === 'ranged')!;
     expect(melee.cooldown).toBeCloseTo(
-      BALANCE.combat.baseAttackInterval * BALANCE.combat.weaponCooldownMult.melee, 9);
+      P.combat.baseAttackIntervalSec * P.combat.weaponCooldownMultMelee, 9);
     expect(ranged.cooldown).toBeCloseTo(
-      BALANCE.combat.baseAttackInterval * BALANCE.combat.weaponCooldownMult.ranged, 9);
+      P.combat.baseAttackIntervalSec * P.combat.weaponCooldownMultRanged, 9);
   });
 
   it('手感方向：近战更快（×0.85）、远程略慢（×1.1）', () => {
-    expect(BALANCE.combat.weaponCooldownMult.melee).toBeLessThan(1);
-    expect(BALANCE.combat.weaponCooldownMult.ranged).toBeGreaterThan(1);
+    expect(P.combat.weaponCooldownMultMelee).toBeLessThan(1);
+    expect(P.combat.weaponCooldownMultRanged).toBeGreaterThan(1);
     const melee = weapons.find((w) => w.type === 'melee')!;
     const ranged = weapons.find((w) => w.type === 'ranged')!;
     expect(melee.cooldown).toBeLessThan(ranged.cooldown);

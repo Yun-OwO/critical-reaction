@@ -1,4 +1,20 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- 苯环装饰。视觉语言与同目录地物一致：几何勾线 + 硬边明暗面 + 暗部等距排线。
+       结构：六元环轮廓 → 上半亮面 → 内圈三条双键 → 中心环（暗面 + 高光楔）→ 下半排线。
+       排线逐行收窄到六边形内部，不靠 clip-path 裁切。 -->
   <path d="M32 7 L53.65 19.5 L53.65 44.5 L32 57 L10.35 44.5 L10.35 19.5 Z" fill="#111a24" fill-opacity=".72" stroke="#94a3b8" stroke-width="2.6" stroke-linejoin="round"/>
-  <circle cx="32" cy="32" r="12.5" fill="none" stroke="#67e8f9" stroke-width="2.2" opacity=".8"/>
+  <path d="M32 7 53.65 19.5 53.65 32 32 32 10.35 32 10.35 19.5Z" fill="#1b2a38" fill-opacity=".72"/>
+  <g fill="none" stroke="#67e8f9" stroke-width="2.2" stroke-opacity=".8">
+    <path d="M48 22.76 L48 41.24"/>
+    <path d="M16 22.76 L32 13.52"/>
+    <path d="M16 41.24 L32 50.48"/>
+  </g>
+  <circle cx="32" cy="32" r="10" fill="#0b1520" stroke="#67e8f9" stroke-width="1.6" fill-opacity=".85"/>
+  <path d="M32 22 42 32 32 32Z" fill="#8ef0ff" fill-opacity=".55"/>
+  <circle cx="32" cy="32" r="2.6" fill="#e2e8f0"/>
+  <g stroke="#64748b" stroke-width="1.2" stroke-opacity=".6">
+    <line x1="13.5" y1="46" x2="50.5" y2="46"/>
+    <line x1="21" y1="50" x2="43" y2="50"/>
+    <line x1="27.5" y1="54" x2="36.5" y2="54"/>
+  </g>
 </svg>

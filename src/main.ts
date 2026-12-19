@@ -1,17 +1,19 @@
 import Phaser from 'phaser';
-import { FramePacer } from './game/visual/FramePacer';
 import { BootScene } from './game/scenes/BootScene';
 import { GameScene } from './game/scenes/GameScene';
 import { LabScene } from './game/scenes/LabScene';
 import { LobbyScene } from './game/scenes/LobbyScene';
 import { UIScene } from './game/scenes/UIScene';
-import { mountMenuUi } from './ui/Menu';
+import { lockLandscapeOrientation, mountMenuUi } from './ui/Menu';
 import { flushHaptic } from './game/utils/haptic';
+import { beginPanelPrewarm, endPanelPrewarm, prewarmPanelRender } from './ui/Menu';
+import { prewarmUiAnimations } from './ui/prewarm';
 import { getSettings, getResolutionForAspectRatio } from './game/state/SettingsState';
+import { KEYWORDS } from './game/data/keywords';
+import { bindKeywordTooltip } from './ui/keywordTooltip';
+// 样式统一入口（拆到 src/ui/styles/*.css，保存即热更新；预览页用的是同一份）
+import './ui/styles/index';
 
-declare global {
-  interface Window { __framePacer?: FramePacer }
-}
 
 const settings = getSettings();
 const resolution = getResolutionForAspectRatio(settings.aspectRatio, settings.resolutionTier);
@@ -26,12 +28,9 @@ const gameConfig: Phaser.Types.Core.GameConfig = {
     activePointers: 4
   },
   fps: {
-    // target 120（= 面板 vsync 周期）：smoothDelta 的 10 帧历史以 target 为
-    // 初始/钳制值，target=60 时会把「真实 120Hz 供给」的 8.3ms 帧间隔
-    // 平均拖向 16.7ms（报告-19 双态供给 × 10 帧滑动平均），表现为 45fps
-    // 驻留（天玑 9400 实报）。target 对齐面板后平滑器不再拖帧；
-    // FramePacer 负责呈现频率（大厅 N=2 = 60）。
-    target: 120,
+    // 不再设置 target（用户 2026-11-28：不假设玩家面板是 120Hz）。
+    // Phaser 的 targetFps 只用于帧时间平滑的初始/钳制值与 FPS 统计，**不会限帧**；
+    // 帧率完全由 TimeStep.fpsLimit 决定：大厅 0（无上限），战斗=设置档位。
     forceSetTimeOut: false
   },
   render: {
@@ -94,16 +93,45 @@ function initGame(): void {
     gameConfig.scale.height = current.height;
   }
   const game = new Phaser.Game(gameConfig);
+// 本作强制横屏：启动就尝试锁一次（全屏态才生效，失败静默；APK 侧由 manifest 的 userLandscape 保证）
+lockLandscapeOrientation();
+
   mountMenuUi(game);
-  // 帧率钉子（大厅 60 / 战斗 120，见 visual/FramePacer.ts）：boot 后接管 tick 分频
-  const pacer = new FramePacer();
-  pacer.attach(game);
-  (window as unknown as { __framePacer?: FramePacer }).__framePacer = pacer;
+  // 预热 HTML UI 动画：趁启动黑幕还盖着屏幕，把每个面板**真实渲染一遍**（showPanel + render*）
+  // 再收回，连同遮罩里的动态卡片模板一起热身。放在 mountMenuUi 之后是必须的——
+  // 面板内容是打开时才生成的，提前预热只能热身空壳（实测 190ms vs 191ms，零收益）。
+  // 预热期间挂起渲染门控，避免 showPanel 让主循环睡掉、冻住启动预载进度。
+  if (prewarmAllowed()) {
+    void prewarmUiAnimations({
+      renderPanel: (id) => prewarmPanelRender(id as Parameters<typeof prewarmPanelRender>[0]),
+      beginGate: beginPanelPrewarm,
+      endGate: endPanelPrewarm,
+      // 补热必须等大厅真的跑起来：启动画面那层不透明整屏会把面板瓦片裁掉，
+      // 那时「显示」等于没画（实测首次打开仍 67~83ms；进大厅后补热 → 17ms）。
+      // 预热全部在**启动黑幕期间**完成：容器临时提到 z-index 最高（绕过合成器的遮挡裁剪），
+      // 同时又挪到视口外（玩家看不见）——实测齿轮库首开 300~433ms → 17ms，
+      // 且不再需要进大厅之后再补一轮（那会在大厅里造成 200~400ms 的掉帧）。
+      // 光栅化预热在浏览器里做不出「零成本」：加载期没有帧、也就没有 raster（实测四种手段全无效），
+      // 大厅里补则要吃掉 270~390ms（用户不接受牺牲大厅启动帧率），闲置分摊又量不出收益。
+      // 因此默认全部关闭（= 与加入补热前一致），等真机 GPU 数据再决定是否打开：
+      //   paintPass: true + paintPassTargets/settleMs  → 大厅一发补热
+      //   idleWarm: true + idleWarmTargets             → 闲置分摊补热
+      paintPass: false,
+      idleWarm: false
+    });
+  }
   if (import.meta.env.DEV || diagEnabled()) {
     // 开发环境必暴露；真机（生产包）需显式打开诊断开关才暴露，
     // 用途是在手机上读 loop.actualFps、切场景、逐个关子系统做 A/B
     (window as unknown as { __game: Phaser.Game }).__game = game;
   }
+}
+
+// 预热在 initGame() 内部、mountMenuUi 之后触发（见文件末尾）：面板内容要等
+// Menu 挂载后才可渲染，太早预热只能热身空壳（实测对首次打开耗时零改善）。
+/** `?noprewarm` 仅用于 A/B 对比（对比「预热 / 不预热」的首次打开代价），正常路径不传。 */
+function prewarmAllowed(): boolean {
+  return !(typeof location !== 'undefined' && /[?&]noprewarm\b/.test(location.search));
 }
 
 // 启动顺序（用户 2026-11-18「先加载，加载完成后再出现开始按钮」）：
@@ -113,6 +141,13 @@ function initGame(): void {
 // 注意：不能保留 `start-preload` 监听并同时在这里直接初始化，
 // 那样任何一次外部派发都会再建一个 Phaser.Game（双实例）。
 initGame();
+
+// 特殊名词解释（用户 2026-12-12「像杀戮尖塔一样」）：在 body 上绑一次委托，
+// 卡片/遗物面板里所有 `.kw` 都共享同一个提示框；面板反复重渲染也不会重复绑监听器。
+bindKeywordTooltip(
+  document.body,
+  new Map(KEYWORDS.map((k) => [k.id, { name: k.name, detail: k.detail }]))
+);
 
 // 解锁移动端震动：Android Chrome 要求用户手势激活 navigator.vibrate。
 // 这里**只补发暂存震动、不再预热**——原先每次 pointerdown/keydown 都震 15ms，

@@ -1,0 +1,26 @@
+/** 预览页自己的骨架样式（不属于游戏 UI，不参与产品构建）。 */
+#preview-root { display: flex; min-height: 100vh; background: #0b1420; color: #cbd5e1; font: 13px/1.6 monospace; }
+#preview-bar { width: 300px; flex: none; padding: 12px; border-right: 1px solid #1e293b; overflow: auto; }
+#preview-bar h1 { font-size: 15px; margin: 0 0 6px; }
+#preview-bar .hint { color: #64748b; margin: 0 0 12px; }
+#preview-bar .group { margin-bottom: 14px; }
+#preview-bar button { display: block; width: 100%; margin: 3px 0; padding: 5px 8px; text-align: left;
+  background: #101c2c; color: #cbd5e1; border: 1px solid #1e293b; border-radius: 4px; cursor: pointer; font: inherit; }
+#preview-bar button:hover { border-color: #38bdf8; }
+#preview-bar button.on { background: #0e2a3d; border-color: #38bdf8; color: #e0f2fe; }
+#preview-bar .row { display: flex; flex-wrap: wrap; gap: 4px; }
+#preview-bar .row button { width: auto; flex: 1 1 45%; }
+#preview-stage { flex: 1; position: relative; overflow: hidden; }
+
+/* 游戏里的面板/遮罩是 position:fixed（铺满视口）。预览页要把它们**关进舞台**，
+   否则一打开就盖住左侧工具栏。这只是预览页的容器约束，不影响游戏内样式。 */
+#preview-stage { position: relative; }
+#preview-stage > .ui-panel,
+#preview-stage > [id$="-overlay"],
+#preview-stage > #save-warning-overlay,
+#preview-stage > #scene-curtain { position: absolute; inset: 0; }
+
+/* 关键：给舞台一个 transform，让它成为 fixed 后代的**包含块**。
+   否则面板内部的 .status-panel / .report-panel 这类 position:fixed 元素会跑到视口上，
+   盖住左侧工具栏（踩过一次）。 */
+#preview-stage { transform: translateZ(0); contain: layout paint; }

@@ -68,7 +68,7 @@ describe('载入路径 → 真实文件', () => {
   it('房间图标与祝福拾取点的 key 与文件名同源', () => {
     // room-combat → sprites/icons/room-combat.svg。
     // 分成两套命名（key 与文件名）过一次「忘了同步」的坑。
-    for (const key of ['room-combat', 'room-treasure', 'room-shop', 'room-extraction', 'room-boss', 'room-pool', 'room-elite', 'room-event', 'room-dye']) {
+    for (const key of ['room-combat', 'room-treasure', 'room-shop', 'room-extraction', 'room-boss', 'room-finalBoss', 'room-pool', 'room-elite', 'room-event', 'room-dye']) {
       expect(SRC, `${key} 必须以 key 自身作为文件名`).toContain('sprites/icons/${key}.svg');
     }
   });

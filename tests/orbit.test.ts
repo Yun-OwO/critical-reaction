@@ -162,10 +162,10 @@ describe('轨道电子数直接构造（v0.3 纯电子体系）', () => {
     expect(createOrbit(8).count).toBe(8);
   });
 
-  it('容量 8 封顶且下限 2（0/1 颗也补到 2）', () => {
-    expect(createOrbit(10000).count).toBe(8);
-    expect(createOrbit(0).count).toBe(2);
-    expect(createOrbit(1).count).toBe(2);
+  it('容量 8 封顶且下限 3（0/1 颗也补到 params.combat.minEnemyElectrons）', () => {
+    expect(createOrbit(10000).count).toBe(ORBIT_CAPACITY);
+    expect(createOrbit(0).count).toBe(MIN_ENEMY_ELECTRONS);
+    expect(createOrbit(1).count).toBe(MIN_ENEMY_ELECTRONS);
   });
 
   it('capacity 参数可覆盖默认容量', () => {
@@ -183,14 +183,14 @@ describe('纯电子生命模型：电子归零 / 填满惰化 = 死亡', () => {
   });
 
   it('② 还原态注入至容量触发惰化（等价死亡，轨道清空）', () => {
-    const orbit = createOrbit(2); // 容量 8，从 2 颗开始注入
+    const orbit = createOrbit(MIN_ENEMY_ELECTRONS); // 容量 8，从下限颗数开始注入
     let last = captureElectron(orbit);
     let injections = 1;
     while (!last.inertified) {
       last = captureElectron(orbit);
       injections += 1;
     }
-    expect(injections).toBe(ORBIT_CAPACITY - 2);
+    expect(injections).toBe(ORBIT_CAPACITY - MIN_ENEMY_ELECTRONS);
     expect(last.inertified).toBe(true);
     expect(orbit.count).toBe(0);
     expect(orbit.inertCount).toBe(1);

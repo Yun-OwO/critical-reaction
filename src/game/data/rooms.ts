@@ -1,4 +1,6 @@
 import { pickGearDrop } from './gear';
+import type { IconName } from '../visual/iconPaths';
+import { P } from '../../config/params';
 
 export type EnemyKind = 'chaser' | 'ranged' | 'tank' | 'healer' | 'acid' | 'sniper' | 'summoner' | 'shielder';
 
@@ -33,7 +35,8 @@ export interface RoomReward {
 export interface InstrumentOffer {
   id: string;
   name: string;
-  icon: string;
+  /** 图标名，必须是 `ICON_PATHS` 的 key（由 tests/iconContract.test.ts 锁定）。 */
+  icon: IconName;
   desc: string;
   /** 温度变化（正为升温，负为降温） */
   temperature: number;
@@ -114,12 +117,12 @@ export interface RoomTheme {
 }
 
 export const ROOM_THEMES: Record<RoomType, RoomTheme> = {
-  combat: { boundary: 0x67e8f9, banner: '战斗房', icon: 'room-combat' },
+  combat: { boundary: 0xff6a7e, banner: '战斗房', icon: 'room-combat' },
   treasure: { boundary: 0xfde047, banner: '宝藏房', icon: 'room-treasure' },
   shop: { boundary: 0xa78bfa, banner: '商店房', icon: 'room-shop' },
   extraction: { boundary: 0x06b6d4, banner: '撤离房', icon: 'room-extraction' },
   boss: { boundary: 0xff4d6d, banner: 'Boss', icon: 'room-boss' },
-  finalBoss: { boundary: 0xff2200, banner: '最终决战', icon: 'room-boss' },
+  finalBoss: { boundary: 0xff2200, banner: '最终决战', icon: 'room-finalBoss' },
   pool: { boundary: 0x34d399, banner: '水池', icon: 'room-pool' },
   elite: { boundary: 0xffb020, banner: '精英房', icon: 'room-elite' },
   event: { boundary: 0xe879f9, banner: '事件房', icon: 'room-event' },
@@ -127,16 +130,25 @@ export const ROOM_THEMES: Record<RoomType, RoomTheme> = {
 };
 
 /** 房间图标在屏幕上占的边长（世界单位），按 2.5D 压扁后仍是正方形轮廓。 */
-export const ROOM_ICON_SIZE = 76;
+export const ROOM_ICON_SIZE = P.world.roomIconSize;
+
+/*
+ * 层数曲线全部来自 P.room（params.ts 单一真源）。
+ *
+ * 这五张表决定「一层打多久、越往下难多少、Boss 后能不能走」——它们是玩家体感最强
+ * 的一组平衡数字，也是调平衡时最常被一起改的一组。以前它们各写一份在这个文件里，
+ * 与 params 里同名的配置并存，改配置不生效；现在这里只做**别名**，保持下文可读性
+ * （`ROOMS_PER_LAYER[layer]` 比 `P.room.roomsPerLayer[layer]` 读起来短）。
+ */
 
 /** 每层房间数（不含 Boss 房）。 */
-const ROOMS_PER_LAYER = [4, 5, 6];
+const ROOMS_PER_LAYER = P.room.roomsPerLayer;
 /** 每层 Boss 后是否提供撤离选择。 */
-const LAYER_EXTRACTION = [true, true, false];
-/** 每层难度缩放。 */
-const LAYER_HP_SCALE = [1.0, 1.5, 2.0];
-const LAYER_SPEED_SCALE = [0, 16, 36];
-const LAYER_WAVE_SCALE = [0, 1, 2];
+const LAYER_EXTRACTION = P.room.layerExtraction;
+/** 每层难度缩放（HP 倍率 / 移速偏移 / 额外波次）。 */
+const LAYER_HP_SCALE = P.room.layerHpScale;
+const LAYER_SPEED_SCALE = P.room.layerSpeedScale;
+const LAYER_WAVE_SCALE = P.room.layerWaveScale;
 
 export const COMBAT_POOL: RoomEnemyDef[] = [
   { key: 'free-radical', kind: 'chaser',   baseHp: 45, baseSpeed: 68, weight: 1.0 },
@@ -153,14 +165,16 @@ export const COMBAT_POOL: RoomEnemyDef[] = [
  * 敌人战力（借鉴卫戍协议 waves 的 BE 公式「换怪不换难度」）：
  * BE = 基础 HP × 行为威胁系数（远程/召唤/治疗类比同血量近战更危险）。
  * 等价替换时按 BE 相近选怪，保证换种类不漂移难度。
+ *
+ * 8 个系数是纯平衡数值，住在 `P.room.kindThreat`：它们与 COMBAT_POOL 的 baseHp
+ * 一起决定每一层的实际压力，调其中一个就得和 params 里的层缩放一起看。
  */
-const KIND_THREAT: Record<string, number> = {
-  chaser: 1.0, ranged: 1.2, tank: 1.1, acid: 1.0,
-  healer: 1.3, sniper: 1.25, summoner: 1.35, shielder: 1.2
-};
+const KIND_THREAT: Record<EnemyKind, number> = P.room.kindThreat;
 
 export function battlePower(def: RoomEnemyDef): number {
-  return def.baseHp * (KIND_THREAT[def.kind] ?? 1);
+  // 兜底取近战（chaser）系数：EnemyKind 是封闭联合，理论上取不到 undefined，
+  // 但外部若拼错 kind，用 1 兜底比让 NaN 顺着战力公式污染整波编成要好。
+  return def.baseHp * (KIND_THREAT[def.kind] ?? KIND_THREAT.chaser);
 }
 
 /**
@@ -171,7 +185,9 @@ export function equivalentSwap(
   def: RoomEnemyDef,
   pool: RoomEnemyDef[],
   rng: () => number = Math.random,
-  tolerance = 0.25
+  // 容差来自配置（P.combat.equivalentSwapTolerance）：以前这里写死 0.25，
+  // 而 params 里那份同名配置从没被读过——改配置不生效是最坏的一种「可配置」。
+  tolerance = P.combat.equivalentSwapTolerance
 ): RoomEnemyDef {
   const base = battlePower(def);
   const candidates = pool.filter((d) => {
@@ -194,7 +210,7 @@ export function makeCombatWaves(layer: number, boss = false): RoomWaveConfig[] {
     return [
       base,
       { count: base.count + 1, composition: COMBAT_POOL },
-      { count: 1, composition: COMBAT_POOL, boss: true }
+      { count: P.room.bossWaves, composition: COMBAT_POOL, boss: true }
     ];
   }
   // 每层至少 2 波（1 层波数更多，压力更大）
@@ -204,7 +220,8 @@ export function makeCombatWaves(layer: number, boss = false): RoomWaveConfig[] {
 /** 精英房波次：敌人更少但更硬（HP×2、移速 +14），共 2 波，奖励更丰厚。 */
 export function makeEliteWaves(layer: number): RoomWaveConfig[] {
   const extra = Math.min(LAYER_WAVE_SCALE[layer] ?? 0, 1);
-  const base: RoomWaveConfig = { count: 2 + extra, composition: COMBAT_POOL, elite: true };
+  // 基础波次来自配置：精英房「少而强」的强度直接由它决定，属于平衡数值。
+  const base: RoomWaveConfig = { count: P.room.eliteBaseWaves + extra, composition: COMBAT_POOL, elite: true };
   return [base, { ...base, count: base.count + 1 }];
 }
 
@@ -251,10 +268,11 @@ export function createRoom(type: RoomType, depth: number, layer: number, rng: ()
     room.waves = makeCombatWaves(layer);
   }
   if (type === 'elite') {
-    // 精英房：少而强的敌人，清空后给一笔样本（层数越高越多），并有较高概率掉装备
+    // 精英房：少而强的敌人，清空后给一笔样本（层数越高越多），并有较高概率掉装备。
+    // 样本奖励 = 基础 + 每层递增，两个数字都在 P.room（eliteRewardBase / eliteRewardPerLayer）。
     room.waves = makeEliteWaves(layer);
-    room.reward = { kind: 'samples', amount: 5 + layer * 2 };
-    if (rng() < 0.4) room.gearDrop = pickGearDrop(rng);
+    room.reward = { kind: 'samples', amount: P.room.eliteRewardBase + layer * P.room.eliteRewardPerLayer };
+    if (rng() < P.room.eliteGearRoll) room.gearDrop = pickGearDrop(rng);
   }
   if (type === 'event') {
     // 事件房（化学仪器）：无战斗，一次明确的取舍
@@ -265,11 +283,13 @@ export function createRoom(type: RoomType, depth: number, layer: number, rng: ()
     room.dye = { choices: pickDyeChoices(rng) };
   }
   if (type === 'treasure') {
+    // 宝箱三档：样本 / 自由电子 / 降温，阈值与数量都在 P.room（chestRoll* / chest*Amount）。
+    // 这三档的期望收益是「搜打撤」经济的主要来源，和商店定价必须一起调，所以不能留在代码里。
     const roll = rng();
-    if (roll < 0.5) room.reward = { kind: 'samples', amount: 3 };
-    else if (roll < 0.8) room.reward = { kind: 'freeElectron', amount: 1 };
-    else if (roll < 0.9) room.reward = { kind: 'temperature', amount: 20 };
-    // 10% 出装备：宝箱是局内最稳定的「搜」来源
+    if (roll < P.room.chestRollSample) room.reward = { kind: 'samples', amount: P.room.chestSampleAmount };
+    else if (roll < P.room.chestRollElectron) room.reward = { kind: 'freeElectron', amount: P.room.chestElectronAmount };
+    else if (roll < P.room.chestRollCool) room.reward = { kind: 'temperature', amount: P.room.chestCoolAmount };
+    // 剩下的区间（chestRollCool 之后）出装备：宝箱是局内最稳定的「搜」来源
     else room.gearDrop = pickGearDrop(rng);
   }
   // 商店商品已由 data/shop.ts 的 rollShop 按层数生成（含每层保底稀有色），
@@ -290,8 +310,8 @@ export function createFinalBossRoom(rng: () => number = Math.random): RoomDef {
   const room = createRoom('finalBoss', 0, 3, rng);
   room.boss = true;
   room.waves = [
-    { count: 5, composition: COMBAT_POOL },
-    { count: 1, composition: COMBAT_POOL, boss: true }
+    { count: P.room.finalBossWaves, composition: COMBAT_POOL },
+    { count: P.room.bossWaves, composition: COMBAT_POOL, boss: true }
   ];
   return room;
 }
@@ -371,12 +391,17 @@ export function getLayerProgress(layer: number, depth: number): string {
   return `${Math.min(depth + 1, total)}/${total}`;
 }
 
-/** 获取层难度倍率（HP 缩放）。 */
+/**
+ * 获取层难度倍率（HP 缩放）。
+ *
+ * 越界兜底写 1.0 而不是抄 LAYER_HP_SCALE[0]：这里的语义是「不缩放」（乘法单位元），
+ * 不是「第一层倍率」——哪天配置把第 0 层调成 1.2，越界层不该跟着变成 1.2。
+ */
 export function getLayerHpScale(layer: number): number {
   return LAYER_HP_SCALE[layer] ?? 1.0;
 }
 
-/** 获取层难度倍率（速度偏移）。 */
+/** 获取层难度倍率（速度偏移）。越界兜底 0 同理：加法单位元 = 不加速。 */
 export function getLayerSpeedScale(layer: number): number {
   return LAYER_SPEED_SCALE[layer] ?? 0;
 }
@@ -388,7 +413,8 @@ export type ExtractionKind = 'vent' | 'quench' | 'stabilize' | 'hot' | 'hidden';
 export interface ExtractionDef {
   id: ExtractionKind;
   name: string;
-  icon: string;
+  /** 图标名，必须是 `ICON_PATHS` 的 key（由 tests/iconContract.test.ts 锁定）。 */
+  icon: IconName;
   /** 可用温度上限（null = 无限制） */
   maxTemperature: number | null;
   /** 可用温度下限（null = 无限制） */
@@ -408,40 +434,61 @@ export interface ExtractionDef {
   desc: string;
 }
 
+/**
+ * 撤离点的**数值**全部来自 `P.extraction[kind]`。
+ *
+ * 温度窗口、试剂/击杀门槛、奖励倍率、损坏率、稳定化时长是这套「越贪越久、越贪越险」
+ * 的核心平衡：它们必须能和层缩放、样本经济放在同一张表里比较，所以住在 params。
+ * 名字、图标、描述与展示色是**内容**，留在下面的表里原地不动。
+ *
+ * 注意字段名差异：配置里叫 `holdSec`（params 统一用短单位后缀），
+ * 对外接口是 `holdSeconds`——在这里显式改名，而不是把两套命名混进同一个类型。
+ */
+function extractionNumbers(kind: ExtractionKind): Pick<
+  ExtractionDef,
+  'maxTemperature' | 'minTemperature' | 'reagentCost' | 'bossKills' | 'rewardMult' | 'lossRate' | 'holdSeconds'
+> {
+  const cfg = P.extraction[kind];
+  return {
+    maxTemperature: cfg.maxTemperature,
+    minTemperature: cfg.minTemperature,
+    reagentCost: cfg.reagentCost,
+    bossKills: cfg.bossKills,
+    rewardMult: cfg.rewardMult,
+    lossRate: cfg.lossRate,
+    holdSeconds: cfg.holdSec
+  };
+}
+
 export const EXTRACTION_DEFS: Record<ExtractionKind, ExtractionDef> = {
   vent: {
-    id: 'vent', name: '通风橱', icon: '门',
-    maxTemperature: 39, minTemperature: null,
-    reagentCost: 0, bossKills: 0,
-    rewardMult: 1, lossRate: 0, holdSeconds: 5, color: 0x67e8f9,
+    id: 'vent', name: '通风橱', icon: 'vent',
+    ...extractionNumbers('vent'),
+    color: 0x67e8f9,
     desc: '温度 <40 可用 · 标准奖励'
   },
   quench: {
-    id: 'quench', name: '淬火池', icon: '水',
-    maxTemperature: null, minTemperature: null,
-    reagentCost: 0, bossKills: 0,
-    rewardMult: 1, lossRate: 0.3, holdSeconds: 5, color: 0x3b82f6,
+    id: 'quench', name: '淬火池', icon: 'icebath',
+    ...extractionNumbers('quench'),
+    color: 0x3b82f6,
     desc: '任意温度可用 · 样本损坏 30%'
   },
   stabilize: {
     id: 'stabilize', name: '稳定化反应', icon: 'still',
-    maxTemperature: null, minTemperature: null,
-    reagentCost: 1, bossKills: 0,
-    rewardMult: 1.4, lossRate: 0, holdSeconds: 8, color: 0x34d399,
+    ...extractionNumbers('stabilize'),
+    color: 0x34d399,
     desc: '消耗 1 自由电子 · 样本完好'
   },
   hot: {
     id: 'hot', name: '高温撤离', icon: 'burner',
-    maxTemperature: null, minTemperature: 80,
-    reagentCost: 0, bossKills: 0,
-    rewardMult: 2, lossRate: 0.15, holdSeconds: 10, color: 0xff8a4c,
+    ...extractionNumbers('hot'),
+    color: 0xff8a4c,
     desc: '温度 >80 · 双倍奖励'
   },
   hidden: {
-    id: 'hidden', name: '隐藏撤离', icon: 'awaken',
-    maxTemperature: null, minTemperature: null,
-    reagentCost: 0, bossKills: 1,
-    rewardMult: 2.5, lossRate: 0, holdSeconds: 12, color: 0xffd700,
+    id: 'hidden', name: '隐藏撤离', icon: 'relicCore',
+    ...extractionNumbers('hidden'),
+    color: 0xffd700,
     desc: '需击败过 Boss · 稀有样本'
   }
 };

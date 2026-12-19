@@ -1,13 +1,33 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 88">
-  <!-- 房间类型图标 · boss
-    视觉语言（规格 R02/R03/R12）：
-      · 简洁几何、霓虹细勾线、明显明暗面（硬边分割）
-      · 禁止渐变、厚描边、拟物高光
+  <!--
+    房间图标 · Boss（2026-11-29 第三次重绘：五阶明暗梯度）
+    梯度：深底 #2e0f1c → 暗面 #55131f → 受光面 #c23a55 → 亮边 #ffb3c2 → 亮芯 #ffe2e8
   -->
-  <!-- Boss 房：双层六边 + 内部尖刺 -->
-  <path d="M40 8 74 28 74 64 40 84 6 64 6 28Z" fill="#1a0710" stroke="#ff4d6d" stroke-width="2.6" stroke-linejoin="miter" fill-opacity=".5"/>
-  <path d="M6 44 40 8 74 28 74 44Z" fill="#59162e" fill-opacity=".5"/>
-  <path d="M40 22 58 40 40 70 22 40Z" fill="#12040a" stroke="#ff4d6d" stroke-width="1.8" stroke-linejoin="miter" fill-opacity=".5"/>
-  <path d="M40 22 58 40 40 40Z" fill="#8f2545" fill-opacity=".62"/>
-  <path d="M14 66 26 76M66 66 54 76" stroke="#ff4d6d" stroke-width="1.8" stroke-opacity=".85"/>
+  <defs>
+    <clipPath id="rbB"><path d="M6 44 74 44 74 64 40 84 6 64Z"/></clipPath>
+  </defs>
+
+  <!-- 炉体 -->
+  <path d="M40 6 74 26 74 64 40 84 6 64 6 26Z" fill="#2e0f1c" stroke="#ff4d6d" stroke-width="3.2" stroke-linejoin="miter" fill-opacity=".92"/>
+  <path d="M6 26 40 6 74 26 74 44 6 44Z" fill="#c23a55" fill-opacity=".72"/>
+  <path d="M6 44 40 44 40 84 6 64Z" fill="#55131f" fill-opacity=".9"/>
+  <path d="M74 44 74 64 40 84 56 64 56 44Z" fill="#1a0810"/>
+  <g clip-path="url(#rbB)" stroke="#4a1428" stroke-width="1.2">
+    <line x1="4" y1="52" x2="76" y2="52"/>
+    <line x1="4" y1="58" x2="76" y2="58"/>
+    <line x1="4" y1="64" x2="76" y2="64"/>
+    <line x1="4" y1="70" x2="76" y2="70"/>
+  </g>
+  <path d="M6 44H74" stroke="#e0405e" stroke-width="2.4"/>
+  <path d="M8 26 40 8 72 26" fill="none" stroke="#ffb3c2" stroke-width="2.2" stroke-opacity=".8"/>
+
+  <!-- 炉衬 -->
+  <path d="M40 20 60 34 60 56 40 70 20 56 20 34Z" fill="#12040a" stroke="#ff8aa0" stroke-width="2.4" stroke-linejoin="miter" fill-opacity=".9"/>
+  <path d="M40 20 60 34 60 40 40 30 20 40 20 34Z" fill="#8f2440" fill-opacity=".85"/>
+
+  <!-- 中央菱形核 -->
+  <path d="M40 28 54 46 40 64 26 46Z" fill="#2e0a18" stroke="#ffe2e8" stroke-width="2.4" stroke-linejoin="miter" fill-opacity=".9"/>
+  <path d="M40 28 54 46 40 46Z" fill="#ff6a86"/>
+  <path d="M40 46 54 46 40 64Z" fill="#8a1a2e"/>
+  <circle cx="40" cy="46" r="3.4" fill="#fff2f5"/>
 </svg>

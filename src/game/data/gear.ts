@@ -13,6 +13,8 @@
  *   所有经济规则（购买 / 装备 / 死亡丢失 / 撤离入库）都可在单测里直接断言。
  */
 
+import { P } from '../../config/params';
+
 export type GearSlot = 'armor' | 'core' | 'bag' | 'boots';
 export type GearRarity = 'common' | 'rare' | 'epic';
 
@@ -55,6 +57,22 @@ export const GEAR_SLOT_META: Record<GearSlot, { name: string; icon: string }> = 
 
 /** 槽位顺序（UI 与效果遍历的唯一来源，避免各处硬编码顺序）。 */
 export const GEAR_SLOTS: readonly GearSlot[] = ['armor', 'core', 'bag', 'boots'];
+
+/**
+ * 携带格上限（装备**件数**，与 `bagCapacity` 的样本容量是两套量纲）。
+ * 状态面板固定渲染 8 格；拾取、商店、卸下回携带格都必须遵守同一上限，
+ * 否则 UI 显示的 N/上限 与实际能装多少件互相矛盾。
+ */
+export const CARRIED_GEAR_CAPACITY = P.economy.carriedGearCapacity;
+
+/**
+ * 携带格是否还有空位。
+ * 装备件数上限（固定 8 格）与样本容量 `bagCapacity` 是两套量纲：这里只管件数。
+ * 所有「进入携带格」的路径（地面拾取 / 商店购买 / 换装退回）共用这一条规则。
+ */
+export function hasCarriedGearRoom(carried: readonly RunGearItem[]): boolean {
+  return carried.length < CARRIED_GEAR_CAPACITY;
+}
 
 export const GEAR_RARITY_META: Record<GearRarity, { name: string; color: string }> = {
   common: { name: '普通', color: '#9CA3AF' },
@@ -138,6 +156,79 @@ export function gearsForSlot(slot: GearSlot): GearDef[] {
 export type GearWarehouse = Record<string, number>;
 /** 携带槽：每槽最多 1 件（出击时生效，死亡丢失）。 */
 export type GearLoadout = Record<GearSlot, string | null>;
+
+/** 局内装备来源：出击带入（死亡扣仓库）或局内拾取（死亡丢失）。 */
+export type GearSource = 'loadout' | 'loot';
+
+/** 局内的一件装备；结算只按 source 区分来源。 */
+export interface RunGearItem {
+  id: string;
+  source: GearSource;
+}
+
+/** 本局穿戴槽：局内装备的唯一事实源。 */
+export type WornGear = Record<GearSlot, RunGearItem | null>;
+
+export function emptyWornGear(): WornGear {
+  return { armor: null, core: null, bag: null, boots: null };
+}
+
+/** 开局把持久 loadout 实例化为本局穿戴（source=loadout）。 */
+export function wornGearFromLoadout(loadout: GearLoadout): WornGear {
+  const out = emptyWornGear();
+  for (const slot of GEAR_SLOTS) {
+    const id = loadout[slot];
+    if (id) out[slot] = { id, source: 'loadout' };
+  }
+  return out;
+}
+
+/** 穿戴中装备的 id（按槽位顺序，供效果聚合）。 */
+export function wornGearIds(worn: WornGear): string[] {
+  return GEAR_SLOTS.map((slot) => worn[slot]?.id).filter((id): id is string => typeof id === 'string');
+}
+
+export type GearSwapError = 'invalid' | 'slot-mismatch' | 'bag-full';
+
+export interface GearSwapResult {
+  worn: WornGear;
+  carried: RunGearItem[];
+  ok: boolean;
+  reason?: GearSwapError;
+}
+
+/**
+ * 把携带格第 index 件穿到指定槽：槽位不匹配拒绝；
+ * 被替换的旧装退回携带格，保留 source（它仍是同一件实物）。
+ */
+export function wearFromCarried(
+  worn: WornGear,
+  carried: RunGearItem[],
+  index: number,
+  slot: GearSlot
+): GearSwapResult {
+  const item = carried[index];
+  const def = item ? getGear(item.id) : undefined;
+  if (!item || !def) return { worn, carried, ok: false, reason: 'invalid' };
+  if (def.slot !== slot) return { worn, carried, ok: false, reason: 'slot-mismatch' };
+  const nextCarried = carried.filter((_, i) => i !== index);
+  const previous = worn[slot];
+  if (previous) nextCarried.push(previous);
+  return { worn: { ...worn, [slot]: item }, carried: nextCarried, ok: true };
+}
+
+/** 卸下槽位到携带格：背包满时拒绝，物品保持原状态。 */
+export function unwearToCarried(
+  worn: WornGear,
+  carried: RunGearItem[],
+  slot: GearSlot,
+  bagCapacity: number
+): GearSwapResult {
+  const item = worn[slot];
+  if (!item) return { worn, carried, ok: false, reason: 'invalid' };
+  if (carried.length >= bagCapacity) return { worn, carried, ok: false, reason: 'bag-full' };
+  return { worn: { ...worn, [slot]: null }, carried: [...carried, item], ok: true };
+}
 
 export function defaultLoadout(): GearLoadout {
   return { armor: null, core: null, bag: null, boots: null };
@@ -225,48 +316,108 @@ export function warehouseCount(warehouse: GearWarehouse): number {
   return Object.values(warehouse).reduce((sum, n) => sum + (Number.isFinite(n) ? n : 0), 0);
 }
 
-export interface DeathLossResult {
+export interface RunGearSettlement {
   warehouse: GearWarehouse;
   loadout: GearLoadout;
-  /** 本次丢失的装备 id（含重复件）。 */
+  /** 本局丢失的装备 id（死亡：loadout 来源 + 未受保护的 loot）。 */
   lost: string[];
-  /** 本次丢失的局内战利品件数。 */
-  lostLoot: number;
+  /** 本局入库的装备 id（撤离带出 / 隐藏关保护的 loot）。 */
+  banked: string[];
 }
 
 /**
- * 死亡结算：携带槽里的装备各扣 1 件，局内搜到的战利品全部丢失。
- * 扣到 0 的槽位自动卸下，避免"装备还在但仓库已空"的错位状态。
+ * 一局结束的装备结算（纯函数，一次算清仓库与下一局 loadout）。
+ *
+ * - 死亡：所有 source=loadout 各扣 1 件（即使在携带格）；source=loot 全部丢失。
+ *   `protectLoot`（隐藏关保护）时 loot 改为入库，loadout 来源的死亡风险不变。
+ * - 撤离：loot（穿戴或携带）入库，穿戴中的 loot 同时写为该槽下一局 loadout；
+ *   loadout 来源不重复入库（它本来就在仓库里），空槽把下一局 loadout 置空。
+ * - `disposed`（事件卖掉/抵债移出携带格）：loadout 来源补扣仓库 1 件并记为损失，
+ *   loot 来源直接消失、不入库（隐藏关保护也不救它——它已经不在本局库存里）。
+ * - 同一个装备**实例**若同时出现在 disposed 与 worn/carried（状态被重复登记），
+ *   按对象身份只结算一次：重复结算会把同一件装备再入库/再扣仓库。
  */
-export function applyDeathLoss(
+export function settleRunGear(
   warehouse: GearWarehouse,
   loadout: GearLoadout,
-  carriedLoot: readonly string[] = []
-): DeathLossResult {
+  worn: WornGear,
+  carried: readonly RunGearItem[],
+  opts: { outcome: 'death' | 'extraction'; protectLoot?: boolean; disposed?: readonly RunGearItem[] }
+): RunGearSettlement {
   const nextWarehouse: GearWarehouse = { ...warehouse };
   const nextLoadout: GearLoadout = { ...loadout };
   const lost: string[] = [];
-  for (const slot of GEAR_SLOTS) {
-    const id = loadout[slot];
-    if (!id) continue;
-    lost.push(id);
+  const banked: string[] = [];
+  const bank = (id: string): void => {
+    nextWarehouse[id] = (nextWarehouse[id] ?? 0) + 1;
+    banked.push(id);
+  };
+  const consumeWarehouseCopy = (id: string): void => {
     const left = (nextWarehouse[id] ?? 0) - 1;
     if (left > 0) nextWarehouse[id] = left;
     else delete nextWarehouse[id];
-    if ((nextWarehouse[id] ?? 0) <= 0) nextLoadout[slot] = null;
-  }
-  const lostLoot = carriedLoot.filter((id) => GEAR_INDEX.has(id)).length;
-  return { warehouse: nextWarehouse, loadout: nextLoadout, lost, lostLoot };
-}
+  };
+  const pruneEmptyLoadout = (): void => {
+    for (const slot of GEAR_SLOTS) {
+      const id = nextLoadout[slot];
+      if (id && (nextWarehouse[id] ?? 0) <= 0) nextLoadout[slot] = null;
+    }
+  };
+  const wornItems = GEAR_SLOTS
+    .map((slot) => worn[slot])
+    .filter((item): item is RunGearItem => item !== null);
+  const disposed = opts.disposed ?? [];
+  // 同一实例若被重复登记在 disposed / worn / carried，只结算第一次（对象身份去重）。
+  const handled = new Set<RunGearItem>();
+  const firstTime = (item: RunGearItem): boolean => {
+    if (handled.has(item)) return false;
+    handled.add(item);
+    return true;
+  };
 
-/** 撤离结算：局内搜到的战利品写入仓库（携带装备本身不消耗，自然保留）。 */
-export function bankFoundGear(warehouse: GearWarehouse, found: readonly string[]): GearWarehouse {
-  const next: GearWarehouse = { ...warehouse };
-  for (const id of found) {
-    if (!GEAR_INDEX.has(id)) continue;
-    next[id] = (next[id] ?? 0) + 1;
+  if (opts.outcome === 'death') {
+    // 已被事件移出携带格的 loadout 装备：仓库副本同样在死亡时扣掉，
+    // 否则「卖掉带入装备」会白留一件库存；loot 已随交易消失，不重复记丢失。
+    for (const item of disposed) {
+      if (item.source !== 'loadout' || !firstTime(item)) continue;
+      lost.push(item.id);
+      consumeWarehouseCopy(item.id);
+    }
+    for (const item of [...wornItems, ...carried]) {
+      if (!firstTime(item)) continue;
+      if (item.source === 'loot') {
+        if (opts.protectLoot) bank(item.id);
+        else lost.push(item.id);
+        continue;
+      }
+      lost.push(item.id);
+      consumeWarehouseCopy(item.id);
+    }
+    // 仓库扣空后，下一局 loadout 的对应槽位自动卸下（与旧行为一致）
+    pruneEmptyLoadout();
+    return { warehouse: nextWarehouse, loadout: nextLoadout, lost, banked };
   }
-  return next;
+
+  for (const item of disposed) {
+    if (item.source !== 'loadout' || !firstTime(item)) continue;
+    // 仓库副本确实被扣掉：必须记为损失，否则撤离战报把真实损失写成零。
+    lost.push(item.id);
+    consumeWarehouseCopy(item.id);
+  }
+  for (const slot of GEAR_SLOTS) {
+    const item = worn[slot];
+    if (!item) {
+      nextLoadout[slot] = null;
+      continue;
+    }
+    nextLoadout[slot] = item.id;
+    if (item.source === 'loot' && firstTime(item)) bank(item.id);
+  }
+  for (const item of carried) {
+    if (item.source === 'loot' && firstTime(item)) bank(item.id);
+  }
+  pruneEmptyLoadout();
+  return { warehouse: nextWarehouse, loadout: nextLoadout, lost, banked };
 }
 
 /* ── 效果聚合 ─────────────────────────────────────────── */
@@ -310,9 +461,20 @@ export function aggregateGearEffects(ids: readonly string[]): ResolvedGearEffect
   return out;
 }
 
-/** 随机掉落一件装备（rng 可注入保证确定性；默认按稀有度加权，越稀有越少见）。 */
-const DROP_WEIGHTS: Record<GearRarity, number> = { common: 6, rare: 3, epic: 1 };
+/**
+ * 掉落权重：稀有度档位之间的相对概率（6:3:1 ≈ 越稀有越少见）。
+ *
+ * 为什么是配置而不是内容：它不描述「掉哪一件装备」（那是 `gears` 表），而是描述
+ * **稀有度的经济梯度**——直接决定一局能见到几件史诗，进而决定撤离收益的期望值。
+ * 调它要和 `P.merchant.prices`（买一件的代价）一起看，所以真源在 `P.gear`。
+ */
+const DROP_WEIGHTS: Record<GearRarity, number> = {
+  common: P.gear.dropWeightCommon,
+  rare: P.gear.dropWeightRare,
+  epic: P.gear.dropWeightEpic
+};
 
+/** 随机掉落一件装备（rng 可注入保证确定性；默认按稀有度加权，越稀有越少见）。 */
 export function pickGearDrop(rng: () => number = Math.random): string {
   const total = gears.reduce((sum, g) => sum + DROP_WEIGHTS[g.rarity], 0);
   let r = rng() * total;
