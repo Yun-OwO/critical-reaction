@@ -1,82 +1,73 @@
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="384" height="384" viewBox="0 0 192 192">
-  <title>氧化之主 · OX 高温富氧回转焚烧炮</title>
+<svg xmlns="http://www.w3.org/2000/svg" width="384" height="384" viewBox="0 0 192 192">
+  <title>氧化 · 破裂透视奇点</title>
   <defs>
-    <linearGradient id="cool" x2="0" y2="1"><stop stop-color="#9ca9b1"/><stop offset=".22" stop-color="#e9eff1"/><stop offset=".36" stop-color="#697482"/><stop offset=".38" stop-color="#373e4a"/><stop offset="1" stop-color="#10151d"/></linearGradient>
-    <radialGradient id="burn"><stop stop-color="#ffcdca"/><stop offset=".32" stop-color="#ff3b30"/><stop offset=".83" stop-color="#ff3025" stop-opacity=".46"/><stop offset="1" stop-color="#ff3b30" stop-opacity="0"/></radialGradient>
-    <g id="bottle">
-      <path d="M7 0H64L74 8V20L63 26H7L0 20V6Z" fill="#10151d" stroke="#10151d" stroke-width="3"/>
-      <path d="M7 1H62L71 7V18L62 23H8L1 18V6Z" fill="url(#cool)"/>
-      <path d="M7 1H18V23H7ZM43 1H51V24H43ZM60 1L67 6V20L60 23Z" fill="#10151d"/>
-      <path d="M9 4H12V18H9ZM20 9H41V14H20ZM54 5H56V18H54Z" fill="#ff3b30"/>
-      <path d="M20 10H40M44 4H49" stroke="#fff"/>
-    </g>
-    <g id="exhaust">
-      <path d="M0 0H29L40 8 30 15H0Z" fill="#10151d" stroke="#10151d" stroke-width="3"/>
-      <path d="M0 0H29L37 6H0Z" fill="#939fab"/>
-      <path d="M4 9H32L29 12H4Z" fill="#ff3b30"/>
-    </g>
-    <g id="vane">
-      <path d="M-7-40L11-39 24-30 20-17 8-11 13-23Z" fill="#343b47" stroke="#10151d" stroke-width="1.5"/>
-      <path d="M-7-40L11-39 22-31 13-33 1-36Z" fill="#9ba3ad"/>
-      <path d="M-6-38L11-22 7-13-2-15 2-21Z" fill="#ff3b30"/>
-      <path d="M-3-33L6-21 3-20Z" fill="#fff"/>
-    </g>
+    <filter id="oxidation-contact" filterUnits="userSpaceOnUse" x="0" y="0" width="192" height="192" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="5.4"/>
+    </filter>
+    <filter id="oxidation-light" filterUnits="userSpaceOnUse" x="0" y="0" width="192" height="192" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="5.4" result="spill"/>
+      <feGaussianBlur in="SourceGraphic" stdDeviation="1.56" result="edge"/>
+      <feMerge>
+        <feMergeNode in="spill"/>
+        <feMergeNode in="edge"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
   </defs>
-  <g fill="#10151d" stroke-linejoin="round">
-    <path d="M15 71L34 45 89 19 155 32 178 62 187 121 154 146 101 182 56 175 14 126Z" fill="#060b11" opacity=".64"/>
-    <!-- Rear oxygen rack and double insulated supply lines. -->
-    <path d="M14 85L16 53 62 31 85 15H146L165 54 164 113 133 142H63L29 123Z" stroke="#10151d" stroke-width="4"/>
-    <g transform="translate(59 28) rotate(-13)">
-      <use xlink:href="#bottle"/>
-      <use xlink:href="#bottle" x="12" y="26"/>
+  <g filter="url(#oxidation-contact)">
+    <ellipse cx="96" cy="167" rx="56" ry="10" fill="#020612" fill-opacity=".93"/>
+    <ellipse cx="96" cy="162" rx="33" ry="4" fill="#ff3b30" fill-opacity=".38"/>
+  </g>
+  <g stroke-linejoin="round" stroke-linecap="round">
+    <g stroke-linejoin="round" stroke-linecap="round">
+        <!-- An impossible perspective surface tears at an off-centre singularity. -->
+        <path d="M18 30L98 18 112 77 24 102Z" fill="#282029" fill-opacity=".38" stroke="#110e16" stroke-width="4"/>
+        <path d="M18 30L98 18 112 77 68 57Z" fill="#695258" fill-opacity=".38"/>
+        <path d="M18 30L68 57 24 102Z" fill="#41383e" fill-opacity=".38"/>
+        <g fill="none" stroke="#ff3b30" stroke-opacity=".52" stroke-width="1.2">
+          <path d="M24 43L101 31M25 59L105 47M25 78L109 63M35 27L44 96M54 25L65 90M74 22L85 84M91 19L103 80"/>
+          <path d="M18 30L112 77M24 102L98 18" stroke="#81777f"/>
+        </g>
+        <path d="M18 30L68 23M81 21L98 18 112 77M24 102L51 95" fill="none" stroke="#f5dfdc" stroke-width="2"/>
+        <path d="M22 33L67 56 101 71" fill="none" stroke="#ff3b30" stroke-width="3"/>
+        <path d="M130 31L179 62 159 151 120 105Z" fill="#241b25" fill-opacity=".38" stroke="#110e16" stroke-width="4"/>
+        <path d="M130 31L179 62 120 105Z" fill="#735458" fill-opacity=".38"/>
+        <path d="M179 62L159 151 143 121Z" fill="#42323d" fill-opacity=".38"/>
+        <g fill="none" stroke="#ff3b30" stroke-opacity=".52" stroke-width="1.2">
+          <path d="M126 48L176 78M124 67L172 97M122 87L167 119M134 34L128 116M149 43L142 132M165 53L156 147"/>
+          <path d="M130 31L159 151M179 62L120 105"/>
+        </g>
+        <path d="M130 31L151 44M161 51L179 62 175 81M166 119L159 151" fill="none" stroke="#f8dedc" stroke-width="2"/>
+        <path d="M174 65L142 84 120 105M146 126L156 146" fill="none" stroke="#ff3b30" stroke-width="3"/>
+        <path d="M29 126L81 108 111 145 71 179 16 161Z" fill="#27222b" fill-opacity=".38" stroke="#110e16" stroke-width="4"/>
+        <path d="M29 126L81 108 111 145 58 149Z" fill="#60505c" fill-opacity=".38"/>
+        <g fill="none" stroke="#ff3b30" stroke-opacity=".52" stroke-width="1.2">
+          <path d="M24 138L91 120M20 150L102 134M32 167L109 148M40 122L37 168M55 117L55 174M69 112L73 176M83 111L91 161"/>
+        </g>
+        <path d="M29 126L81 108M111 145L89 164M16 161L35 167" fill="none" stroke="#ecdce9" stroke-width="2"/>
+        <path d="M29 127L58 148 94 145" fill="none" stroke="#ff3b30" stroke-width="3"/>
+        <!-- Space itself bends, discontinuous curves collapse through the gap. -->
+        <g fill="none" stroke="#0e101a" stroke-width="3.6">
+          <path d="M15 113Q88 158 112 77Q130 22 171 20M30 17Q106 7 111 74Q116 128 182 163M10 70Q47 118 101 89Q145 67 182 96M53 184Q110 152 110 95Q109 67 61 8"/>
+        </g>
+        <g fill="none" stroke="#917f96" stroke-width="1.2">
+          <path d="M15 113Q88 158 112 77Q130 22 171 20M30 17Q106 7 111 74Q116 128 182 163M10 70Q47 118 101 89Q145 67 182 96M53 184Q110 152 110 95Q109 67 61 8"/>
+          <path d="M48 9Q95 7 102 51M142 170Q118 148 120 126M12 92Q36 112 69 107M164 23L179 35" stroke-dasharray="13 6 2 4"/>
+        </g>
+        <path d="M81 124Q105 112 112 77M119 57Q132 25 159 21M112 90Q117 121 146 139M52 109Q73 112 91 96" fill="none" stroke="#ff3b30" stroke-width="2.6"/>
+        <path d="M105 73L115 66 121 83 108 100 101 90Z" fill="#ff3b30" stroke="#160f1c" stroke-width="3"/>
+        <path d="M105 73L114 78 108 100 110 81Z" fill="#fff0df"/>
+        <path d="M87 58L94 53 100 64ZM136 113L143 109 145 119ZM62 103L67 97 74 99Z" fill="#eeb8b4"/>
+        <path d="M9 70L13 76M166 160L176 165M85 12L91 16" stroke="#ff8e83" stroke-width="2"/>
+      </g>
+    <g fill="none" filter="url(#oxidation-light)">
+      <g data-spin="-1" stroke="#ff7b55" stroke-width="1.6"><path d="M66 96A30 30 0 0 1 98 66M126 96A30 30 0 0 1 93 126"/><path d="M58 93A38 38 0 0 0 63 114M134 98A38 38 0 0 0 130 79" stroke="#ffe0cf" stroke-width="2.4"/></g>
+      <path d="M15 113Q88 158 112 77M171 20Q130 22 112 77M30 17Q106 7 111 74M182 163Q116 128 111 74" stroke="#ff3b30" stroke-width="1.8" opacity=".68"/>
+      <path d="M15 113Q88 158 112 77M171 20Q130 22 112 77M30 17Q106 7 111 74M182 163Q116 128 111 74" stroke="#ff3b30" stroke-width="3.4" stroke-dasharray="12 51" data-flow="2"/>
+      <path d="M15 113Q88 158 112 77M171 20Q130 22 112 77M30 17Q106 7 111 74M182 163Q116 128 111 74" stroke="#ffe6c4" stroke-width="1.8" stroke-dasharray="12 51" data-flow="2"/>
+      <path d="M10 70Q47 118 101 89M182 96Q145 67 101 89M53 184Q110 152 110 95M61 8Q109 67 110 95" stroke="#ff3b30" stroke-width="1.8" opacity=".68"/>
+      <path d="M10 70Q47 118 101 89M182 96Q145 67 101 89M53 184Q110 152 110 95M61 8Q109 67 110 95" stroke="#ff3b30" stroke-width="3.4" stroke-dasharray="5 40" data-flow="3"/>
+      <path d="M10 70Q47 118 101 89M182 96Q145 67 101 89M53 184Q110 152 110 95M61 8Q109 67 110 95" stroke="#ffe6c4" stroke-width="1.8" stroke-dasharray="5 40" data-flow="3"/>
     </g>
-    <path d="M122 18C170 2 148 65 174 70M130 47C184 26 192 87 160 98" fill="none" stroke="#10151d" stroke-width="10"/>
-    <path d="M122 17C170 1 148 64 174 69M130 46C184 25 192 86 160 97" fill="none" stroke="#657280" stroke-width="3"/>
-    <path d="M132 14Q149 10 154 36M150 42Q174 40 179 61" fill="none" stroke="#ff3b30" stroke-width="2"/>
-    <g transform="translate(143 67) rotate(9)">
-      <use xlink:href="#exhaust"/><use xlink:href="#exhaust" x="3" y="18"/><use xlink:href="#exhaust" x="1" y="36"/><use xlink:href="#exhaust" x="-6" y="54"/>
-    </g>
-    <!-- Eccentric barrel, recoil rails and white ceramic heat shield. -->
-    <path d="M30 98L52 48 107 31 151 48 167 80 161 118 128 152 94 165 44 146Z" stroke="#10151d" stroke-width="4"/>
-    <path d="M57 47L107 31 149 49 164 78 161 95 144 65 110 48 72 55Z" fill="#929eaa"/>
-    <path d="M72 45L112 33 149 49 159 68 139 55 110 43Z" fill="#e9eff1"/>
-    <path d="M129 58L144 64 158 91 153 117 139 133 146 93Z" fill="#505967"/>
-    <path d="M143 70L155 94 151 114M125 43L145 53" stroke="#ff3b30" stroke-width="3" fill="none"/>
-    <path d="M11 67L23 38 52 23 80 36 81 49 58 79 36 124 19 119 7 102Z" fill="#e9eff1" stroke="#10151d" stroke-width="4"/>
-    <path d="M11 67L23 38 52 23 80 36 66 42 48 36 32 44 18 72Z" fill="#fff"/>
-    <path d="M7 102L11 65 21 76 29 106 46 94 35 126 19 119Z" fill="#74808e"/>
-    <path d="M80 36L66 43 53 58 46 82 33 96 41 112 72 67 81 49Z" fill="#4a535e"/>
-    <path d="M22 53L30 40 49 31 63 37M12 96L21 103 23 114M28 80L34 74H42" stroke="#707d8a" fill="none" stroke-width="1.3"/>
-    <path d="M24 58L30 46 49 37 59 41 53 47 35 53 31 62ZM14 73L20 78 23 94 15 89Z"/>
-    <path d="M29 55L33 48 48 40 53 42 37 50 34 56Z" fill="#ff3b30"/>
-    <path d="M35 58H46V71H35ZM38 61V68H43V61ZM48 58H51L55 62 58 58H61L57 64 61 71H57L54 67 51 71H47L52 64Z" transform="rotate(-26 39 64)" fill-rule="evenodd"/>
-    <path d="M53 131L78 150 125 131 143 149 113 175 67 179 35 160 23 137 33 116Z" stroke="#10151d" stroke-width="3"/>
-    <path d="M36 149L65 164 99 162 131 141 141 150 111 170 66 174 41 160Z" fill="#737e8f"/>
-    <path d="M63 164L98 160 134 136 139 145 113 164 98 170H62Z" fill="#e9eff1"/>
-    <path d="M69 166H80M83 166H86M89 166H91" stroke="#10151d" stroke-width="2"/>
-    <!-- Forward-facing rotary oxidiser; staggered vanes surround an open ignition throat. -->
-    <g transform="translate(85 102) rotate(-16) scale(1.05 1.02)">
-      <circle r="61" fill="#10151d" stroke="#10151d" stroke-width="3"/>
-      <path d="M-60-6A60 60 0 0 1 47-37L34-28A44 44 0 0 0-43-4Z" fill="#e9eff1"/>
-      <path d="M-58-10A59 59 0 0 1 40-44" stroke="#fff" stroke-width="3" fill="none"/>
-      <path d="M-59 6A59 59 0 0 0 27 53L22 43A48 48 0 0 1-48 5Z" fill="#434e5c"/>
-      <path d="M52-29A60 60 0 0 1 36 48L28 36A46 46 0 0 0 39-21Z" fill="#8d99a5"/>
-      <path d="M51-28A59 59 0 0 1 52 27L43 21A48 48 0 0 0 43-23Z" fill="#e9eff1"/>
-      <path d="M-49-17L-44-27M-40-32L-35-38M-33-40L-28-44M-29-47L-25-49M50-11L54-12M51-5H55M51 1H55" stroke="#10151d" stroke-width="2"/>
-      <path d="M-16-53H16M-45 26L-28 43M39 33L46 22" stroke="#ff3b30" stroke-width="4"/>
-      <path d="M-12-53H10M-44 25L-31 38" stroke="#fff" stroke-width="1.4"/>
-      <circle r="43" fill="#170f14" stroke="#10151d" stroke-width="3"/>
-      <circle r="39" fill="url(#burn)"/>
-      <use xlink:href="#vane"/><use xlink:href="#vane" transform="rotate(45)"/><use xlink:href="#vane" transform="rotate(90)"/><use xlink:href="#vane" transform="rotate(135)"/>
-      <use xlink:href="#vane" transform="rotate(180)"/><use xlink:href="#vane" transform="rotate(225)"/><use xlink:href="#vane" transform="rotate(270)"/><use xlink:href="#vane" transform="rotate(315)"/>
-      <circle r="22" fill="url(#burn)"/>
-      <circle r="10" stroke="#ff3b30" stroke-width="3" fill="#10151d"/>
-      <path d="M-7-3H7L4 3H-4Z" fill="#fff"/>
-      <path d="M-68 1H-42V-7H-65ZM22 37L31 55 38 50 28 34Z" stroke="#10151d" stroke-width="2" fill="#e9eff1"/>
-      <path d="M-62-3H-48M28 40L33 49" stroke="#ff3b30" stroke-width="2.5"/>
-    </g>
-    <path d="M20 120L30 110 60 145 55 160 40 158 25 145Z" fill="#e9eff1" stroke="#10151d" stroke-width="3"/>
-    <path d="M21 125L30 133 42 151 55 156 53 161 39 159 25 146Z" fill="#606b78"/>
-    <path d="M26 122L36 123 40 128 30 127ZM33 132L44 133 48 138 37 137ZM40 142L51 143 55 148 44 147Z"/>
   </g>
 </svg>

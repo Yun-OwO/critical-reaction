@@ -456,20 +456,28 @@
   #weapon-panel .gear-summary { grid-column: 1 / -1; }
 }
 #weapon-panel .wp-section {
-  --schematic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 360 120' fill='none' stroke='%2370f5cd' stroke-width='1.5' stroke-linejoin='round'%3E%3Cg transform='rotate(-12 180 60)'%3E%3Cpath d='M27 55H96V65H27L18 60ZM108 48H275L344 60 275 72H108Z' fill='%231f4d43'/%3E%3Cpath d='M29 56V64M39 56V64M49 56V64M59 56V64M69 56V64M79 56V64M89 56V64M88 51V40L103 27 108 31V89L103 93 88 80V69M108 54H268L308 60 268 66H108M120 48L140 72M126 48L146 72M132 48L152 72'/%3E%3Cpath d='M151 60H294' stroke='%23e4fff3' stroke-width='3'/%3E%3Ccircle cx='101' cy='60' r='4' fill='%23ffb44e' stroke='none'/%3E%3C/g%3E%3C/svg%3E");
   padding: clamp(12px, 1.5vw, 22px); text-align: left;
 }
-#weapon-panel .wp-section:last-of-type {
-  --schematic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 360 120' fill='none' stroke='%2370f5cd' stroke-width='1.5' stroke-linejoin='round'%3E%3Cpath fill='%231f4d43' d='M40 43H92L111 30H215L227 42H307V38H323V71H307V67H228L217 78H147L133 70H107L94 103H65L76 72H40Z'/%3E%3Cpath d='M70 45V72M76 45H102L115 36H175V70H142L132 64H76ZM185 38H211L221 46V62L211 70H185ZM229 47H306V62H229ZM242 42V67M248 42V67M254 42V67M260 42V67M275 52H305M275 57H305M315 38V71M125 29V21H173V29M105 85H126L132 70M48 51H61M48 57H61M48 63H61M82 77L75 96H89L97 77ZM146 78V87H204V78'/%3E%3Ccircle cx='149' cy='53' r='12'/%3E%3Ccircle cx='149' cy='53' r='6' fill='%23ffb44e' stroke='none'/%3E%3Cpath d='M85 54H126M193 46V62M200 46V62M207 46V62' stroke='%23e4fff3' stroke-width='3'/%3E%3C/svg%3E");
+#weapon-panel .wp-preview {
+  display: block; width: 100%; height: clamp(96px, 25vh, 240px); margin-bottom: 12px;
+  pointer-events: none; box-sizing: border-box; border-block: 1px solid var(--bench-line);
+  background: var(--bench-scale) center bottom / 100% 6px no-repeat,
+    linear-gradient(#7cc9ff12 1px, transparent 1px) center / 22px 22px,
+    linear-gradient(90deg, #7cc9ff12 1px, transparent 1px) center / 22px 22px,
+    radial-gradient(ellipse at 70% 50%, #35246766, transparent 63%),
+    radial-gradient(ellipse at 34% 50%, #0b3153, #040d1b 80%);
 }
-#weapon-panel .wp-section::before {
-  content: ''; display: block; height: clamp(96px, 25vh, 240px); margin-bottom: 12px;
-  border-block: 1px solid var(--bench-line);
-  background: var(--schematic) center / 96% 95% no-repeat,
-    var(--bench-scale) center bottom / 100% 6px no-repeat,
-    linear-gradient(#70f5cd0c 1px, transparent 1px) center / 22px 22px,
-    linear-gradient(90deg, #70f5cd0c 1px, transparent 1px) center / 22px 22px,
-    radial-gradient(ellipse, #123f35, #061513 75%);
+@media (prefers-reduced-motion: no-preference) {
+  .wp-preview .wp-hologram { animation: wp-levitate calc(2 * var(--cr-d-long-3)) ease-in-out 3; }
+  .wp-preview .wp-winding { animation: wp-induction var(--cr-d-long-3) linear 6; }
+  .wp-preview .wp-corona { animation: wp-glow var(--cr-d-long-3) ease-in-out 6; }
+  .wp-preview .wp-current { animation: wp-flow var(--cr-d-long-3) ease-in-out 6; }
+  .wp-preview .wp-pulse { animation: wp-ignite var(--cr-d-panel) ease-out both; }
+  @keyframes wp-levitate { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
+  @keyframes wp-induction { to { stroke-dashoffset: -100; } }
+  @keyframes wp-glow { 0%, 100% { opacity: 1; } 56% { opacity: var(--cr-o-055); } }
+  @keyframes wp-flow { 0% { stroke-dashoffset: 9; } 78%, 100% { stroke-dashoffset: -100; } }
+  @keyframes wp-ignite { from { stroke-dashoffset: 15; } to { stroke-dashoffset: -100; } }
 }
 #weapon-panel .wp-head h2 { font-size: clamp(16px, 1.5vw, 24px); text-align: left; }
 #weapon-panel .wp-head .cr-chip { font: 13px var(--bench-mono); color: #70f5cd; border: 0; border-radius: 0; }
@@ -478,7 +486,7 @@
 #weapon-panel .wp-note { color: #9ab8ae; margin: 10px 0 0; }
 #weapon-panel .ui-tabs .ui-button.disabled { opacity: var(--cr-o-07); }
 @media (max-height: 520px) {
-  #weapon-panel .wp-section::before { height: 64px; margin-bottom: 4px; }
+  #weapon-panel .wp-preview { height: clamp(72px, 23vh, 105px); margin-bottom: 4px; }
   #weapon-panel .wp-stat { margin: 4px 0; }
   #weapon-panel .wp-head { flex-wrap: wrap; }
   #gear-panel .gear-slot { gap: 4px; padding-inline: 5px; }

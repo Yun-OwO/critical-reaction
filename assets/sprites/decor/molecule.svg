@@ -1,16 +1,16 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <!-- Three radial terminals dock into the cross-cut central atom. -->
-  <path fill="none" stroke="#0b1b28" stroke-width="10" d="M12 16 31 30 51 12M31 30 39 53"/>
-  <path fill="none" stroke="#fff" stroke-width="5" d="M12 14 31 28 50 11M30 28 38 52"/>
-  <path fill="none" stroke="#43f1ff" stroke-width="2" d="M12 20 26 30M39 27 53 14M28 34 32 53"/>
-  <path fill="#205666" d="M4 22V14L11 9H19L22 13V21L17 26H9ZM46 18V9L51 4H58L62 9V18L57 22H50ZM32 57V50L37 45H46L50 50V58L46 62H37Z"/>
-  <path fill="#fff" d="M2 10 7 5H15L20 10V18L15 23H7L2 18ZM41 7 46 2H55L60 7V15L55 20H46L41 15ZM29 48 34 42H43L48 47V56L43 61H34L29 56Z"/>
-  <path fill="#07131e" d="M6 12 9 9H14L16 11V16L13 19H9L6 16ZM45 9 48 6H53L56 9V13L53 16H48L45 13ZM33 49 36 46H41L44 49V54L41 57H36L33 54Z"/>
-  <path stroke="#30edff" stroke-width="3" d="M8 14H14M47 11H54M35 52H42M38.5 48V55"/>
-  <path fill="#07131e" stroke="#07131e" stroke-width="3" d="M18 23 25 16H37L44 23V35L37 42H25L18 35Z"/>
-  <path fill="#40f5ff" d="M18 23 25 16H37L44 23V35L37 42H25L18 35Z"/>
-  <path fill="#fff" d="M18 34V23L25 16H37L41 20H27L22 25V38Z"/>
-  <path fill="#07131e" d="M24 26 28 22H34L38 26V32L34 36H28L24 32Z"/>
-  <path stroke="#fff" stroke-width="3" d="M27 29H35M31 25V33"/>
-  <path fill="#fff" d="M7 45H11L7 52H3ZM14 45H18L14 52H10ZM21 45H25L21 52H17Z"/>
+  <defs>
+    <filter id="haze" filterUnits="userSpaceOnUse" x="0" y="0" width="64" height="64" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="2.2"/></filter>
+    <path id="contour" d="M10 12Q21 3 29 18Q35 24 43 10Q54 1 58 15Q61 28 43 31Q35 34 44 45Q54 56 41 58Q27 60 25 44Q24 35 12 32Q1 26 10 12Z"/>
+  </defs>
+  <ellipse cx="36" cy="56" rx="17" ry="4" filter="url(#haze)" fill="#030714"/>
+  <use href="#contour" fill="#1ba7ff" fill-opacity=".12" stroke="#26dbff" stroke-width="3.4" filter="url(#haze)"/>
+  <use href="#contour" fill="#58ddfb" fill-opacity=".13" stroke="#79e8ff" stroke-width="2.8"/>
+  <use href="#contour" fill="none" stroke="#ffffff" stroke-width="1.2"/>
+  <path fill="none" stroke="#90b1c0" stroke-width="1.4" d="M13 15Q20 10 25 22Q32 32 45 16Q52 8 54 17Q55 24 40 26Q27 29 38 47Q46 55 39 56Q31 57 30 42Q29 31 15 27Q7 24 13 15Z"/>
+  <path fill="none" stroke="#7aaabc" stroke-width="1.2" d="M17 18 38 52 50 17Z"/>
+  <path fill="none" stroke="#c5ffff" stroke-width="1.6" d="M17 18 32 29 50 17M32 29 38 52"/>
+  <circle cx="32" cy="29" r="6" filter="url(#haze)" fill="#68ffff"/>
+  <path fill="#ffffff" d="M32 22 34 27 39 29 34 31 32 36 30 31 25 29 30 27Z"/>
+  <g fill="#f6ffff"><circle cx="17" cy="18" r="2.8"/><circle cx="50" cy="17" r="2.8"/><circle cx="38" cy="52" r="2.8"/></g>
 </svg>

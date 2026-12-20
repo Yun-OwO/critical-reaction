@@ -1,77 +1,65 @@
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="384" height="384" viewBox="0 0 192 192">
-  <title>滴定巨像 · T01 高压计量冲锤</title>
+<svg xmlns="http://www.w3.org/2000/svg" width="384" height="384" viewBox="0 0 192 192">
+  <title>滴定 · 收束等势面</title>
   <defs>
-    <linearGradient id="shaft"><stop stop-color="#55606f"/><stop offset=".19" stop-color="#ffffff"/><stop offset=".35" stop-color="#e9eff1"/><stop offset=".38" stop-color="#87909e"/><stop offset=".78" stop-color="#3c4351"/><stop offset="1" stop-color="#737e89"/></linearGradient>
-    <linearGradient id="dose"><stop stop-color="#562387"/><stop offset=".24" stop-color="#ce83ff"/><stop offset=".5" stop-color="#b558ff"/><stop offset=".78" stop-color="#9d4edd"/><stop offset="1" stop-color="#4b216c"/></linearGradient>
-    <radialGradient id="uv"><stop stop-color="#c773ff" stop-opacity=".72"/><stop offset="1" stop-color="#9d4edd" stop-opacity="0"/></radialGradient>
-    <path id="line" d="M81 37C63 7 38 15 37 52L39 66M114 43C129 6 164 34 162 67M43 92C-1 106 13 158 49 145L69 124" fill="none"/>
-    <g id="screw"><circle r="2.5" fill="#10151d"/><path d="M-1 1L1-1" stroke="#a6b3bf" stroke-width="1.2"/></g>
-    <g id="shoe">
-      <path d="M0 0L9-6H37L45 0V14L37 21H6L0 15Z" fill="#10151d" stroke="#10151d" stroke-width="3"/>
-      <path d="M0 0L9-6H37L45 0 38 6H5Z" fill="#e9eff1"/>
-      <path d="M0 1L5 7H38L45 1V10L37 16H6L0 11Z" fill="#656f81"/>
-      <path d="M7 8H37V15H7Z" fill="#10151d"/><path d="M9 13L12 9H16L13 13ZM17 13L20 9H24L21 13ZM25 13L28 9H32L29 13Z" fill="#c36aff"/>
-      <path d="M9-3H33L29 2H6Z" fill="#313948"/>
-    </g>
+    <filter id="titration-contact" filterUnits="userSpaceOnUse" x="0" y="0" width="192" height="192" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="5.4"/>
+    </filter>
+    <filter id="titration-light" filterUnits="userSpaceOnUse" x="0" y="0" width="192" height="192" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="5.4" result="spill"/>
+      <feGaussianBlur in="SourceGraphic" stdDeviation="1.56" result="edge"/>
+      <feMerge>
+        <feMergeNode in="spill"/>
+        <feMergeNode in="edge"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
   </defs>
-  <g stroke-linejoin="round" fill="#10151d">
-    <!-- Offset mass of the press and the return manifold. -->
-    <path d="M16 69L41 48 70 56 83 17H120L125 54 164 64 185 97V152L172 164H138L120 145 107 172H88L70 151 52 164H30L17 142 28 128Z" fill="#070b13" opacity=".67"/>
-    <use xlink:href="#line" stroke="#10151d" stroke-width="12"/>
-    <use xlink:href="#line" stroke="#4c5366" stroke-width="6"/>
-    <use xlink:href="#line" stroke="#ba67ff" stroke-width="2"/>
-    <path d="M43 105C3 117 24 157 56 137M53 92C35 113 12 126 13 100" stroke="#10151d" fill="none" stroke-width="3"/>
-    <path d="M37 32L45 36M34 39L42 42M33 47L41 48M151 39L159 34M155 45L164 41M156 51L166 48" stroke="#10151d" stroke-width="3"/>
-    <path d="M32 83L45 62H136L165 79 153 117 119 122 106 151H82L57 121 33 110Z" stroke="#10151d" stroke-width="4"/>
-    <path d="M38 77L53 65H139L159 77 148 81H57ZM46 100H150V110H46Z" fill="#677183"/>
-    <path d="M47 71H146M40 99H147" stroke="#e9eff1" stroke-width="2"/>
-    <!-- Service side: twin polished plungers, access cover and sight level. -->
-    <path d="M31 93H47V142H31Z" fill="url(#shaft)"/><path d="M51 93H63V142H51Z" fill="url(#shaft)"/>
-    <path d="M28 105L65 99V121L28 127Z" opacity=".72"/>
-    <use xlink:href="#shoe" transform="translate(22 137)"/>
-    <path d="M10 55L26 39H55L74 52V101L60 115H20L9 103Z" stroke="#10151d" stroke-width="4"/>
-    <path d="M10 55L26 39H54L71 52 56 61H23Z" fill="#ffffff"/>
-    <path d="M10 55L22 61V107L10 101Z" fill="#909ba7"/>
-    <path d="M22 61H57V93L45 105H22Z" fill="#e9eff1"/>
-    <path d="M57 61L71 52V99L57 110Z" fill="#474f5e"/>
-    <path d="M12 56L22 62H56L70 53M21 107H48L57 98" stroke="#fff" stroke-width="1.5" fill="none"/>
-    <path d="M21 53L31 43H48L39 53ZM12 65L18 68V92L12 89ZM32 61H51V66H32Z"/>
-    <path d="M26 51L33 45H42L37 51ZM13 69L16 71V87L13 85Z" fill="#ba67ff"/>
-    <path d="M61 65L68 60V90L61 96Z"/><path d="M63 69L66 67V86L63 89Z" fill="#c775ff"/>
-    <path d="M27 73H38V89H27ZM30 76V86H35V76ZM41 76L45 73H49V89H45V77L41 80Z" fill-rule="evenodd"/>
-    <path d="M26 94H42M26 97H34M36 97H39" stroke="#535e6a"/>
-    <use xlink:href="#screw" x="51" y="96"/><use xlink:href="#screw" x="24" y="68"/>
-    <!-- Exposed strike head on the opposite carriage. -->
-    <path d="M134 79L161 57 177 69 182 122 174 136 140 140 129 118Z" stroke="#10151d" stroke-width="4"/>
-    <path d="M146 66L163 57 176 69 165 79 141 76Z" fill="#919ba7"/>
-    <path d="M140 79H153V134H140ZM160 78H171V132H160Z" fill="url(#shaft)"/>
-    <use xlink:href="#shoe" transform="translate(135 134)"/>
-    <path d="M125 62L140 48H159L172 60 161 72 136 74Z" stroke="#10151d" stroke-width="3" fill="#e9eff1"/>
-    <path d="M125 63L137 73H161V101L151 116H128Z" fill="#343d4d"/>
-    <path d="M161 73L173 60V98L161 110Z" fill="#abb4bd"/>
-    <path d="M135 77H158V98L147 110H135Z"/><path d="M139 83H155M139 90H153M139 97H149" stroke="#c46eff" stroke-width="3"/>
-    <path d="M164 77L171 69M164 84L171 76M164 91L171 83" stroke="#10151d" stroke-width="3"/>
-    <!-- Calibrated high pressure cylinder, feed clamp and needle. -->
-    <path d="M71 17L80 7H111L121 17V92L136 99 127 133 108 151 100 169H90L83 151 65 132 62 98 71 88Z" stroke="#10151d" stroke-width="4"/>
-    <path d="M76 24H115V93H76Z" fill="url(#shaft)"/>
-    <path d="M80 23H111V89H80Z" fill="#201633"/>
-    <path d="M80 39Q94 43 111 39V90H80Z" fill="url(#dose)"/>
-    <ellipse cx="95.5" cy="39" rx="15.5" ry="3" fill="#e5bbff"/>
-    <path d="M84 27V77M87 44V63" stroke="#fff" stroke-width="2" opacity=".9"/>
-    <path d="M111 32H102M111 38H106M111 44H102M111 50H106M111 56H102M111 62H106M111 68H102M111 74H106" stroke="#fff" stroke-width="1.6"/>
-    <path d="M72 16L81 8H110L120 16 110 20H79Z" fill="#e9eff1"/><path d="M72 16L80 20H110L120 16V24L109 28H80L72 24Z" fill="#596274"/>
-    <path d="M82 11H108L111 14H79Z"/><path d="M86 12H105" stroke="#cb7bff" stroke-width="2"/>
-    <path d="M64 79L82 86H110L122 78 135 88 132 121 109 145H85L61 124 57 88Z" fill="#10151d" stroke="#10151d" stroke-width="3"/>
-    <path d="M58 88L65 79 82 86H110L122 78 134 88 113 97H80Z" fill="#fff"/>
-    <path d="M58 88L80 96H113L133 88 113 116H87L73 130 62 121Z" fill="#e9eff1"/>
-    <path d="M133 89L130 120 110 141H87L74 130 88 116H113Z" fill="#566171"/>
-    <path d="M134 90L113 117H89L75 130" fill="none" stroke="#aab9c4" stroke-width="1.5"/>
-    <path d="M77 101H114L107 111H82Z"/><path d="M81 104H109L106 108H84Z" fill="#b04eff"/>
-    <path d="M67 102L70 113 74 116M90 122H107L116 121" stroke="#10151d" fill="none" stroke-width="2"/>
-    <path d="M88 136L82 126H113L105 137V152L99 162H92L88 153Z" fill="url(#shaft)" stroke="#10151d" stroke-width="3"/>
-    <path d="M83 132H110M86 139H106M88 149H105" stroke="#10151d" stroke-width="3"/>
-    <path d="M95 151V170" stroke="#c06dff" stroke-width="4"/>
-    <ellipse cx="96" cy="171" rx="22" ry="17" fill="url(#uv)"/>
-    <path d="M95 167Q83 183 95 185Q108 183 95 167Z" fill="#b355ff" stroke="#e7bcff" stroke-width="1.5"/><path d="M94 174L92 180" stroke="#fff" stroke-width="2"/>
+  <g filter="url(#titration-contact)">
+    <ellipse cx="96" cy="167" rx="56" ry="10" fill="#020612" fill-opacity=".93"/>
+    <ellipse cx="96" cy="162" rx="33" ry="4" fill="#bf5eff" fill-opacity=".38"/>
+  </g>
+  <g stroke-linejoin="round" stroke-linecap="round">
+    <!-- A bent potential sheet, suspended above a second receding sheet. No apparatus. -->
+      <g stroke-linejoin="round" stroke-linecap="round">
+        <path d="M14 64Q57 7 103 27T177 39L164 93Q134 65 106 91T26 126Z" fill="#171226" fill-opacity=".38" stroke="#100e19" stroke-width="4"/>
+        <path d="M15 64Q57 7 103 27T177 39L172 59Q136 38 105 55T20 87Z" fill="#423051" fill-opacity=".38"/>
+        <g fill="none" stroke="#bf5eff" stroke-opacity=".52" stroke-width="1.2">
+          <path d="M20 51Q58 19 104 36T175 47M16 65Q58 32 104 47T172 60M18 78Q61 46 105 60T170 73M22 93Q65 59 106 73T167 86M25 109Q71 71 106 86T164 94"/>
+          <path d="M31 40Q27 78 37 119M47 29Q40 71 51 113M64 24Q56 61 66 105M82 23Q75 52 82 97M101 27Q92 51 99 93M121 32Q110 55 114 85M141 32Q128 58 132 80M160 31Q145 62 149 83"/>
+        </g>
+        <path d="M14 64Q57 7 103 27T144 32M157 31L177 39 171 61M26 126Q66 116 87 103" fill="none" stroke="#e4d7f0" stroke-width="2"/>
+        <path d="M21 88Q63 46 103 59M116 60Q148 49 170 73" fill="none" stroke="#9d4edd" stroke-width="2.6"/>
+        <!-- Broad, cut-away foreground wave; its grid compresses into the drop. -->
+        <path d="M17 144Q60 175 104 133Q127 103 177 118L163 153Q131 140 105 164Q61 185 17 163Z" fill="#21162e" fill-opacity=".38" stroke="#100e19" stroke-width="3"/>
+        <path d="M17 144Q60 175 104 133Q127 103 177 118L171 131Q131 120 106 146Q65 177 17 153Z" fill="#584266" fill-opacity=".38"/>
+        <g fill="none" stroke="#bf5eff" stroke-opacity=".52" stroke-width="1.2">
+          <path d="M18 149Q62 179 104 139Q133 111 175 123M17 156Q64 184 105 151Q132 124 169 136M17 162Q62 186 105 162Q131 139 163 153"/>
+          <path d="M34 153L33 169M51 160L51 176M69 161L70 176M85 154L89 170M101 137L108 161M115 121L121 151M132 115L135 146M151 115L149 148M169 116L160 151"/>
+        </g>
+        <path d="M18 145Q50 167 79 155M90 147Q120 103 156 114M164 115L177 118" fill="none" stroke="#edddf8" stroke-width="2"/>
+        <path d="M91 51Q119 79 105 110Q93 128 79 109Q74 95 91 51Z" fill="#9d4edd" fill-opacity=".38" stroke="#170d24" stroke-width="3"/>
+        <path d="M91 51Q114 77 105 100Q96 86 91 51Z" fill="#d492ff" fill-opacity=".38"/>
+        <path d="M85 87Q79 99 86 105" fill="none" stroke="#fff2ff" stroke-width="3"/>
+        <path d="M114 89Q125 101 124 112Q114 119 113 108Z" fill="#bc70f4"/>
+        <path d="M64 63L72 67M141 101L149 99M51 132L56 129" stroke="#cf93ff" stroke-width="2"/>
+        <path d="M102 119L103 127M97 123L109 123" stroke="#f4d5ff" stroke-width="1.6"/>
+      </g>
+    <g fill="none" filter="url(#titration-light)">
+      <ellipse cx="96" cy="99" rx="46" ry="13" stroke="#df84ff" stroke-width="1.2" opacity=".8"/>
+      <path d="M50 99A46 13 0 0 0 142 99" stroke="#ffd6ff" stroke-width="1.6" stroke-dasharray="12 30" data-flow="1"/>
+      <path d="M91 51Q119 79 105 110Q93 128 79 109Q74 95 91 51Z" stroke="#ec9bff" stroke-width="2.4"/>
+      <path d="M14 64Q57 7 103 27T177 39" stroke="#bf5eff" stroke-width="1.8" opacity=".68"/>
+      <path d="M14 64Q57 7 103 27T177 39" stroke="#bf5eff" stroke-width="3.4" stroke-dasharray="16 80" data-flow="1"/>
+      <path d="M14 64Q57 7 103 27T177 39" stroke="#ffdbff" stroke-width="1.8" stroke-dasharray="16 80" data-flow="1"/>
+      <path d="M17 144Q60 175 104 133Q127 103 177 118" stroke="#bf5eff" stroke-width="1.8" opacity=".68"/>
+      <path d="M17 144Q60 175 104 133Q127 103 177 118" stroke="#bf5eff" stroke-width="3.4" stroke-dasharray="16 76" data-flow="-1"/>
+      <path d="M17 144Q60 175 104 133Q127 103 177 118" stroke="#ffdbff" stroke-width="1.8" stroke-dasharray="16 76" data-flow="-1"/>
+      <path d="M91 51Q119 79 105 110Q93 128 79 109Q74 95 91 51Z" stroke="#bf5eff" stroke-width="1.8" opacity=".68"/>
+      <path d="M91 51Q119 79 105 110Q93 128 79 109Q74 95 91 51Z" stroke="#bf5eff" stroke-width="3.4" stroke-dasharray="12 60" data-flow="2"/>
+      <path d="M91 51Q119 79 105 110Q93 128 79 109Q74 95 91 51Z" stroke="#ffdbff" stroke-width="1.8" stroke-dasharray="12 60" data-flow="2"/>
+      <path d="M57 55Q94 39 139 66M39 71Q97 44 160 79" stroke="#bf5eff" stroke-width="1.8" opacity=".68"/>
+      <path d="M57 55Q94 39 139 66M39 71Q97 44 160 79" stroke="#bf5eff" stroke-width="3.4" stroke-dasharray="5 39" data-flow="2"/>
+      <path d="M57 55Q94 39 139 66M39 71Q97 44 160 79" stroke="#ffdbff" stroke-width="1.8" stroke-dasharray="5 39" data-flow="2"/>
+    </g>
   </g>
 </svg>

@@ -1,17 +1,21 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 375 135">
-  <!-- Linear accelerator service strip, clipped under the lattice. -->
-  <path fill="#080c12" d="M4 62 68 18H139L157 30H243L262 17H312L371 60V78L314 119H239L221 107H141L119 120H70L4 79Z"/>
-  <path fill="#313c46" d="M4 61 66 16H137L154 28H245L261 16H312L371 60 313 103H238L222 92H135L117 104H67Z"/>
-  <path fill="#808f96" d="M4 61 66 16H137L106 39H70L26 71Z"/>
-  <path fill="#17212d" d="M28 66 82 27H103L70 51H293L320 31 358 59 310 94H247L228 81H97L74 96Z"/>
-  <path fill="#070c13" d="M66 69 105 40H317L278 69Z"/>
-  <path fill="#4b606b" d="M53 73 97 41H255L249 46H101L63 73Z"/>
-  <path fill="#9daeb4" d="M80 80 96 68H265L250 80H203L194 74H135L126 80Z"/>
-  <path fill="#278597" d="M107 48H300L282 62H88Z"/>
-  <path fill="#82edff" d="M104 50H292L285 55H97Z"/>
-  <path fill="#11171e" d="M137 44H145L119 65H111ZM228 44H236L210 65H202ZM245 44H249L223 65H219Z"/>
-  <path fill="#c6d1d6" d="M268 19H279L255 37H244ZM285 19H296L272 37H261ZM302 19H313L289 37H278Z"/>
-  <path stroke="#adc0c6" stroke-width="2.4" fill="none" d="M7 62 68 18H135M141 23 153 32H203M319 24 367 60 338 81M94 101H115L131 89H168"/>
-  <path stroke="#52616a" stroke-width="3" fill="none" d="M7 70 68 113H114M232 104 242 112H310L361 75M289 85 315 66H334"/>
-  <path stroke="#b2bdc3" stroke-width="3" d="M268 87H283M290 87H300M33 53 50 41"/>
+  <defs>
+    <filter id="bounce" filterUnits="userSpaceOnUse" x="0" y="0" width="375" height="135"><feGaussianBlur stdDeviation="5"/></filter>
+    <path id="tube" d="M22 64 69 31M130 64H167M173 64H246M310 31 352 62"/>
+  </defs>
+  <path fill="#03070c" filter="url(#bounce)" d="M11 74 72 25H306L365 74 306 124H72Z"/>
+  <path fill="#151c23" fill-opacity=".7" d="M5 65 72 18H306L370 63 306 116H72Z"/>
+  <path fill="#354752" fill-opacity=".8" d="M5 65 72 18 118 64 72 116Z"/>
+  <path fill="#33424d" fill-opacity=".55" d="M72 18H306L259 64H118Z"/>
+  <path fill="#1b232b" fill-opacity=".7" d="M118 64H259L306 116H72Z"/>
+  <path fill="#2b353e" fill-opacity=".8" d="M306 18 370 63 306 116 259 64Z"/>
+  <path fill="none" stroke="#41515c" stroke-width="1.8" d="M5 65 72 18H306L370 63 306 116H72ZM72 18 118 64 72 116M118 64H259L306 18M259 64 306 116"/>
+  <g fill="none">
+    <use href="#tube" stroke="#040a13" stroke-width="6"/>
+    <use href="#tube" stroke="#2fe3ff" stroke-width="5" opacity=".5" filter="url(#bounce)"/>
+    <use href="#tube" stroke="#418197" stroke-width="3"/>
+    <use href="#tube" stroke="#abdde7" stroke-width="1.2"/>
+  </g>
+  <path fill="none" stroke="#394751" stroke-width="1.6" d="M90 26H289M86 108H289M317 43 289 64 317 92"/>
+  <path fill="none" stroke="#50616b" stroke-width="1.6" d="M20 72 68 106M309 106 351 71"/>
 </svg>

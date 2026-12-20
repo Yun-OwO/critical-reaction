@@ -1,22 +1,68 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96">
-  <title>游离基 · 单电荷截击器</title>
-  <!-- 两片反向升降刃，长刃附带危险纹。 -->
-  <path d="M6 73 17 35 36 13 39 30 26 54 28 63 45 57 37 76 8 84ZM55 57 70 58 64 44 68 24 84 43 91 79 65 72Z" fill="#10151d"/>
-  <path d="M12 69 19 39 35 20 24 50 24 67 39 62 34 71 11 80ZM67 44 70 30 82 46 87 72 75 61Z" fill="#323d50"/>
-  <path d="M7 73 19 35 35 17 29 36 20 47 14 68ZM69 30 83 44 87 61 78 53 71 43Z" fill="#e9eff1"/>
-  <path d="M14 68 20 47 29 36 21 57 20 66Z" fill="#98aaba"/>
-  <path d="M15 48 21 51M14 52 20 55M75 42 80 39" fill="none" stroke="#10151d" stroke-width="2"/>
-  <path d="M8 78 32 64 30 71 9 81ZM66 63 81 66 88 75 73 69Z" fill="#ff335d"/>
-  <!-- 弃壳槽横切单侧电荷传感器。 -->
-  <path d="M48 4 65 37 61 53 72 74 53 83 46 90 38 76 38 65 25 54 31 37Z" fill="#10151d"/>
-  <path d="M48 11 60 37 57 54 65 72 47 84 42 70 51 64 34 56 30 46Z" fill="#323d50"/>
-  <path d="M48 6 50 33 58 37 50 48 34 38ZM43 66 60 57 65 70 49 80Z" fill="#951538"/>
-  <path d="M48 7 48 27 34 38ZM47 74 59 65 61 70 47 82Z" fill="#ff335d"/>
-  <path d="M29 47 32 37 47 31 59 35 63 41 44 39 36 48 39 53Z" fill="#e9eff1"/>
-  <path d="M38 54 45 40 62 42 56 54 44 62Z" fill="#627389"/>
-  <path d="M28 48 43 41 62 43 54 55 39 60Z" fill="#10151d"/>
-  <path d="M32 48 46 43 59 45 49 54 40 55Z" fill="#ff335d"/>
-  <path d="M36 48 48 45 53 46 45 50 39 51Z" fill="#ffcad2"/>
-  <path d="M34 59 47 62 57 56 48 66 41 65Z" fill="#e9eff1"/>
-  <path d="M50 22 56 31M28 74 35 71" fill="none" stroke="#ff335d" stroke-width="2"/>
+<svg viewBox="0 0 96 96" aria-label="游离基" stroke-linejoin="round" stroke-linecap="round" xmlns="http://www.w3.org/2000/svg" width="96" height="96">
+<defs>
+<filter id="b1" x="-45%" y="-45%" width="190%" height="190%" color-interpolation-filters="sRGB">
+<feGaussianBlur stdDeviation="8"/>
+</filter>
+<filter id="n1" x="-25%" y="-25%" width="150%" height="150%" color-interpolation-filters="sRGB">
+<feGaussianBlur stdDeviation="2.6"/>
+</filter>
+<g id="art1">
+<path d="M0 -15 64.5 99 -64.5 99Z" stroke="#ff622c" stroke-width="2.98" opacity="0.14" fill="#ff432017"/>
+<path d="M0 -37 73.1 92.2 -73.1 92.2Z" stroke="#ff622c" stroke-width="2.98" opacity="0.27" fill="#ff432017"/>
+<path d="M0 -59 81.7 85.4 -81.7 85.4Z" stroke="#ff622c" stroke-width="2.98" opacity="0.4" fill="#ff432017"/>
+<path d="M0 -81 90.3 78.6 -90.3 78.6Z" stroke="#ff622c" stroke-width="2.98" opacity="0.53" fill="#ff432017"/>
+<path d="M-99 73 -73 106.5" stroke="#ff622c" stroke-width="2.27" opacity="0.7" fill="none"/>
+<path d="M99 73 73 106.5" stroke="#ff622c" stroke-width="2.27" opacity="0.7" fill="none"/>
+<path d="M0 -92 80.84 50.88 -80.84 50.88Z" stroke="#ff622c" stroke-width="1.75" opacity="0.85" fill="#ff62301c"/>
+<path d="M-25 27.5 0 -39.5 25 27.5" stroke="#ffd77d" stroke-width="10.4" opacity="0.22" fill="none"/>
+<path d="M-25 27.5 0 -39.5 25 27.5" stroke="#ffd77d" stroke-width="3.85" opacity="1" fill="none"/>
+<path d="M-25 27.5 0 -39.5 25 27.5" stroke="#f4ffff" stroke-width="1.62" opacity="0.97" fill="none"/>
+<circle cx="0" cy="-3" r="6" fill="#f4ffff" opacity="0.24"/>
+<circle cx="0" cy="-3" r="3.8" fill="#f4ffff" opacity="1"/>
+<circle cx="0" cy="-3" r="2.1" fill="#f4ffff" opacity="1"/>
+<path d="M-11 -3h22" stroke="#f4ffff" stroke-width="1.14" opacity="1" fill="none"/>
+<path d="M-83.67,-117.20 -82.79,-117.82 -81.90,-118.44 -81.01,-119.05 -80.12,-119.66 -79.22,-120.25 -78.31,-120.84 -77.40,-121.43 -76.49,-122.00 -75.57,-122.57 -74.65,-123.14 -73.73,-123.69 -72.80,-124.24 -71.86,-124.79 -70.93,-125.32 -69.98,-125.85 -69.04,-126.37 -68.09,-126.89 -67.13,-127.39 -66.18,-127.89 -65.22,-128.39 -64.25,-128.87 -63.28,-129.35 -62.31,-129.82 -61.34,-130.28 -60.36,-130.74 -59.37,-131.19 -58.39,-131.63 -57.40,-132.07 -56.41,-132.49 -55.41,-132.91 -54.41,-133.32 -53.41,-133.73 -52.41,-134.12 -51.40,-134.51 -50.39,-134.90 -49.38,-135.27 -48.36,-135.64 -47.34,-136.00 -46.32,-136.35 -45.30,-136.69 -44.27,-137.03 -43.24,-137.35 -42.21,-137.67 -41.18,-137.99 -40.14,-138.29 -39.10,-138.59 -38.06,-138.88 -37.02,-139.16" stroke="#ffd77d" stroke-width="2.45" opacity="0.8" fill="none"/>
+<path d="M0.00,-115.00 -20.79,-75.52 -41.58,-36.04" stroke="#ff622c" stroke-width="14.65" opacity="0.22" fill="none"/>
+<path d="M0.00,-115.00 -20.79,-75.52 -41.58,-36.04" stroke="#ff622c" stroke-width="5.42" opacity="1" fill="none"/>
+<path d="M0.00,-115.00 -20.79,-75.52 -41.58,-36.04" stroke="#f4ffff" stroke-width="2.28" opacity="0.97" fill="none"/>
+<path d="M-53.46,-13.48 -76.23,29.76 -99.00,73.00" stroke="#ff622c" stroke-width="9.92" opacity="0.22" fill="none"/>
+<path d="M-53.46,-13.48 -76.23,29.76 -99.00,73.00" stroke="#ff622c" stroke-width="3.68" opacity="1" fill="none"/>
+<path d="M-53.46,-13.48 -76.23,29.76 -99.00,73.00" stroke="#f4ffff" stroke-width="1.54" opacity="0.97" fill="none"/>
+<path d="M-99 73 -42 73" stroke="#ffd77d" stroke-width="10.87" opacity="0.22" fill="none"/>
+<path d="M-99 73 -42 73" stroke="#ffd77d" stroke-width="4.02" opacity="1" fill="none"/>
+<path d="M-99 73 -42 73" stroke="#f4ffff" stroke-width="1.69" opacity="0.97" fill="none"/>
+<circle cx="-99" cy="73" r="6" fill="#ffd77d" opacity="0.24"/>
+<circle cx="-99" cy="73" r="3.8" fill="#ffd77d" opacity="1"/>
+<circle cx="-99" cy="73" r="2.1" fill="#f4ffff" opacity="1"/>
+<path d="M-110 73h22" stroke="#ffd77d" stroke-width="1.14" opacity="1" fill="none"/>
+<path d="M37.02,-139.16 38.06,-138.88 39.10,-138.59 40.14,-138.29 41.18,-137.99 42.21,-137.67 43.24,-137.35 44.27,-137.03 45.30,-136.69 46.32,-136.35 47.34,-136.00 48.36,-135.64 49.38,-135.27 50.39,-134.90 51.40,-134.51 52.41,-134.12 53.41,-133.73 54.41,-133.32 55.41,-132.91 56.41,-132.49 57.40,-132.07 58.39,-131.63 59.37,-131.19 60.36,-130.74 61.34,-130.28 62.31,-129.82 63.28,-129.35 64.25,-128.87 65.22,-128.39 66.18,-127.89 67.13,-127.39 68.09,-126.89 69.04,-126.37 69.98,-125.85 70.93,-125.32 71.86,-124.79 72.80,-124.24 73.73,-123.69 74.65,-123.14 75.57,-122.57 76.49,-122.00 77.40,-121.43 78.31,-120.84 79.22,-120.25 80.12,-119.66 81.01,-119.05 81.90,-118.44 82.79,-117.82 83.67,-117.20" stroke="#ffd77d" stroke-width="2.45" opacity="0.8" fill="none"/>
+<path d="M0.00,-115.00 20.79,-75.52 41.58,-36.04" stroke="#ff622c" stroke-width="14.65" opacity="0.22" fill="none"/>
+<path d="M0.00,-115.00 20.79,-75.52 41.58,-36.04" stroke="#ff622c" stroke-width="5.42" opacity="1" fill="none"/>
+<path d="M0.00,-115.00 20.79,-75.52 41.58,-36.04" stroke="#f4ffff" stroke-width="2.28" opacity="0.97" fill="none"/>
+<path d="M53.46,-13.48 76.23,29.76 99.00,73.00" stroke="#ff622c" stroke-width="9.92" opacity="0.22" fill="none"/>
+<path d="M53.46,-13.48 76.23,29.76 99.00,73.00" stroke="#ff622c" stroke-width="3.68" opacity="1" fill="none"/>
+<path d="M53.46,-13.48 76.23,29.76 99.00,73.00" stroke="#f4ffff" stroke-width="1.54" opacity="0.97" fill="none"/>
+<path d="M99 73 42 73" stroke="#ffd77d" stroke-width="10.87" opacity="0.22" fill="none"/>
+<path d="M99 73 42 73" stroke="#ffd77d" stroke-width="4.02" opacity="1" fill="none"/>
+<path d="M99 73 42 73" stroke="#f4ffff" stroke-width="1.69" opacity="0.97" fill="none"/>
+<circle cx="99" cy="73" r="6" fill="#ffd77d" opacity="0.24"/>
+<circle cx="99" cy="73" r="3.8" fill="#ffd77d" opacity="1"/>
+<circle cx="99" cy="73" r="2.1" fill="#f4ffff" opacity="1"/>
+<path d="M88 73h22" stroke="#ffd77d" stroke-width="1.14" opacity="1" fill="none"/>
+<path d="M-16 76v6" stroke="#ff622c" stroke-width="2.8" opacity="0.85" fill="none"/>
+<path d="M-8 76v6" stroke="#ff622c" stroke-width="2.8" opacity="0.85" fill="none"/>
+<path d="M0 76v16" stroke="#ff622c" stroke-width="2.8" opacity="0.85" fill="none"/>
+<path d="M8 76v6" stroke="#ff622c" stroke-width="2.8" opacity="0.85" fill="none"/>
+<path d="M16 76v6" stroke="#ff622c" stroke-width="2.8" opacity="0.85" fill="none"/>
+</g>
+</defs>
+<g transform="translate(48 48) scale(0.24)">
+<ellipse cy="133" rx="103" ry="16" fill="#000" opacity=".88" filter="url(#b1)"/>
+<ellipse cy="127" rx="59" ry="5" fill="#ff622c" opacity=".22" filter="url(#b1)"/>
+<g class="float" transform="translate(0 -2.9511740911526214) rotate(0)">
+<use href="#art1" filter="url(#b1)" opacity=".95"/>
+<use href="#art1" filter="url(#n1)" opacity=".85"/>
+<use href="#art1"/>
+</g>
+</g>
 </svg>

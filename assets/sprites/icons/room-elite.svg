@@ -1,17 +1,21 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 88" stroke-linejoin="bevel">
-  <title>精英 · 多级增压</title>
-  <path d="M7 46V30L35 10H43L71 30V46L39 24ZM7 68V52L39 30 71 52V68L39 47ZM24 74V64L39 54 54 64V74L39 66Z" transform="translate(2 5)" fill="#03070a" fill-opacity=".85"/>
-  <path d="M7 46V30L35 10H43L71 30V46L39 24ZM7 68V52L39 30 71 52V68L39 47ZM24 74V64L39 54 54 64V74L39 66Z" transform="translate(1 3)" fill="#ffb020" fill-opacity=".42"/>
-  <path d="M7 46V30L35 10H43L71 30V46L39 24ZM7 68V52L39 30 71 52V68L39 47ZM24 74V64L39 54 54 64V74L39 66Z" fill="#091015" stroke="#ffb020" stroke-width="3.2"/>
-  <path d="M10 40V31L36 13H42L68 31V40L39 20ZM10 62V53L39 34 68 53V62L39 43Z" fill="#f1f4ee"/>
-  <path d="M39 13 68 31V40L39 20ZM39 34 68 53V62L39 43Z" fill="#66808a" fill-opacity=".69"/>
-  <path d="M34 10H44V18H34ZM7 57H17L7 64ZM71 57H61L71 64Z" fill="#091015"/>
-  <path d="M27 70V65L39 57 51 65V70L39 63ZM37 11H41V20H37Z" fill="#ffb020"/>
-  <path d="M10 31 34 14V17L10 35ZM10 53 39 34V37L10 57Z" fill="#ffffff"/>
-  <path d="M7 24V15H16M62 15H71V24M36 75H42" fill="none" stroke="#ffb020" stroke-width="2.4"/>
-  <g stroke="#f4ffff" stroke-width="1.2">
-    <line x1="52" y1="45" x2="49" y2="48"/>
-    <line x1="55" y1="47" x2="52" y2="50"/>
-    <line x1="58" y1="49" x2="55" y2="52"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 88" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <title>精英 · 阶跃升压</title>
+  <ellipse cx="40" cy="77" rx="19" ry="3" fill="#020913" opacity=".8" style="filter:blur(2px)"/>
+  <ellipse cx="40" cy="75" rx="12" ry="1.7" fill="#ffb020" opacity=".4" style="filter:blur(1.7px)"/>
+  <g stroke="#ffb020" stroke-width="3.2" opacity=".32" transform="translate(1 4)">
+    <path d="M14 39L40 19 66 39M19 54L40 38 61 54M27 67L40 57 53 67"/>
+  </g>
+  <path d="M14 39L40 19 66 39 40 27ZM19 54L40 38 61 54 40 46ZM27 67L40 57 53 67 40 64Z" fill="#ffb020" fill-opacity=".14"/>
+  <path d="M14 40L15 45 40 26 65 45 66 40M19 55L20 60 40 45 60 60 61 55M27 67L29 71 40 63 51 71 53 67M11 51L19 64M69 51L61 64" stroke="#ffb020" stroke-width="1.2" opacity=".74"/>
+  <g style="filter:drop-shadow(0 0 1.3px #ffb020) drop-shadow(0 0 2.7px #ffb020)">
+    <path d="M14 39L40 19 66 39M19 54L40 38 61 54M27 67L40 57 53 67" stroke="#ffb020" stroke-width="3.2"/>
+    <path d="M14 39L40 19 66 39M19 54L40 38 61 54M27 67L40 57 53 67" stroke="#f1ffff" stroke-width="1.2" opacity=".66"/>
+    <path data-flow="1" stroke-dasharray="6 20" d="M14 39L40 19M66 39L40 19M19 54L40 38M61 54L40 38M27 67L40 57M53 67L40 57" stroke="#ffffff" stroke-width="2.2"/>
+    <path d="M40 9V13M40 29V32M40 47V51" stroke="#fff8cf" stroke-width="2"/>
+  </g>
+  <g stroke="#fff1cb" stroke-width="1.2">
+    <line x1="52" y1="31" x2="54" y2="29"/>
+    <line x1="56" y1="34" x2="58" y2="32"/>
+    <line x1="60" y1="37" x2="62" y2="35"/>
   </g>
 </svg>

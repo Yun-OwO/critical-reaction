@@ -1,17 +1,22 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 88" stroke-linejoin="bevel">
-  <title>最终决战 · 临界破裂</title>
-  <path d="M6 32 18 13 32 8V28L24 34 21 41H5ZM46 8 60 13 72 32 73 41H57L54 34 46 28ZM11 59 28 49 39 54 50 49 67 59 55 73 39 78 23 73Z" transform="translate(2 5)" fill="#03070a" fill-opacity=".85"/>
-  <path d="M6 32 18 13 32 8V28L24 34 21 41H5ZM46 8 60 13 72 32 73 41H57L54 34 46 28ZM11 59 28 49 39 54 50 49 67 59 55 73 39 78 23 73Z" transform="translate(1 3)" fill="#ff2200" fill-opacity=".42"/>
-  <path d="M6 32 18 13 32 8V28L24 34 21 41H5ZM46 8 60 13 72 32 73 41H57L54 34 46 28ZM11 59 28 49 39 54 50 49 67 59 55 73 39 78 23 73Z" fill="#091015" stroke="#ff2200" stroke-width="3.2"/>
-  <path d="M9 32 20 16 29 13V26L22 31 19 38H8ZM49 13 58 16 69 32 70 38H59L56 31 49 26ZM16 60 28 53 39 58 50 53 62 60 53 70 39 74 25 70Z" fill="#f1f4ee"/>
-  <path d="M9 33 29 20V26L22 31 19 38H8ZM49 21 70 34V38H59L56 31 49 26ZM16 60 39 67 62 60 53 70 39 74 25 70Z" fill="#66808a" fill-opacity=".69"/>
-  <path d="M8 28 19 32 17 36 6 32ZM70 28 59 32 61 36 72 32ZM36 63H42V77H36Z" fill="#091015"/>
-  <path d="M33 33H45L51 44 39 51 27 44ZM36 7H42V26H36ZM7 52 10 46 23 44 24 48ZM71 52 68 46 55 44 54 48Z" fill="#ff2200"/>
-  <path d="M35 38H43L39 46ZM11 29 20 16 29 13 21 20ZM49 13 58 16 65 27 56 19Z" fill="#ffffff"/>
-  <path d="M5 24 13 11H17M73 24 65 11H61M16 72 23 78H29M62 72 55 78H49" fill="none" stroke="#ff2200" stroke-width="2.4"/>
-  <g stroke="#f4ffff" stroke-width="1.2">
-    <line x1="26" y1="63" x2="25" y2="67"/>
-    <line x1="30" y1="64" x2="29" y2="68"/>
-    <line x1="34" y1="65" x2="33" y2="69"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 88" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <title>最终决战 · 临界裂变</title>
+  <ellipse cx="40" cy="77" rx="19" ry="3" fill="#020913" opacity=".8" style="filter:blur(2px)"/>
+  <ellipse cx="40" cy="75" rx="12" ry="1.7" fill="#ff2200" opacity=".4" style="filter:blur(1.7px)"/>
+  <g stroke="#ff2200" stroke-width="3.2" opacity=".32" transform="translate(1 4)">
+    <path d="M23 39L38 13M44 16L58 40M63 51L71 67H49M32 67H10L18 51"/>
+  </g>
+  <path d="M10 67L40 13 71 67 40 58 22 60ZM40 13L35 25 60 57Z" fill="#ff2200" fill-opacity=".14"/>
+  <path d="M13 68L17 72H32M51 72H68L71 67M25 43L40 20 55 43M19 58L26 47M58 48L64 58M40 62V74" stroke="#ff2200" stroke-width="1.2" opacity=".74"/>
+  <g style="filter:drop-shadow(0 0 1.3px #ff2200) drop-shadow(0 0 2.7px #ff2200)">
+    <path d="M23 39L38 13M44 16L58 40M63 51L71 67H49M32 67H10L18 51" stroke="#ff2200" stroke-width="3.2"/>
+    <path d="M23 39L38 13M44 16L58 40M63 51L71 67H49M32 67H10L18 51" stroke="#f1ffff" stroke-width="1.2" opacity=".66"/>
+    <path data-flow="1" stroke-dasharray="6 24" d="M23 39L38 13M44 16L58 40M63 51L71 67H49M32 67H10L18 51" stroke="#ffffff" stroke-width="2.2"/>
+    <path d="M40 31L42 41 54 44 42 47 40 58 38 47 26 44 38 41Z" fill="#ff7044" stroke="#fff5da" stroke-width="1.4"/>
+  </g>
+  <path d="M40 35V53M30 44H50" stroke="#fff8e4" stroke-width="1.4"/>
+  <g stroke="#ffbe9e" stroke-width="1.2">
+    <line x1="55" y1="60" x2="58" y2="58"/>
+    <line x1="57" y1="64" x2="60" y2="62"/>
+    <line x1="59" y1="68" x2="62" y2="66"/>
   </g>
 </svg>

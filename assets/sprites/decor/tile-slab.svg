@@ -1,12 +1,18 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <!-- Split safety cover. Bright edges stay on the upper surface. -->
-  <path fill="#070b11" d="M2 32 27 9H37L62 32V38L36 56H28L2 38Z"/>
-  <path fill="#39414c" d="M2 31 27 9H37L62 31 35 50H29Z"/>
-  <path fill="#78858e" d="M3 31 27 10H36L43 16 15 39Z"/>
-  <path fill="#10151d" d="M9 31 32 13 55 31 32 47Z"/>
-  <path fill="#bdcbd0" d="M10 31 32 14 43 23 38 27 32 22 17 35Z"/>
-  <path fill="#252f39" d="M31 25 46 36 33 45 18 35Z"/>
-  <path fill="none" stroke="#b4cbd0" stroke-width="1.5" d="M3 31 28 10H36M41 15 59 31 48 39M26 51 30 54H35L44 48"/>
-  <path stroke="#67ecfd" stroke-width="2.4" d="M23 35 32 28M35 26 41 21"/>
-  <path stroke="#89959e" stroke-width="2" d="M32 39V44M37 35V40M42 31V36"/>
+  <defs>
+    <filter id="bounce" filterUnits="userSpaceOnUse" x="0" y="0" width="64" height="64"><feGaussianBlur stdDeviation="2.6"/></filter>
+    <path id="tube" d="M11 28 26 18M32 34 51 33"/>
+  </defs>
+  <path filter="url(#bounce)" fill="#02060b" d="M5 36 31 19 59 37 33 57Z"/>
+  <path fill="#15202b" fill-opacity=".82" d="M3 31 31 12 61 31V36L33 58 3 36Z"/>
+  <path fill="#3e515f" fill-opacity=".54" d="M3 31 31 12 27 34 14 42Z"/>
+  <path fill="#304353" fill-opacity=".42" d="M31 12 61 31 27 34Z"/>
+  <path fill="#1b232b" fill-opacity=".6" d="M27 34 61 31 33 53 14 42Z"/>
+  <g fill="none">
+    <path stroke="#35434c" stroke-width="1.2" d="M3 31 31 12 61 31 33 53ZM31 12 27 34 14 42M27 34 61 31"/>
+    <use href="#tube" stroke="#060b11" stroke-width="3.4"/>
+    <use href="#tube" stroke="#3cd3ee" stroke-width="3.4" opacity=".55" filter="url(#bounce)"/>
+    <use href="#tube" stroke="#75bfd1" stroke-width="1.2" opacity=".76"/>
+    <path stroke="#38464f" stroke-width="1.2" d="M19 44 32 49 47 39M34 18 49 27"/>
+  </g>
 </svg>

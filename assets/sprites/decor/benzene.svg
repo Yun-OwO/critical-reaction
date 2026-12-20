@@ -1,16 +1,30 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <!-- Open six-port bus. The three short inner traces are the alternate bonds. -->
-  <path fill="#07131e" fill-rule="evenodd" stroke="#94a3b8" stroke-width="2.6" d="M27 6H38L58 18V47L37 60H27L7 48V18ZM31 19 18 27V38L31 46 44 38V27Z"/>
-  <path fill="#246679" fill-opacity="0.85" d="M53 17 58 20V47L37 60H27L7 48V41L30 55 53 42Z"/>
-  <path fill="#fff" fill-rule="evenodd" d="M27 3H35L55 15V44L35 56H27L5 43V16ZM31 13 13 23V37L31 47 47 37V22Z"/>
-  <path fill="#07131e" d="M26 6H36V11H26ZM8 19H13V24H8ZM8 35H13V40H8ZM27 48H35V53H27ZM48 35H53V40H48ZM48 17H53V22H48Z"/>
-  <path fill="none" stroke="#67e8f9" stroke-width="3" d="M17 24 28 18M43 25V35M17 36 28 42"/>
-  <path fill="#34eafa" d="M2 26H15V33H2ZM32 48 45 40 50 44 37 52Z"/>
-  <path fill="#07131e" d="M5 28H12V31H5ZM45 25H57V32H45Z"/>
-  <g stroke="#fff" stroke-width="1.2">
-    <line x1="46" y1="31" x2="49" y2="26"/>
-    <line x1="49" y1="31" x2="52" y2="26"/>
-    <line x1="52" y1="31" x2="55" y2="26"/>
+  <!-- Three aromatic bonds. Offset beams preserve the light spill at 64px. -->
+  <defs>
+    <path id="ring" d="M8 20 29 8 52 17 56 39 35 52 12 43Z"/>
+    <path id="bonds" d="M19 24 29 18M44 26 46 35M23 39 33 43"/>
+  </defs>
+  <ellipse cx="34" cy="56" rx="19" ry="6" fill="#030714" opacity=".15"/>
+  <ellipse cx="34" cy="56" rx="14" ry="3" fill="#030714" opacity=".35"/>
+  <use href="#ring" x="3" y="7" fill="none" stroke="#94a3b8" stroke-width="2.6" opacity=".45"/>
+  <path fill="#59deff" fill-opacity=".2" d="M12 43 35 52 56 39 59 46 38 59 15 50Z"/>
+  <path fill="none" stroke="#4995af" stroke-width="1.4" d="M8 20 11 27M52 17 55 24M35 52 38 59M12 43 15 50"/>
+  <g stroke="#22eaff" fill="none" stroke-width="3.4" opacity=".17" stroke-linejoin="round">
+    <use href="#ring" transform="translate(-4 -4) scale(1.125)"/>
+    <use href="#ring" transform="translate(4 4) scale(.875)"/>
+    <use href="#bonds" transform="translate(-3 -3) scale(1.094)"/>
+    <use href="#bonds" transform="translate(3 3) scale(.906)"/>
   </g>
-  <path fill="#fff" d="M3 9H10V11H5V16H3ZM54 54H59V49H61V56H54Z"/>
+  <use href="#ring" stroke="#67e8f9" stroke-width="3.2" fill="#4ba4fa" fill-opacity=".1"/>
+  <use href="#ring" stroke="#edffff" stroke-width="1.2" fill="none"/>
+  <path fill="none" stroke="#447484" stroke-width="1.4" d="M17 25 30 17 45 23 48 36 35 44 20 38Z"/>
+  <use href="#bonds" stroke="#69f8ff" stroke-width="3.2" fill="none"/>
+  <use href="#bonds" stroke="#ffffff" stroke-width="1.4" fill="none"/>
+  <path fill="#ffffff" d="M49 18 52 15 55 18 52 21Z"/>
+  <g stroke="#a9c2ce" stroke-width="1.2">
+    <line x1="19" y1="18" x2="22" y2="24"/>
+    <line x1="23" y1="16" x2="26" y2="21"/>
+    <line x1="27" y1="14" x2="30" y2="19"/>
+  </g>
+  <path fill="none" stroke="#8ba5b2" stroke-width="1.4" d="M4 35V42M46 56 51 53"/>
 </svg>

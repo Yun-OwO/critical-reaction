@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>临界反应 · 光场样稿</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#040910;color:#ddf0fa;font:15px system-ui,sans-serif;display:grid;align-content:center;min-height:100svh}header,main,footer{margin:0 auto;width:min(94vw,1500px)}header,footer{display:flex;align-items:center;gap:12px;padding:2vh 0}header{border-bottom:1px solid #284151}h1{font-size:clamp(16px,1.8vw,26px);font-weight:550;letter-spacing:.14em;margin:0 auto 0 0}main{display:grid;grid-template-columns:repeat(3,1fr)}figure{margin:0;text-align:center;min-width:0}svg{display:block;width:100%;height:auto}button{background:#10222f;border:1px solid #39576b;color:inherit;padding:.6em 1.2em;cursor:pointer;font:inherit}button:hover,button:focus-visible{border-color:#57e4f8;color:#77faff}figcaption{letter-spacing:.16em;font-size:clamp(14px,1.5vw,22px)}small{display:block;color:#86a8b8;font:12px monospace;letter-spacing:.12em;margin:8px 0 2vh}footer{border-top:1px solid #284151;color:#a7bfcb;font:12px monospace}input{flex:1;accent-color:#58e9fe}body.field{background-color:#101d29;background-image:linear-gradient(26.56deg,#7ec1d318 1px,transparent 1px),linear-gradient(-26.56deg,#7ec1d318 1px,transparent 1px);background-size:96px 48px;background-position:center}body.small svg{scale:var(--ratio)}@media(max-height:520px){header,footer{padding:5px 0}svg{height:60vh}small{display:none}figcaption{padding:4px}}
+</style>
+<header><h1>临界反应　/　光场样稿</h1><button id="size">实战尺寸</button><button id="field">切换背景</button></header>
+<main></main><footer><button id="play">暂停</button><input id="time" aria-label="动画进度" type="range" min="0" max="8000" step="1" value="0"><output></output></footer>
+<script>
+const $=q=>document.querySelector(q), TAU=Math.PI*2, {cos,sin}=Math;
+const samples=[['氢核','01　/　约束轨道','#34efff',90],['游离基','02　/　相位追击','#ff622c',52],['电解领主','03　/　双极场','#48afff',220]];
+// Sample each curve in projected space. Separate near and far halves so the core
+// occludes the rear beam, while the near beam crosses the core.
+function curve(point,n=72,a=0,b=1){return Array.from({length:n+1},(_,i)=>point(a+(b-a)*i/n).map(v=>v.toFixed(2)).join(',')).join(' ')}
+const line=(d,c,w=1,o=1,fill='none')=>`<path d="M${d}" stroke="${c}" stroke-width="${w}" opacity="${o}" fill="${fill}"/>`;
+const dot=(x,y,r,c,o=1)=>`<circle cx="${x}" cy="${y}" r="${r}" fill="${c}" opacity="${o}"/>`;
+const rotate=(x,y,a)=>[x*cos(a)-y*sin(a),x*sin(a)+y*cos(a)];
+const arc=(r,a,b)=>curve(t=>[r*cos(t),r*sin(t)],48,a,b);
+function frame(i,t,c){
+ let back='',front='',core=''; const white='#f4ffff',gold='#ffd77d';
+ const tube=(d,col=c,w=2)=>line(d,col,w*2.7,.22)+line(d,col,w)+line(d,white,w*.42,.97);
+ const spark=(x,y,col)=>dot(x,y,6,col,.24)+dot(x,y,3.8,col)+dot(x,y,2.1,white)+line(`${x-11} ${y}h22`,col,.65);
+ if(i===0){
+   for(let j=0;j<3;j++){
+     const angle=-.49+j*2.02+.14*sin(t+j),col=j===1?gold:c;
+     const orbit=u=>rotate(144*cos(u), (40+12*sin(t+j))*sin(u),angle);
+     const phase=t*(j+2)+j*2.4;
+     back+=line(curve(orbit,64,Math.PI,TAU),col,1.4,.42);
+     front+=line(curve(orbit,64,0,Math.PI),col,1.25,.84);
+     for(let k=0;k<12;k++){
+       const u=phase-k*.047,d=line(curve(orbit,5,u-.05,u),col,2.6,.98-k*.074);
+       if(sin(u)>0)front+=d;else back+=d;
+     }
+     const pt=spark(...orbit(phase),col);if(sin(phase)>0)front+=pt;else back+=pt;
+   }
+   for(let j=0;j<7;j++){
+     const a=t+j*TAU/7;
+     core+=line(arc(83,a,a+.54),c,1,.6)+line(arc(88,a,a+.08),white,2,.75);
+   }
+   const s=39+3*sin(t*3),square=(z)=>[[-s,-s],[s,-s],[s,s],[-s,s],[-s,-s]].map(([x,y])=>rotate(x,y*.84+z,-.22+.16*sin(t)));
+   const far=square(16),near=square(-6);
+   core+=line(far.join(' '),c,1.2,.5,'#1064ad39');
+   near.slice(0,4).forEach((p,k)=>core+=line(`${p} ${far[k]}`,c,1.5));
+   core+=line(near.join(' '),c,1,1,'#0e476960')+tube(near.join(' '),c,2.7);
+   core+=spark(0,0,gold)+line('0 -16V16',gold,1.2);
+   front+=tube('-11 -114 0 -131 11 -114',c,2.6);
+ }else if(i===1){
+   const triangle=(s,y,x=0)=>`${x} ${y-s} ${x+.86*s} ${y+s*.52} ${x-.86*s} ${y+s*.52}Z`;
+   const beat=(1+sin(4*t))/2;
+   for(let j=4;j>0;j--){const y=12+j*(9+beat*6);back+=line(triangle(115-j*10,y),c,1.7,.66-j*.13,'#ff432017')}
+   for(let k of [-1,1]){
+     const a=k*(.4+beat*.08)-Math.PI/2;
+     front+=line(arc(144,a-.18,a+.18),gold,1.4,.8);
+     const edge=u=>[k*99*u,-115+188*u];
+     front+=tube(curve(edge,2,0,.42),c,3.1)+tube(curve(edge,2,.54,1),c,2.1);
+     front+=tube(`${99*k} 73 ${42*k} 73`,gold,2.3);
+     const m=(t*4/TAU)%1;front+=spark(...edge(1-m),gold);
+     back+=line(`${k*99} 73 ${k*73} ${100+beat*13}`,c,1.3,.7);
+   }
+   core+=line(triangle(94,2),c,1,.85,'#ff62301c');
+   core+=tube(`-25 ${23+beat*9} 0 ${-28-beat*23} 25 ${23+beat*9}`,gold,2.2);
+   core+=spark(0,5-16*beat,white);
+   for(let j=0;j<5;j++)front+=line(`${j*8-16} 76v${6+10*(j===2)}`,c,1.6,.85);
+ }else{
+   const warm='#ff517d',span=87+8*cos(2*t);
+   for(let side of [-1,1]){
+     const col=side<0?c:warm;
+     for(let j=0;j<3;j++){
+       const end=u=>[side*(span+j*16)+(24-j*5)*cos(u), (105-j*14)*sin(u)];
+       back+=line(curve(end,90,0,TAU),col,1.4,1-.28*j,j?'none':col+'19');
+       front+=tube(curve(end,36,t*side+j,t*side+j+1.9),col,2.4-j*.4);
+     }
+     core+=spark(side*span,0,col);
+     front+=tube(`${side*146-8} 0h16`,col,2);if(side>0)front+=tube('146 -8v16',col,2);
+   }
+   for(let j=0;j<16;j++){
+     const a=j*TAU/16+t, depth=cos(a), col=depth>.1?'#8cdcff':'#ad80ff';
+     const field=u=>[(u-.5)*span*2+depth*18*sin(Math.PI*u),sin(a)*(34+95*sin(Math.PI*u))];
+     const wire=line(curve(field,44),col,depth>0?1.12:.9,.5+.28*depth);
+     const q=(t*2/TAU+j*.239)%1,particle=dot(...field(q),1.6+depth*.7,white,.7+depth*.26);
+     if(depth>0)front+=wire+particle;else back+=wire+particle;
+   }
+   const arcLine=u=>[span*(2*u-1),sin(Math.PI*u)*(7*sin(15*u+t*4)+3*sin(47*u-8*t))];
+   core+=tube(curve(arcLine), '#c9aaff',2.4)+spark(...arcLine(.5),white);
+   for(let j=0;j<4;j++)front+=line(arc(155,t+j*Math.PI/2,t+j*Math.PI/2+.63),j%2?c:warm,1.3,.86);
+ }
+ return back+core+front;
+}
+const views=samples.map(([name,tag,c,px],i)=>{
+ const fig=document.createElement('figure');$('main').append(fig);
+ fig.innerHTML=`<svg viewBox="-200 -200 400 400" aria-label="${name}" stroke-linejoin="round" stroke-linecap="round">
+ <defs><filter id="b${i}" x="-45%" y="-45%" width="190%" height="190%" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="8"/></filter>
+ <filter id="n${i}" x="-25%" y="-25%" width="150%" height="150%" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="2.6"/></filter>
+ <g id="art${i}"></g></defs>
+ <ellipse cy="133" rx="103" ry="16" fill="#000" opacity=".88" filter="url(#b${i})"/>
+ <ellipse cy="127" rx="59" ry="5" fill="${c}" opacity=".22" filter="url(#b${i})"/>
+ <g class="float"><use href="#art${i}" filter="url(#b${i})" opacity=".95"/><use href="#art${i}" filter="url(#n${i})" opacity=".85"/><use href="#art${i}"/></g></svg><figcaption>${name}<small>${tag}</small></figcaption>`;
+ return {fig,c,px,art:fig.querySelector('defs g'),group:fig.querySelector('.float')};
+});
+function scale(){for(const {fig,px} of views){const box=fig.querySelector('svg');fig.style.setProperty('--ratio',px/Math.min(box.offsetWidth,box.offsetHeight))}}
+window.addEventListener('resize',scale);scale();
+function draw(ms){const t=ms/8000*TAU;views.forEach(({art,c,group},i)=>{art.innerHTML=frame(i,t,c);group.setAttribute('transform',`translate(0 ${-8+6*sin(2*t+i)}) rotate(${i===2?-12+5*sin(t):i===1?12*sin(t):0})`)});$('#time').value=ms;$('output').textContent=(ms/1000).toFixed(2)+' s'}
+let playing=false,origin=0,request;
+function loop(now){draw((now-origin)%8000);request=requestAnimationFrame(loop)}
+function play(on){cancelAnimationFrame(request);playing=on;$('#play').textContent=on?'暂停':'播放';if(on){origin=performance.now()-Number($('#time').value);request=requestAnimationFrame(loop)}}
+$('#play').onclick=()=>play(!playing);$('#time').oninput=e=>{play(false);draw(Number(e.target.value))};
+$('#field').onclick=()=>document.body.classList.toggle('field');$('#size').onclick=e=>{e.target.textContent=document.body.classList.toggle('small')?'放大查看':'实战尺寸'};
+draw(0);play(!matchMedia('(prefers-reduced-motion: reduce)').matches);
+</script></html>

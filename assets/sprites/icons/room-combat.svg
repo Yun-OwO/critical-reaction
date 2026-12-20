@@ -1,17 +1,22 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 88" stroke-linejoin="bevel">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 88" fill="none" stroke-linecap="round" stroke-linejoin="round">
   <title>战斗 · 对冲交火</title>
-  <path d="M6 19H20L36 35V49L20 65H6V53L17 42 6 31ZM72 19H58L42 35V49L58 65H72V53L61 42 72 31Z" transform="translate(2 5)" fill="#03070a" fill-opacity=".85"/>
-  <path d="M6 19H20L36 35V49L20 65H6V53L17 42 6 31ZM72 19H58L42 35V49L58 65H72V53L61 42 72 31Z" transform="translate(1 3)" fill="#ff6a7e" fill-opacity=".42"/>
-  <path d="M6 19H20L36 35V49L20 65H6V53L17 42 6 31ZM72 19H58L42 35V49L58 65H72V53L61 42 72 31Z" fill="#091015" stroke="#ff6a7e" stroke-width="3.2"/>
-  <path d="M9 22H19L33 36V48L19 62H9V54L21 42 9 30ZM69 22H59L45 36V48L59 62H69V54L57 42 69 30Z" fill="#f1f4ee"/>
-  <path d="M9 62 29 42H33V48L19 62ZM45 42H49L69 62H59L45 48Z" fill="#66808a" fill-opacity=".69"/>
-  <path d="M9 26 25 42 9 58V54L21 42 9 30ZM69 26 53 42 69 58V54L57 42 69 30Z" fill="#091015"/>
-  <path d="M32 42 39 35 46 42 39 49ZM36 17H42V28H36ZM36 56H42V67H36Z" fill="#ff6a7e"/>
-  <path d="M9 22H19L33 36 18 26H13ZM69 22H59L45 36 60 26H65Z" fill="#ffffff"/>
-  <path d="M7 15V10H21M71 69V74H57M38 10H42M36 74H40" fill="none" stroke="#ff6a7e" stroke-width="2.4"/>
-  <g stroke="#f4ffff" stroke-width="1.2">
-    <line x1="19" y1="56" x2="23" y2="56"/>
-    <line x1="22" y1="53" x2="26" y2="53"/>
-    <line x1="25" y1="50" x2="29" y2="50"/>
+  <ellipse cx="40" cy="77" rx="19" ry="3" fill="#020913" opacity=".8" style="filter:blur(2px)"/>
+  <ellipse cx="40" cy="75" rx="12" ry="1.7" fill="#ff6a7e" opacity=".4" style="filter:blur(1.7px)"/>
+  <g stroke="#ff6a7e" stroke-width="3.2" opacity=".32" transform="translate(1 4)">
+    <path d="M15 20L33 38M65 20L47 38M15 68L33 50M65 68L47 50"/>
+  </g>
+  <path d="M15 20L34 38 25 36ZM65 20L47 38 55 36ZM15 68L33 50 24 53ZM65 68L47 50 56 53Z" fill="#ff6a7e" fill-opacity=".14"/>
+  <path d="M22 18L36 32M58 18L44 32M22 70L36 56M58 70L44 56M10 44H21M59 44H70" stroke="#ff6a7e" stroke-width="1.2" opacity=".74"/>
+  <g style="filter:drop-shadow(0 0 1.3px #ff6a7e) drop-shadow(0 0 2.7px #ff6a7e)">
+    <path d="M15 20L33 38M65 20L47 38M15 68L33 50M65 68L47 50" stroke="#ff6a7e" stroke-width="3.2"/>
+    <path d="M15 20L33 38M65 20L47 38M15 68L33 50M65 68L47 50" stroke="#f1ffff" stroke-width="1.2" opacity=".66"/>
+    <path data-flow="1" stroke-dasharray="5 17" d="M15 20L33 38M65 20L47 38M15 68L33 50M65 68L47 50" stroke="#ffffff" stroke-width="2.2"/>
+    <path d="M40 34L42 42 51 44 42 46 40 54 38 46 29 44 38 42Z" fill="#fff1df"/>
+  </g>
+  <path d="M20 32Q12 44 20 56M60 32Q68 44 60 56" stroke="#ffbfc7" stroke-width="1.2" stroke-dasharray="1 4"/>
+  <g stroke="#ffe8ea" stroke-width="1.2">
+    <line x1="24" y1="25" x2="26" y2="23"/>
+    <line x1="28" y1="29" x2="30" y2="27"/>
+    <line x1="54" y1="59" x2="56" y2="57"/>
   </g>
 </svg>

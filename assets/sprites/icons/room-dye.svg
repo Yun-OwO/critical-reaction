@@ -1,19 +1,25 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 88" stroke-linejoin="bevel">
-  <title>染料 · 分色光栅</title>
-  <path d="M6 52 29 13H47L24 52ZM19 63 42 24H60L37 63ZM32 74 55 35H73L50 74Z" transform="translate(2 5)" fill="#03070a" fill-opacity=".85"/>
-  <path d="M6 52 29 13H47L24 52ZM19 63 42 24H60L37 63ZM32 74 55 35H73L50 74Z" transform="translate(1 3)" fill="#c084fc" fill-opacity=".42"/>
-  <path d="M6 52 29 13H47L24 52ZM19 63 42 24H60L37 63ZM32 74 55 35H73L50 74Z" fill="#091015" stroke="#c084fc" stroke-width="3"/>
-  <path d="M12 49 31 16H41L22 49ZM25 60 44 27H54L35 60ZM38 71 57 38H67L48 71Z" fill="#f1f4ee"/>
-  <path d="M34 16H41L22 49H18ZM47 27H54L35 60H31ZM60 38H67L48 71H44Z" fill="#66808a" fill-opacity=".69"/>
-  <path d="M7 43H29L27 47H7ZM20 54H42L40 58H20ZM33 65H55L53 69H33Z" fill="#091015"/>
-  <path d="M25 53 40 28H53L38 53Z" fill="#c084fc"/>
-  <path d="M12 49 31 16H35L16 49ZM25 60 44 27H48L29 60ZM38 71 57 38H61L42 71Z" fill="#ffffff"/>
-  <path d="M7 31V20H16M59 68H70V57M54 14H66V26M11 61V74H24" fill="none" stroke="#c084fc" stroke-width="2.4"/>
-  <g stroke="#f4ffff" stroke-width="1.2">
-    <line x1="57" y1="19" x2="59" y2="24"/>
-    <line x1="61" y1="19" x2="63" y2="24"/>
-    <line x1="65" y1="19" x2="67" y2="24"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 88" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <title>染料 · 三色折射</title>
+  <ellipse cx="40" cy="77" rx="19" ry="3" fill="#020913" opacity=".8" style="filter:blur(2px)"/>
+  <ellipse cx="40" cy="75" rx="12" ry="1.7" fill="#c084fc" opacity=".4" style="filter:blur(1.7px)"/>
+  <g stroke="#c084fc" stroke-width="3" opacity=".32" transform="translate(1 4)">
+    <path d="M29 40L40 18 51 40M53 52L58 62H23L28 52"/>
   </g>
-  <path d="M16 42 31 17H40L25 42Z" fill="#46dfed"/>
-  <path d="M42 64 57 39H66L51 64Z" fill="#ffcc52"/>
+  <path d="M23 62L40 18 59 62ZM40 18L46 21 63 62 58 62Z" fill="#c084fc" fill-opacity=".14"/>
+  <path d="M41 21L46 23 54 40M23 62L27 67H60L62 64M32 38L40 24" stroke="#c084fc" stroke-width="1.2" opacity=".74"/>
+  <g style="filter:drop-shadow(0 0 1.3px #c084fc) drop-shadow(0 0 2.7px #c084fc)">
+    <path d="M29 40L40 18 51 40M53 52L58 62H23L28 52" stroke="#c084fc" stroke-width="3"/>
+    <path d="M29 40L40 18 51 40M53 52L58 62H23L28 52" stroke="#f1ffff" stroke-width="1.2" opacity=".66"/>
+    <path data-flow="1" stroke-dasharray="5 14" d="M23 62H58M40 18L29 40M40 18L51 40" stroke="#ffffff" stroke-width="2.2"/>
+    <path d="M10 44H33L42 41 49 44" stroke="#fff5ff" stroke-width="2.2"/>
+  </g>
+  <path d="M49 41L67 30" stroke="#46dfed" stroke-width="2.6" style="filter:drop-shadow(0 0 2px #46dfed)"/>
+  <path d="M51 46H70" stroke="#e9bfff" stroke-width="2.6" style="filter:drop-shadow(0 0 2px #c084fc)"/>
+  <path d="M50 51L68 62" stroke="#ffcc52" stroke-width="2.6" style="filter:drop-shadow(0 0 2px #ffcc52)"/>
+  <circle cx="41" cy="42" r="2.4" fill="#ffffff"/>
+  <g stroke="#edd4ff" stroke-width="1.2">
+    <line x1="43" y1="57" x2="44" y2="59"/>
+    <line x1="47" y1="57" x2="48" y2="59"/>
+    <line x1="51" y1="57" x2="52" y2="59"/>
+  </g>
 </svg>

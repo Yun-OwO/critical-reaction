@@ -1,5 +1,5 @@
 import { ICON_PATHS } from './iconPaths';
-import { ICON_EDGE, ICON_EDGE_WIDTH, ICON_MATERIALS } from './iconPaths';
+import { ICON_LAYERS } from './iconPaths';
 
 /**
  * 内置几何图标纹理（T12 / 规格 R21）
@@ -57,16 +57,21 @@ export function bakeIconTextures(doc: Document, addCanvas: (key: string, canvas:
       const ctx = canvas.getContext('2d');
       if (!ctx) { report.ok = false; report.failed.push(name); continue; }
       ctx.scale(size / 24, size / 24);   // 24 视框 → 目标像素
-      ctx.strokeStyle = ICON_EDGE;
-      ctx.lineWidth = ICON_EDGE_WIDTH;
-      ctx.lineJoin = 'bevel';
-      // Phaser.setTint 在整张纹理上乘色，以白、石墨、浅灰保留三阶明度。
-      for (const [index, d] of paths.entries()) {
-        const path = new Path2D(d);
-        const { tint } = ICON_MATERIALS[index];
-        if (index === 0) ctx.stroke(path);
-        ctx.fillStyle = tint;
-        ctx.fill(path, 'evenodd');
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+      // 只烘焙一次。中灰管壁和白芯都能经 Phaser.setTint 染色，不叠加第二个精灵。
+      const curves = paths.map(d => new Path2D(d));
+      for (const { path, width, alpha, core } of ICON_LAYERS) {
+        ctx.globalAlpha = alpha;
+        const paint = core ? '#ffffff' : '#c4c4c4';
+        if (width) {
+          ctx.strokeStyle = paint;
+          ctx.lineWidth = width;
+          ctx.stroke(curves[path]);
+        } else {
+          ctx.fillStyle = paint;
+          ctx.fill(curves[path]);
+        }
       }
       addCanvas(iconTextureKey(name), canvas);
       report.baked.push(name);

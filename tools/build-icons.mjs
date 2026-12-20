@@ -14,4 +14,4 @@ for (const name of Object.keys(ICON_PATHS)) {
   const svg = iconSvg(name, 24, printSignal(name)).replaceAll('<path ', '\n  <path ').replace('</svg>', '\n</svg>');
   writeFileSync(new URL(`${name}.svg`, dir), `${svg}\n`);
 }
-console.log(`已生成 ${Object.keys(ICON_PATHS).length} 个工业丝印 SVG 图标 → assets/icons/`);
+console.log(`已生成 ${Object.keys(ICON_PATHS).length} 个光管科学符号 SVG 图标 → assets/icons/`);

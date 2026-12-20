@@ -74,7 +74,7 @@ function svgDecls(): { key: string; rel: string; w: number; h: number }[] {
   const decls: { key: string; rel: string; w: number; h: number }[] = [];
   const scene = {
     load: {
-      setPath() {},
+      setPath() {}, spritesheet() {},
       svg(key: string, rel: string, config?: { width?: number; height?: number }) {
         decls.push({ key, rel, w: config?.width ?? Number.NaN, h: config?.height ?? Number.NaN });
       },
@@ -196,7 +196,7 @@ describe('loadGameAssets 可重复调用（场景重建幂等）', () => {
   it('不抛异常', () => {
     const fake = {
       load: {
-        setPath() {},
+        setPath() {}, spritesheet() {},
         svg() {}, image() {}, audio() {}
       }
     };

@@ -1,17 +1,22 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 88" stroke-linejoin="bevel">
-  <title>首领 · 单眼锁定</title>
-  <path d="M6 36 24 16H54L72 36V48L54 68H24L6 48Z" transform="translate(2 5)" fill="#03070a" fill-opacity=".85"/>
-  <path d="M6 36 24 16H54L72 36V48L54 68H24L6 48Z" transform="translate(1 3)" fill="#ff4d6d" fill-opacity=".42"/>
-  <path d="M6 36 24 16H54L72 36V48L54 68H24L6 48Z" fill="#091015" stroke="#ff4d6d" stroke-width="3.2"/>
-  <path d="M9 38 25 20H53L69 38V46L53 64H25L9 46Z" fill="#f1f4ee"/>
-  <path d="M9 42H69V46L53 64H25L9 46Z" fill="#66808a" fill-opacity=".69"/>
-  <path d="M10 42 29 27H49L68 42 49 57H29ZM34 16H44V24H34ZM34 60H44V68H34Z" fill="#091015"/>
-  <path d="M27 38 34 31H44L51 38V46L44 53H34L27 46ZM6 39H18V45H6ZM60 39H72V45H60Z" fill="#ff4d6d"/>
-  <path d="M36 34H42V47H36ZM36 49H42V51H36ZM11 37 26 20H34L26 24Z" fill="#ffffff"/>
-  <path d="M13 21 22 11H32M65 21 56 11H46M39 55V76M6 54 16 65" fill="none" stroke="#ff4d6d" stroke-width="2.4"/>
-  <g stroke="#f4ffff" stroke-width="1.2">
-    <line x1="48" y1="59" x2="51" y2="62"/>
-    <line x1="51" y1="56" x2="54" y2="59"/>
-    <line x1="54" y1="53" x2="57" y2="56"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 88" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <title>首领 · 凝视焦点</title>
+  <ellipse cx="40" cy="77" rx="19" ry="3" fill="#020913" opacity=".8" style="filter:blur(2px)"/>
+  <ellipse cx="40" cy="75" rx="12" ry="1.7" fill="#ff4d6d" opacity=".4" style="filter:blur(1.7px)"/>
+  <g stroke="#ff4d6d" stroke-width="3.2" opacity=".32" transform="translate(1 4)">
+    <path d="M12 43Q24 24 37 25M43 25Q56 24 68 43M68 43Q56 62 43 61M37 61Q24 62 12 43"/>
+  </g>
+  <path d="M12 43Q40 5 68 43Q40 81 12 43Z" fill="#ff4d6d" fill-opacity=".14"/>
+  <path d="M11 49Q40 87 69 49M40 14V19M40 67V71M25 42H30M50 42H55" stroke="#ff4d6d" stroke-width="1.2" opacity=".74"/>
+  <g style="filter:drop-shadow(0 0 1.3px #ff4d6d) drop-shadow(0 0 2.7px #ff4d6d)">
+    <path d="M12 43Q24 24 37 25M43 25Q56 24 68 43M68 43Q56 62 43 61M37 61Q24 62 12 43" stroke="#ff4d6d" stroke-width="3.2"/>
+    <path d="M12 43Q24 24 37 25M43 25Q56 24 68 43M68 43Q56 62 43 61M37 61Q24 62 12 43" stroke="#f1ffff" stroke-width="1.2" opacity=".66"/>
+    <path data-flow="1" stroke-dasharray="7 22" d="M12 43Q24 24 37 25M43 25Q56 24 68 43M68 43Q56 62 43 61M37 61Q24 62 12 43" stroke="#ffffff" stroke-width="2.2"/>
+    <path d="M40 32L43 43 40 54 37 43Z" fill="#ff4d6d" stroke="#ffe0ee" stroke-width="1.4"/>
+  </g>
+  <path d="M32 34A12 12 0 0 0 32 52M48 34A12 12 0 0 1 48 52" stroke="#ffacc3" stroke-width="1.4"/>
+  <g stroke="#ffc2cf" stroke-width="1.2">
+    <line x1="51" y1="32" x2="52" y2="29"/>
+    <line x1="55" y1="35" x2="57" y2="32"/>
+    <line x1="59" y1="38" x2="61" y2="36"/>
   </g>
 </svg>

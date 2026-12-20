@@ -59,14 +59,14 @@ describe('玩家主体：体积感（普通混合下可读）', () => {
     expect(a.total).toBeGreaterThan(1000);
   });
 
-  it('暗面与中间调占多数（体积的来源）', () => {
+  it('光管与阴影共存，避免加白成实心块', () => {
     const volume = (a.dark + a.mid) / a.total;
-    expect(volume, '暗面+中间调占比过低，普通混合下会淡').toBeGreaterThan(0.45);
+    expect(volume).toBeGreaterThan(0.3);
   });
 
-  it('亮面是少数（发光只占小面积）', () => {
+  it('线芯和光晕具备足够高亮覆盖', () => {
     const brightRatio = a.bright / a.total;
-    expect(brightRatio, '亮面过多会回到"荧光符号"的老问题').toBeLessThan(0.4);
+    expect(brightRatio).toBeGreaterThan(0.4);
   });
 
   it('存在明确的暗面（<60 亮度）与中间调（60-140）', () => {
@@ -74,17 +74,12 @@ describe('玩家主体：体积感（普通混合下可读）', () => {
     expect(a.mid, '没有中间调 → 平面没有"面"').toBeGreaterThan(0);
   });
 
-  it('明暗面是**硬边**分割，不用渐变（用户指令 2026-10-16）', () => {
-    // 旧方向是「渐变做明暗过渡」，实测呈现为写实、有填充的体积感，
-    // 与规格 R02（勾线、矢量感）/ R12（明显明暗面）的意图相反。
-    // 新方向：受光面与暗面各自平涂 + 硬边切分，暗面用等距排线交代材质。
+  it('同一主形在双半径光晕之后还保留清晰线芯', () => {
     const svg = readFileSync(resolve(ROOT, 'assets/sprites/actors/hydrogen-core.svg'), 'utf8');
-    expect(svg).not.toContain('linearGradient');
-    expect(svg).not.toContain('radialGradient');
-    // 硬边亮面：一段以中点为端点的圆弧切出，不含控制点以外的平滑过渡
-    expect(svg).toMatch(/A36 36 0 0 0/);
-    // 暗面排线：等距直线
-    expect(svg).toMatch(/<path d="M\d+ \d+H\d+M\d+ \d+H\d+/);
+    expect(new Set([...svg.matchAll(/stdDeviation="([\d.]+)"/g)].map(m=>m[1])).size).toBeGreaterThanOrEqual(2);
+    const layers = svg.match(/<use [^>]+>/g) ?? [];
+    expect(layers.filter(x => x.includes('filter='))).toHaveLength(2);
+    expect(layers.at(-1)).not.toContain('filter=');
   });
 });
 

@@ -1,22 +1,19 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 64">
-  <!-- Expand horizontally before baking: the station compresses 256×64 to 46×46. -->
+  <!-- Fourfold X pre-expansion preserves the folded ribbon at 46x46 display. -->
   <defs>
-    <g id="unit">
-      <path fill="#276175" d="M-8-4 0-10H7L12-5V5L5 12H-4L-8 8Z"/>
-      <path fill="#07131e" stroke="#fff" stroke-width="3" d="M-9-4-4-9H4L9-4V4L4 9H-4L-9 4Z"/>
-      <path fill="#28ecff" d="M-6 1 1-6H5L-5 4ZM-1 6 6-1V3L3 6Z"/>
-    </g>
+    <filter id="haze" filterUnits="userSpaceOnUse" x="0" y="0" width="64" height="64" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="2.4"/></filter>
+    <path id="ribbon" d="M5 38 17 14 30 28 43 8 59 29 47 52 34 38 21 56Z"/>
   </defs>
   <g transform="scale(4 1)">
-    <path fill="none" stroke="#13536b" stroke-width="8" d="M5 53 15 43 33 18 52 42 60 29"/>
-    <path fill="none" stroke="#fff" stroke-width="5" d="M3 51 13 41 31 16 50 40 59 27"/>
-    <path fill="none" stroke="#48f7ff" stroke-width="2" d="M5 55 16 44 32 22 50 46 61 30"/>
-    <path fill="none" stroke="#fff" stroke-width="3" d="M13 38V19L8 14M31 16H45L51 10M50 39V55H33"/>
-    <path fill="#36f3ff" d="M3 7H13V17H3ZM48 5H58V15H48ZM25 50H35V60H25Z"/>
-    <path fill="#091522" d="M6 10H10V14H6ZM51 8H55V12H51ZM28 53H32V57H28Z"/>
-    <use href="#unit" x="13" y="40"/>
-    <use href="#unit" x="31" y="16"/>
-    <use href="#unit" x="50" y="39"/>
-    <path stroke="#07131e" stroke-width="2" d="M18 28 24 32M38 29 43 25"/>
+    <ellipse cx="32" cy="55" rx="22" ry="4" filter="url(#haze)" fill="#010917"/>
+    <use href="#ribbon" stroke="#27ceff" stroke-width="3.4" fill="none" filter="url(#haze)"/>
+    <use href="#ribbon" stroke="#70ecff" stroke-width="2.6" fill="#61d4ff" fill-opacity=".12"/>
+    <use href="#ribbon" stroke="#f2ffff" stroke-width="1.2" fill="none"/>
+    <path fill="#aafcff" fill-opacity=".2" d="M17 14 30 28 21 56 9 44ZM43 8 59 29 47 52Z"/>
+    <path fill="none" stroke="#789aa9" stroke-width="1.4" d="M9 44 21 20 34 34 47 14M13 50 25 26 38 40 51 20M17 54 29 32 42 46 55 25"/>
+    <path fill="none" stroke="#b6d2df" stroke-width="1.4" d="M17 14 21 56M30 28 34 38M43 8 47 52"/>
+    <path fill="none" stroke="#effbff" stroke-width="2" d="M5 38 17 14 25 23M43 8 59 29 54 39"/>
+    <path fill="#f1fbff" d="M28 28 31 26 35 30 32 33Z"/>
+    <path fill="none" stroke="#87a5b2" stroke-width="1.4" d="M5 22 9 14M51 57 57 47"/>
   </g>
 </svg>

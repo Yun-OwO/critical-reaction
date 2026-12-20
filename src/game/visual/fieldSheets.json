@@ -1,0 +1,170 @@
+{
+  "hydrogen-core": {
+    "width": 128,
+    "height": 128,
+    "frames": 64,
+    "cols": 8,
+    "duration": 6400
+  },
+  "acid-drop": {
+    "width": 96,
+    "height": 96,
+    "frames": 16,
+    "cols": 4,
+    "duration": 1400
+  },
+  "boss-chain": {
+    "width": 384,
+    "height": 384,
+    "frames": 16,
+    "cols": 4,
+    "duration": 2100
+  },
+  "boss-electrolysis": {
+    "width": 384,
+    "height": 384,
+    "frames": 25,
+    "cols": 5,
+    "duration": 2400
+  },
+  "boss-oxidation": {
+    "width": 384,
+    "height": 384,
+    "frames": 16,
+    "cols": 4,
+    "duration": 2100
+  },
+  "boss-titration": {
+    "width": 384,
+    "height": 384,
+    "frames": 16,
+    "cols": 4,
+    "duration": 2100
+  },
+  "catalyst": {
+    "width": 96,
+    "height": 96,
+    "frames": 16,
+    "cols": 4,
+    "duration": 1400
+  },
+  "free-radical": {
+    "width": 96,
+    "height": 96,
+    "frames": 32,
+    "cols": 6,
+    "duration": 3000
+  },
+  "monomer": {
+    "width": 96,
+    "height": 96,
+    "frames": 16,
+    "cols": 4,
+    "duration": 1400
+  },
+  "oxidizer": {
+    "width": 96,
+    "height": 96,
+    "frames": 16,
+    "cols": 4,
+    "duration": 1400
+  },
+  "photom": {
+    "width": 96,
+    "height": 96,
+    "frames": 16,
+    "cols": 4,
+    "duration": 1400
+  },
+  "polymer": {
+    "width": 112,
+    "height": 112,
+    "frames": 16,
+    "cols": 4,
+    "duration": 1400
+  },
+  "reducer": {
+    "width": 96,
+    "height": 96,
+    "frames": 16,
+    "cols": 4,
+    "duration": 1400
+  },
+  "boon-pickup": {
+    "width": 96,
+    "height": 96,
+    "frames": 16,
+    "cols": 4,
+    "duration": 1800
+  },
+  "room-boss": {
+    "width": 80,
+    "height": 88,
+    "frames": 16,
+    "cols": 4,
+    "duration": 1800
+  },
+  "room-combat": {
+    "width": 80,
+    "height": 88,
+    "frames": 16,
+    "cols": 4,
+    "duration": 1800
+  },
+  "room-dye": {
+    "width": 80,
+    "height": 88,
+    "frames": 16,
+    "cols": 4,
+    "duration": 1800
+  },
+  "room-elite": {
+    "width": 80,
+    "height": 88,
+    "frames": 16,
+    "cols": 4,
+    "duration": 1800
+  },
+  "room-event": {
+    "width": 80,
+    "height": 88,
+    "frames": 16,
+    "cols": 4,
+    "duration": 1800
+  },
+  "room-extraction": {
+    "width": 80,
+    "height": 88,
+    "frames": 16,
+    "cols": 4,
+    "duration": 1800
+  },
+  "room-finalBoss": {
+    "width": 80,
+    "height": 88,
+    "frames": 16,
+    "cols": 4,
+    "duration": 1800
+  },
+  "room-pool": {
+    "width": 80,
+    "height": 88,
+    "frames": 16,
+    "cols": 4,
+    "duration": 1800
+  },
+  "room-shop": {
+    "width": 80,
+    "height": 88,
+    "frames": 16,
+    "cols": 4,
+    "duration": 1800
+  },
+  "room-treasure": {
+    "width": 80,
+    "height": 88,
+    "frames": 16,
+    "cols": 4,
+    "duration": 1800
+  }
+}

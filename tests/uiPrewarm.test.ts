@@ -152,17 +152,23 @@ describe('HTML UI 动画预热', () => {
  * （挂起会让画布全速渲染，把刚画好的瓦片挤掉：实测首开 183~217ms 而不是 17ms）。
  */
 describe('补热（视口外光栅化预热）', () => {
+  async function waitForPaint(doc: Document) {
+    const win = doc.defaultView as unknown as { __uiPrewarmPaint?: { done: boolean; warmed: number } };
+    await vi.waitFor(() => expect(win.__uiPrewarmPaint?.done).toBe(true));
+    return win.__uiPrewarmPaint;
+  }
+
   it('把容器挪到视口外显示几帧，然后精确复原', async () => {
     const els: Record<string, FakeEl> = { 'gear-panel': fakeEl('gear-panel', { hidden: true }) };
     const el = els['gear-panel'];
     const seen: Array<string | undefined> = [];
-    // 每帧采一次 left：预热过程中应出现过 100vw
-    const sample = (): void => {
-      seen.push((el.style as { left?: string }).left);
-      setTimeout(sample, 0);
-    };
-    sample();
     const doc = fakeDoc(els);
+    const win = doc.defaultView!;
+    const frame = win.requestAnimationFrame.bind(win);
+    win.requestAnimationFrame = cb => frame(time => {
+      seen.push((el.style as { left?: string }).left);
+      cb(time);
+    });
     await prewarmUiAnimations({
       doc,
       paintPassSettleMs: 0,
@@ -172,20 +178,19 @@ describe('补热（视口外光栅化预热）', () => {
       paintPassTargets: ['gear-panel'],
       paintPassFrames: 2
     });
-    await new Promise((r) => setTimeout(r, 30));
+    const stats = await waitForPaint(doc);
     expect(seen).toContain('100vw');
     expect((el.style as { left?: string }).left).toBe('');
     expect(isClosed(el)).toBe(true);
-    const stats = (doc.defaultView as unknown as { __uiPrewarmPaint?: { done: boolean; warmed: number } }).__uiPrewarmPaint;
-    expect(stats?.done).toBe(true);
     expect(stats?.warmed).toBe(1);
   });
 
   it('补热不挂起渲染门控（实测挂起会把瓦片挤掉）', async () => {
     const beginGate = vi.fn();
     const els: Record<string, FakeEl> = { 'gear-panel': fakeEl('gear-panel', { hidden: true }) };
+    const doc = fakeDoc(els);
     await prewarmUiAnimations({
-      doc: fakeDoc(els),
+      doc,
       paintPassSettleMs: 0,
       paintPassPollMs: 0,
       whenReady: () => true,
@@ -195,7 +200,7 @@ describe('补热（视口外光栅化预热）', () => {
       beginGate,
       endGate: vi.fn()
     });
-    await new Promise((r) => setTimeout(r, 30));
+    await waitForPaint(doc);
     // 第一轮预热会调 beginGate 一次；补热默认不再调（paintPassGate=false）
     expect(beginGate).toHaveBeenCalledTimes(1);
   });

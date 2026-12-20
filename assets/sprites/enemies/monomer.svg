@@ -1,23 +1,42 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96">
-  <title>单体 · 三工位复制台</title>
-  <!-- 三向传送臂的滑轨和锁止器。 -->
-  <path d="M33 42 33 15 41 5H62V31L74 38 71 55 89 63 91 81 76 91 52 78 42 78 23 90 5 79 7 60 26 50 23 38Z" fill="#10151d"/>
-  <path d="M38 33 38 15 44 8H57V41L65 56 85 66 85 79 75 85 52 72 38 73 22 84 11 76V63L34 51Z" fill="#323d50"/>
-  <path d="M34 30V15L42 6H59L53 12H43V27ZM8 61 27 51 28 58 16 65 12 75 8 70ZM64 58 87 65 89 77 81 70 69 68Z" fill="#627389"/>
-  <path d="M48 15V37M15 71 35 60M59 61 82 73" fill="none" stroke="#37deff" stroke-width="3"/>
-  <path d="M35 13 42 5H60L56 11H44L40 19 34 23ZM7 62 18 56 24 61 13 68V77L7 74ZM68 56 87 64 89 74 78 65 67 62Z" fill="#e9eff1"/>
-  <path d="M44 16H56V26H44ZM15 69 25 64 31 73 20 79ZM68 69 78 74 72 82 62 76Z" fill="#37deff"/>
-  <path d="M46 17H54V20H46ZM17 69 25 66 26 69 18 72ZM68 70 75 74 73 77 66 73Z" fill="#b8ffff"/>
-  <!-- 空心环形轨道，三块夹爪夹持空腔。 -->
-  <path d="M21 38 47 22 76 37V62L49 79 21 64Z" fill="#10151d"/>
-  <path d="M22 39 47 25 72 38 62 45 46 37 33 45Z" fill="#627389"/>
-  <path d="M23 38 45 25 54 29 32 42 32 50 24 48ZM57 31 73 39 65 44 53 37Z" fill="#e9eff1"/>
-  <path d="M24 48 32 50V58L46 66V75L24 62Z" fill="#98aaba"/>
-  <path d="M52 68 64 57V47L73 42V61L52 75Z" fill="#323d50"/>
-  <path d="M35 47 47 40 61 47 60 57 48 64 35 57Z" fill="#0c638b"/>
-  <path d="M35 46 47 39 61 46V57L55 60V49L47 45 40 49V57L35 55ZM41 59 48 62 53 58V64L48 67 41 64Z" fill="#37deff"/>
-  <path d="M40 50 48 46 55 50V56L48 61 40 56Z" fill="#10151d"/>
-  <path d="M36 46 47 40 57 45M65 55V46L72 42" fill="none" stroke="#b8ffff" stroke-width="2"/>
-  <path d="M25 52 31 55M25 56 31 59M25 60 31 63" fill="none" stroke="#10151d" stroke-width="2"/>
-  <path d="M68 49 73 46V57L68 60Z" fill="#37deff"/>
+  <title>单体 · 三节点复制平面</title>
+  <defs>
+    <filter id="monomer-contact" filterUnits="userSpaceOnUse" x="0" y="0" width="96" height="96" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="2.7"/>
+    </filter>
+    <filter id="monomer-light" filterUnits="userSpaceOnUse" x="0" y="0" width="96" height="96" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="2.7" result="spill"/>
+      <feGaussianBlur in="SourceGraphic" stdDeviation="0.78" result="edge"/>
+      <feMerge>
+        <feMergeNode in="spill"/>
+        <feMergeNode in="edge"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+  <g filter="url(#monomer-contact)">
+    <ellipse cx="48" cy="84" rx="28" ry="5" fill="#020612" fill-opacity=".93"/>
+    <ellipse cx="48" cy="81" rx="16" ry="2" fill="#37deff" fill-opacity=".38"/>
+  </g>
+  <g stroke-linejoin="round" stroke-linecap="round">
+    <!-- 三个离散单元沿开放折线复制，中心保持透明。 -->
+    <path d="M16 35 33 25 43 42 26 52ZM54 19 70 10 80 27 64 36ZM56 66 73 56 83 73 66 83Z" fill="#071321" fill-opacity=".7"/>
+    <path d="M16 35 33 25 43 42 26 52ZM54 19 70 10 80 27 64 36ZM56 66 73 56 83 73 66 83Z" fill="none" stroke="#29405a" stroke-width="1.2"/>
+    <path d="M12 31 29 21 39 38 22 48ZM50 15 66 6 76 23 60 32ZM52 62 69 52 79 69 62 79Z" fill="none" stroke="#37deff" stroke-width="1.4"/>
+    <path d="M29 21 50 15M39 38 52 62M60 32 69 52" fill="none" stroke="#0c638b" stroke-width="1.2" stroke-dasharray="4 4"/>
+    <path d="M12 31 16 35M76 23 80 27M62 79 66 83" fill="none" stroke="#627389" stroke-width="1.2"/>
+    <path d="M24 30H31V37H24ZM60 16H67V23H60ZM62 61H69V68H62Z" fill="#37deff"/>
+    <path d="M25 31H29V33H25ZM61 17H65V19H61" fill="#b8ffff"/>
+    <path d="M22 64 35 59M29 75 42 70" fill="none" stroke="#37deff" stroke-width="1.2" stroke-dasharray="2 4"/>
+    <g fill="none" filter="url(#monomer-light)">
+      <path d="M27 34L63 19L65 64Z" fill="#37deff" fill-opacity=".08"/>
+      <path d="M12 31 29 21M50 15 66 6M52 62 69 52" stroke="#e9ffff" stroke-width="1.2"/>
+      <path d="M27 34L63 19L65 64Z" stroke="#37deff" stroke-width="1.2" opacity=".68"/>
+      <path d="M27 34L63 19L65 64Z" stroke="#37deff" stroke-width="2.4" stroke-dasharray="5 38" data-flow="1"/>
+      <path d="M27 34L63 19L65 64Z" stroke="#bcffff" stroke-width="1.2" stroke-dasharray="5 38" data-flow="1"/>
+      <path d="M27 34L65 64L63 19Z" stroke="#37deff" stroke-width="1.2" opacity=".68"/>
+      <path d="M27 34L65 64L63 19Z" stroke="#37deff" stroke-width="2.4" stroke-dasharray="3 35" data-flow="-2"/>
+      <path d="M27 34L65 64L63 19Z" stroke="#bcffff" stroke-width="1.2" stroke-dasharray="3 35" data-flow="-2"/>
+    </g>
+  </g>
 </svg>

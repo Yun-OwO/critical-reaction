@@ -1,30 +1,44 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96">
-  <title>氧化剂 · 双联臭氧发射架</title>
-  <!-- 斜置横梁中间为测距机，两侧为独立弹仓。 -->
-  <path d="M9 45 16 27 34 22 41 10 63 10 69 24 86 31 88 50 76 53 57 43 43 43 24 52Z" fill="#10151d"/>
-  <path d="M13 42 20 31 40 27 53 16 67 28 83 34 85 44 58 34 38 38Z" fill="#323d50"/>
-  <path d="M16 38 40 32M59 30 80 38" fill="none" stroke="#ff781c" stroke-width="3"/>
-  <path d="M27 27 38 13 42 8H63L69 20 63 45 55 53H36L27 42Z" fill="#10151d"/>
-  <path d="M30 29 39 15H62L65 25 59 43 51 49H38Z" fill="#627389"/>
-  <path d="M28 28 41 11H61L55 21H44L36 31V37L30 36Z" fill="#e9eff1"/>
-  <path d="M55 21 61 11 66 21 63 32 57 28Z" fill="#98aaba"/>
-  <path d="M34 34 43 24H60L57 40 40 43Z" fill="#10151d"/>
-  <path d="M39 34 45 26H56L53 39H42Z" fill="#a83e1a"/>
-  <path d="M39 33 44 28H55L51 36H41Z" fill="#ff781c"/>
-  <path d="M44 30H53L50 33H42Z" fill="#ffe7a8"/>
-  <path d="M42 13H51M40 16H47" fill="none" stroke="#10151d" stroke-width="2"/>
-  <path d="M40 46H53L49 49H41Z" fill="#ff781c"/>
-  <!-- 左侧陶瓷隔热罩与右侧开放式馈弹槽。 -->
-  <path d="M5 49 14 36 32 34 39 46 33 78 24 87 8 83 4 72ZM59 43 75 35 87 40 92 69 87 82 69 86 62 77Z" fill="#10151d"/>
-  <path d="M8 52 20 42 35 45 29 80 15 80ZM63 47 81 40 89 65 84 76 69 79Z" fill="#323d50"/>
-  <path d="M7 49 15 37 29 36 35 43 27 60 20 63 7 60ZM61 45 76 38 84 42 76 49 78 58 65 61Z" fill="#e9eff1"/>
-  <path d="M7 60 20 63 26 61 20 68 7 66Z" fill="#98aaba"/>
-  <path d="M27 60 35 43 34 58 29 68 20 68ZM76 49 84 42 88 61 80 65Z" fill="#627389"/>
-  <path d="M10 50 17 52M9 54 16 56M8 58 15 60" fill="none" stroke="#10151d" stroke-width="2"/>
-  <path d="M15 42 27 40 23 49 13 47ZM80 48 84 46 87 58 83 60Z" fill="#ff781c"/>
-  <path d="M6 66 31 67 27 82 11 81ZM65 63 87 59 89 74 72 82 67 76Z" fill="#10151d"/>
-  <path d="M9 68H28L24 80 12 78ZM68 65 86 62 85 75 72 79Z" fill="#a83e1a"/>
-  <path d="M11 69H26L22 77 13 76ZM70 67 84 64 82 73 73 76Z" fill="#ff781c"/>
-  <path d="M13 70H23L20 73H14ZM73 68 82 66 80 70 74 72Z" fill="#ffe7a8"/>
-  <path d="M11 83 22 85M74 83 85 79" fill="none" stroke="#e9eff1" stroke-width="2"/>
+  <title>氧化剂 · 双狭缝散射</title>
+  <defs>
+    <filter id="oxidizer-contact" filterUnits="userSpaceOnUse" x="0" y="0" width="96" height="96" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="2.7"/>
+    </filter>
+    <filter id="oxidizer-light" filterUnits="userSpaceOnUse" x="0" y="0" width="96" height="96" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="2.7" result="spill"/>
+      <feGaussianBlur in="SourceGraphic" stdDeviation="0.78" result="edge"/>
+      <feMerge>
+        <feMergeNode in="spill"/>
+        <feMergeNode in="edge"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+  <g filter="url(#oxidizer-contact)">
+    <ellipse cx="48" cy="84" rx="28" ry="5" fill="#020612" fill-opacity=".93"/>
+    <ellipse cx="48" cy="81" rx="16" ry="2" fill="#ff781c" fill-opacity=".38"/>
+  </g>
+  <g stroke-linejoin="round" stroke-linecap="round">
+    <!-- 两个平行狭缝分离，右侧散射轨迹留白。 -->
+    <path d="M26 22 36 16 36 77 26 83ZM45 18 55 12 55 73 45 79Z" fill="#071321" fill-opacity=".7"/>
+    <path d="M26 22 36 16V77L26 83ZM45 18 55 12V73L45 79Z" fill="none" stroke="#29405a" stroke-width="1.2"/>
+    <path d="M22 18V78M41 14V74" fill="none" stroke="#a83e1a" stroke-width="1.2" stroke-dasharray="7 4"/>
+    <path d="M22 26V43M22 53V70M41 22V39M41 49V66" fill="none" stroke="#ff781c" stroke-width="2"/>
+    <path d="M22 18 26 22M41 14 45 18M22 78 26 83M41 74 45 79" fill="none" stroke="#627389" stroke-width="1.2"/>
+    <path d="M46 43 83 26M46 46 86 46M46 49 80 70" fill="none" stroke="#ff781c" stroke-width="1.2" stroke-dasharray="4 5"/>
+    <path d="M8 47H17M27 47H37" fill="none" stroke="#ffe7a8" stroke-width="1.4"/>
+    <path d="M19 43H25V50H19ZM38 39H44V46H38Z" fill="#ff781c"/>
+    <path d="M79 23H84V28H79ZM82 43H87V48H82Z" fill="#a83e1a"/>
+    <path d="M77 68H82V73H77Z" fill="#ff781c"/>
+    <g fill="none" filter="url(#oxidizer-light)">
+      <path d="M41 44L83 26Q91 47 80 70Z" fill="#ff781c" fill-opacity=".09"/>
+      <path d="M55 38Q60 46 54 53M67 33Q76 46 65 60M77 28Q89 46 75 66" stroke="#ff9a4a" stroke-width="1.2" opacity=".7"/>
+      <path d="M9 47L22 47L41 44L83 26M9 47L22 47L41 44L86 46M9 47L22 47L41 44L80 70" stroke="#ff781c" stroke-width="1.2" opacity=".68"/>
+      <path d="M9 47L22 47L41 44L83 26M9 47L22 47L41 44L86 46M9 47L22 47L41 44L80 70" stroke="#ff781c" stroke-width="2.4" stroke-dasharray="6 34" data-flow="2"/>
+      <path d="M9 47L22 47L41 44L83 26M9 47L22 47L41 44L86 46M9 47L22 47L41 44L80 70" stroke="#ffefa5" stroke-width="1.2" stroke-dasharray="6 34" data-flow="2"/>
+      <path d="M22 18V43M22 78V53M41 14V39M41 74V49" stroke="#ff781c" stroke-width="1.2" opacity=".68"/>
+      <path d="M22 18V43M22 78V53M41 14V39M41 74V49" stroke="#ff781c" stroke-width="2.4" stroke-dasharray="4 20" data-flow="1"/>
+      <path d="M22 18V43M22 78V53M41 14V39M41 74V49" stroke="#ffefa5" stroke-width="1.2" stroke-dasharray="4 20" data-flow="1"/>
+    </g>
+  </g>
 </svg>

@@ -1,5 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" class="cr-icon" width="24" height="24" viewBox="0 0 24 24" fill="none" fill-rule="evenodd" stroke-linejoin="bevel" aria-hidden="true" focusable="false">
-  <path d="M2 4H8L15 12L8 20H2L9 12ZM11 4H16L23 12L16 20H11L18 12Z" fill="#f5f8fa" stroke="#10161d" stroke-width="1.2" paint-order="stroke fill"/>
-  <path d="M9 12H15L8 20H2ZM18 12H23L16 20H11Z" fill="#35404b"/>
-  <path d="M1 10H5L7 12L5 14H1L3 12Z" fill="#29e8df"/>
+<svg xmlns="http://www.w3.org/2000/svg" class="cr-icon" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+  <path d="M3 7H9L15 12L9 17H3L9 12ZM15 5L22 12L15 19" stroke="#34efff" stroke-width="4.2" opacity="0.075"/>
+  <path d="M3 7H9L15 12L9 17H3L9 12ZM15 5L22 12L15 19" stroke="#34efff" stroke-width="2.9" opacity="0.19"/>
+  <path d="M2 12H5M4 3H9M4 21H9" stroke="#34efff" stroke-width="1.18" opacity="0.86"/>
+  <path d="M3 7H9L15 12L9 17H3L9 12ZM15 5L22 12L15 19" stroke="#34efff" stroke-width="1.85" opacity="1"/>
+  <path d="M3 7H9L15 12L9 17H3L9 12ZM15 5L22 12L15 19" stroke="#f4ffff" stroke-width="0.78" opacity="0.98"/>
+  <path d="M19 11H21.5V13H19Z" stroke="#34efff" stroke-width="1.6" opacity="0.54"/>
+  <path d="M19 11H21.5V13H19Z" fill="#f4ffff" opacity="1"/>
 </svg>

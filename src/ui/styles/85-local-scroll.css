@@ -1,0 +1,79 @@
+/* 工作台的外框只分配空间，不再带着标签、库存和筛选器一起滚动。 */
+#ui-root > .ui-panel > .ui-panel-scroll {
+  overflow: hidden;
+  min-height: 0;
+}
+#ui-root :is(#gear-list-content, #relic-list-content, #weapon-list-content, #dye-workbench-content) {
+  flex: 1 1 0;
+  min-height: 0;
+  min-width: 0;
+}
+
+/* 避免列表滑到尽头后把手势交给外层面板。 */
+#ui-root :is(#settings-content, .gear-grid, .relic-grid, .wp-section, .dye-mix,
+             #status-panel-body, #event-options, #upgrade-cards, #report-panel),
+#save-warning-panel .save-message {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(var(--cr-rgb-accent), var(--cr-a-25)) transparent;
+}
+#settings-panel .ui-tabs, #relic-panel .relic-activebar { flex: none; }
+#settings-panel #settings-content, #gear-panel .gear-grid, #relic-panel .relic-grid {
+  flex: 1 1 0;
+  align-content: start;
+  overflow-x: hidden;
+}
+#gear-panel .gear-grid, #relic-panel .relic-grid {
+  grid-auto-rows: max-content;
+  /* 给焦点框和卡片的角标留空间。 */
+  padding: 6px;
+  margin: -6px;
+}
+#relic-panel .relic-grid::before { inset: 0; }
+#relic-panel .relic-card .relic-effect { overflow: visible; }
+#relic-panel .relic-activebar { flex-wrap: nowrap; overflow-x: auto; }
+#relic-panel .relic-active-tip { flex: none; }
+
+/* 两栏共用顶部样本计数，极矮的窗口只在当前武器内滚动。 */
+#weapon-panel #weapon-list-content {
+  display: grid;
+  grid-template: auto minmax(0, 1fr) / repeat(2, minmax(0, 1fr));
+  align-items: start;
+}
+#weapon-panel .gear-summary { grid-column: 1 / -1; }
+#weapon-panel .wp-section { box-sizing: border-box; max-height: 100%; margin: 0; }
+#weapon-panel .wp-section .ui-tabs .ui-button { padding-inline: 5px; }
+
+/* 光谱只在空间不足时缩短，混色效果可以独立阅读。 */
+#dye-panel .dye-bench { flex: 1 1 0; min-height: 0; }
+#dye-panel .dye-bench .dye-mix { flex: 0 1 auto; }
+
+/* 已有局部滚动的战报保留「继续」贴底，同时固定标题。 */
+#report-panel > .report-title {
+  position: sticky; top: 0; z-index: var(--cr-z-base);
+  background-color: var(--cr-bg-1);
+}
+#save-warning-overlay #save-warning-panel { overflow: hidden; }
+#save-warning-panel .save-message { padding-inline: 18px; }
+#save-warning-panel .save-message > p { display: block; }
+#save-warning-desc { color: var(--cr-text-hi); }
+#save-warning-panel .ui-actions { flex: none; }
+
+@media (max-height: 560px) {
+  #ui-root > .ui-panel > .ui-panel-scroll { padding-block: 6px; }
+  #gear-panel #gear-list-content, #relic-panel #relic-list-content, #weapon-panel #weapon-list-content { gap: 6px; }
+  #ui-root :is(#gear-panel, #weapon-panel) .gear-summary,
+  #relic-panel .relic-activebar { min-height: 30px; padding-block: 0; }
+  #weapon-panel .wp-section { padding: 6px 10px; }
+  #weapon-panel .wp-section > .wp-preview { margin-bottom: 0; }
+  #weapon-panel .wp-head { margin: 0; }
+  #weapon-panel .wp-note, #weapon-panel .wp-stat { margin: 3px 0; }
+  #weapon-panel .ui-tabs { padding-block: 0; }
+  #save-warning-panel .ui-actions { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  #save-warning-panel .ui-actions .ui-button { min-width: 0; padding: 6px; white-space: normal; }
+}
+@media (max-height: 560px) and (min-width: 600px) {
+  #settings-panel #settings-content { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

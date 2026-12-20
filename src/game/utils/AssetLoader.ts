@@ -1,8 +1,14 @@
 import Phaser from 'phaser';
+import { fieldKey, fieldSheets } from '../visual/fieldMotion';
 import { allSfxFiles } from '../data/sfx';
 
 export function loadGameAssets(scene: Phaser.Scene): void {
   scene.load.setPath('assets');
+  for (const [key, sheet] of Object.entries(fieldSheets)) {
+    scene.load.spritesheet(fieldKey(key), `fields/${key}.webp`, {
+      frameWidth: sheet.width, frameHeight: sheet.height, endFrame: sheet.frames - 1
+    });
+  }
   scene.load.svg('hydrogen-core', 'sprites/actors/hydrogen-core.svg', { width: 128, height: 128 });
   scene.load.svg('free-radical', 'sprites/enemies/free-radical.svg', { width: 96, height: 96 });
   scene.load.svg('oxidizer', 'sprites/enemies/oxidizer.svg', { width: 96, height: 96 });

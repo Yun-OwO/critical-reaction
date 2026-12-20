@@ -12,3 +12,6 @@ android/local.properties
 android/.idea/
 android/*.iml
 .playtest/
+
+# 外部风格参考图（第三方截图，仅作本地美术参照，不进公开仓库、也不打进包）
+style_ref/

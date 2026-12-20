@@ -21,3 +21,4 @@ import './50-design-system.css';
 import './60-panels-p1.css';
 import './70-overlays.css';
 import './75-keyword-tooltip.css';
+import './85-local-scroll.css';

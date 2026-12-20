@@ -1,6 +1,6 @@
 import type Phaser from 'phaser';
 
-// Eight cells per period keeps access plates and coolant vents off a visible checkerboard.
+// Eight cells per period keep the light channels sparse, with no checkerboard.
 export const DECK = { key: 'grid-tile', tileW: 96, tileH: 48, period: 8 } as const;
 
 /** Half-open period; the last row/column repeat the clipped cells on the opposite edge. */
@@ -39,46 +39,32 @@ export function paintDeck(ctx: CanvasRenderingContext2D): void {
     ctx.save(); ctx.translate(x, y);
     const u = (x / DECK.tileW + y / DECK.tileH) % DECK.period;
     const v = (DECK.period + y / DECK.tileH - x / DECK.tileW) % DECK.period;
-    const lit = u === 1 || u === 2 || u === 6;
-    face('#090d15b8', -48,0, 0,-24, 48,0, 0,24);
-    face(lit ? '#424d58ab' : '#27313caa', -47,0, 0,-23.5, 47,0, 0,23.5);
-    if (u === 1 || u === 6) {
-      face('#9bb4c422', -46,0, 0,-23, 12,-17, -34,6);
-    }
-    if (seed % 4 === 2) face('#10172035', -44,0, 0,0, 22,11, 0,22);
-    // Long expansion joints. Inset marks stop short of the tangent so a clipped
-    // cell always meets its neighbour on the same subpixel.
-    if (v % 4 === 0) {
-      line('#070b12e0', 3, 0,-22, 44,0);
-      line('#a2bac081', 1, 0,-20, 40,0);
-      if (u % 4 === 0) {
-        for (let k = 0; k < 4; k++) {
-          line('#dbe3e589', 2, 9 + k*6,-15 + k*3, 9 + k*6,-9 + k*3);
-        }
-      } else if (u % 4 === 3) {
-        line('#abc2cc8c', 1, -3,-17, -16,-10.5, -12,-8.5);
-        line('#c4d2d69f', 2.2, 9,-12, 32,-.5);
-      }
-    }
-    if (u % 4 === 0) {
-      line('#070b12d9', 2, -44,0, 0,-22);
-      line('#cbe2f054', 1, -40,0, -4,-18);
+    face('#07101bb8', -48,0, 0,-24, 48,0, 0,24);
+    // Broad, nearly transparent glass facets; recesses read darker than the deck.
+    const glass = ctx.createLinearGradient(-18, -13, 14, 14);
+    glass.addColorStop(0, u % 4 === 1 ? '#35536299' : '#2c405299');
+    glass.addColorStop(1, '#1826368c');
+    face(glass, -47,0, 0,-23.5, 47,0, 0,23.5);
+    if (seed % 4 === 2) face('#0b152125', -44,0, 0,0, 22,11, 0,22);
+    // Sunken rails are parallel to tile edges. A dark inner lip and a single
+    // line reflected on the near wall keep the joints below the playing plane.
+    for (const sign of [-1, 1]) {
+      if ((sign === -1 ? u : v) % 4 !== 0) continue;
+      line('#050d18bd', 3, 0,-22, sign*44,0);
+      line('#5087a166', 1, 0,-20, sign*40,0);
     }
     if (v === 5 && (u === 2 || u === 3)) {
-      // A recessed continuous light, with a much wider, low-intensity spill.
-      face('#4fdde819', -40,-3, -5,-20.5, 41,2.5, 6,20);
-      line('#060910', 7, -21,-10.5, 21,10.5);
-      line('#6be5fa82', 3, -21,-10.5, 21,10.5);
-      line('#dcfeffe6', 1, -21,-10.5, 21,10.5);
-    } else if (u === 5 && v === 2) {
-      // Stencilled alignment target, not a directional arrow or pickup.
-      line('#c5d5dc8c', 1.4, -26,0, -9,-8.5, -3,-5.5);
-      line('#c5d5dc8c', 1.4, 26,0, 9,8.5, 3,5.5);
-      line('#bfcfd89c', 1, -9,0, 9,0);
-      line('#bfcfd89c', 1, 0,-5, 0,5);
+      // Paint the bounce once into the texture; avoid a runtime glow pass.
+      line('#030815db', 8, -20,-10, 20,10);
+      line('#4ea4b454', 1, -20,-6, 16,12);
+      ctx.shadowColor = '#2ac9ffbd';
+      ctx.shadowBlur = 7;
+      line('#2dadcd84', 3.8, -19,-9.5, 19,9.5);
+      ctx.shadowBlur = 2;
+      line('#a2edfd9c', 1, -19,-9.5, 19,9.5);
     } else if (seed % 5 === 0) {
-      line('#0a0e16a6', 2.5, 3,19, 24,8.5);
-      line('#d6dfe36b', 1, 4,20, 25,9.5);
+      line('#060d1699', 2.5, 3,19, 24,8.5);
+      line('#95bfd150', 1, 4,20, 25,9.5);
     }
     ctx.restore();
   }

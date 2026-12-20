@@ -1,17 +1,25 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" stroke-linejoin="bevel">
-  <title>祝福 · 增益注入口</title>
-  <path d="M10 39 18 31H34V15L42 7H60V31H84V50L76 58H60V74L52 82H34V58H10Z" transform="translate(2 5)" fill="#03070a" fill-opacity=".85"/>
-  <path d="M10 39 18 31H34V15L42 7H60V31H84V50L76 58H60V74L52 82H34V58H10Z" transform="translate(1 3)" fill="#67e8f9" fill-opacity=".42"/>
-  <path d="M10 39 18 31H34V15L42 7H60V31H84V50L76 58H60V74L52 82H34V58H10Z" fill="#091015" stroke="#67e8f9" stroke-width="2.2"/>
-  <path d="M15 41 20 36H39V17L44 12H55V36H79V48L74 53H55V72L50 77H39V53H15Z" fill="#f1f4ee"/>
-  <path d="M55 36H79V48L74 53H55V72L50 77H39L45 71V44Z" fill="#66808a" fill-opacity=".69"/>
-  <path d="M12 45H32L28 50H12ZM62 39H82V44H58ZM42 9H47V24L42 29ZM47 64 52 59V80H47Z" fill="#091015"/>
-  <path d="M33 40 45 30H57L45 42H60L38 62 44 48H33Z" fill="#67e8f9"/>
-  <path d="M15 41 20 36H39V17L44 12H55L50 17V32L43 39ZM39 53 44 49V69L39 74Z" fill="#ffffff"/>
-  <path d="M12 26V14H24M70 76H82V64M19 66 28 75M66 14 75 23" fill="none" stroke="#67e8f9" stroke-width="2.4"/>
-  <g stroke="#f4ffff" stroke-width="1.2">
-    <line x1="64" y1="51" x2="67" y2="46"/>
-    <line x1="69" y1="51" x2="72" y2="46"/>
-    <line x1="74" y1="51" x2="77" y2="46"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <title>祝福 · 增益汇聚</title>
+  <ellipse cx="48" cy="87" rx="19" ry="3" fill="#020913" opacity=".8" style="filter:blur(2px)"/>
+  <ellipse cx="48" cy="85" rx="12" ry="1.7" fill="#67e8f9" opacity=".4" style="filter:blur(1.7px)"/>
+  <g stroke="#67e8f9" stroke-width="2.2" opacity=".32" transform="translate(1 4)">
+    <path d="M48 16V33M80 48H63M48 80V63M16 48H33"/>
+  </g>
+  <path d="M42 20L48 16 54 20V34H42ZM62 42H77L80 48 77 54H62ZM42 62H54V77L48 80 42 77ZM16 48L20 42H34V54H20Z" fill="#67e8f9" fill-opacity=".14"/>
+  <path d="M42 20V34M54 20V34M62 42H77M62 54H77M42 62V77M54 62V77M20 42H34M20 54H34M22 35C13 41 16 57 32 67M63 65C82 57 86 40 73 32" stroke="#67e8f9" stroke-width="1.2" opacity=".74"/>
+  <g style="filter:drop-shadow(0 0 1.3px #67e8f9) drop-shadow(0 0 2.7px #67e8f9)">
+    <path d="M48 16V33M80 48H63M48 80V63M16 48H33" stroke="#67e8f9" stroke-width="2.2"/>
+    <path d="M48 16V33M80 48H63M48 80V63M16 48H33" stroke="#f1ffff" stroke-width="1.2" opacity=".66"/>
+    <path data-flow="1" stroke-dasharray="5 12" d="M48 16V33M80 48H63M48 80V63M16 48H33" stroke="#ffffff" stroke-width="2.2"/>
+    <path d="M48 33L52 44 63 48 52 52 48 63 44 52 33 48 44 44Z" fill="#67e8f9" stroke="#ffffff" stroke-width="1.6"/>
+  </g>
+  <path d="M25 31L35 24M61 73L71 66" stroke="#c7fcff" stroke-width="1.4"/>
+  <circle cx="48" cy="48" r="3" fill="#ffffff"/>
+  <circle cx="35" cy="72" r="2" fill="#67e8f9"/>
+  <circle cx="62" cy="24" r="2" fill="#67e8f9"/>
+  <g stroke="#d7feff" stroke-width="1.2">
+    <line x1="66" y1="44" x2="66" y2="46"/>
+    <line x1="70" y1="44" x2="70" y2="46"/>
+    <line x1="74" y1="44" x2="74" y2="46"/>
   </g>
 </svg>

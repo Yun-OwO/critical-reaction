@@ -14,6 +14,7 @@ import {
 import { gameState } from '../game/state/GameState';
 import { profileState, toggleRelic, equipDyePair, upgradeRelic, getRelicLevel, relicUpgradeCost, getWeaponLevel, getWeaponForm, upgradeWeapon, setWeaponForm, buyGear, getWarehouseCount, toggleGearSlot, unequipGearSlot } from '../game/state/ProfileState';
 import { MAX_WEAPON_LEVEL, weaponUpgradeCost, weapons } from '../game/data/weapons';
+import { weaponPreview } from './weaponPreview';
 import { GEAR_RARITY_META, GEAR_SLOTS, GEAR_SLOT_META, gearsForSlot, getGear, warehouseCount, type GearSlot } from '../game/data/gear';
 import { iconSvg, resolveIconName } from '../game/visual/iconPaths';
 import { GearView, buildGearSnapshot, type GearFilterId } from './gearView';
@@ -596,7 +597,10 @@ function renderRelicPanel(): void {
     html += '</button>';
   });
   html += '</div>';
+  const gridTop = content.querySelector('.relic-grid')?.scrollTop ?? 0;
   content.innerHTML = html;
+  const grid = content.querySelector('.relic-grid');
+  if (grid && gridTop) grid.scrollTop = gridTop;
 
   // 事件绑定：激活/放下 + 升级
   content.querySelectorAll<HTMLButtonElement>('[data-relic-activate]').forEach((btn) => {
@@ -629,7 +633,7 @@ function renderRelicPanel(): void {
  * 武器架（§7）：展示两把武器的等级与形态。
  * 形态必须满级才可选 —— 未满级时以锁定提示显示，避免玩家以为"选了没生效"。
  */
-function renderWeaponPanel(): void {
+function renderWeaponPanel(upgradedId?: string): void {
   const content = element<HTMLElement>('weapon-list-content');
   if (!content) return;
   content.innerHTML = '';
@@ -647,6 +651,7 @@ function renderWeaponPanel(): void {
     section.className = 'wp-section';
     const costLabel = cost === null ? '已满级' : `${cost} 样本升级`;
     section.innerHTML = `
+      ${weaponPreview(weapon.id, level, upgradedId === weapon.id)}
       <header class="wp-head">
         <h2>${weapon.name}</h2>
         <span class="cr-chip" data-tone="dim">Lv.${level}/${MAX_WEAPON_LEVEL}</span>
@@ -689,10 +694,10 @@ function renderWeaponPanel(): void {
       const id = btn.dataset.weaponUpgrade ?? '';
       if (upgradeWeapon(id)) {
         uiSfx('upgrade');
+        renderWeaponPanel(id);
       } else {
         uiSfx('deny');
       }
-      renderWeaponPanel();
     });
   });
 }

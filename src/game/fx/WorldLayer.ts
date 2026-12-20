@@ -76,13 +76,15 @@ const FRAME_SIZE: Record<string, { w: number; h: number }> = {
 export const DISC_FRAME_PX = P.world.discFramePx;
 export const DISC_CONTENT_R = P.world.discContentRadius;
 
+import { fieldFrame, fieldSheets, fieldKey } from '../visual/fieldMotion';
+
 /** 敌人帧格：112px 内容 + 16px 侧向留白（防采样接缝），纵向再留一格。 */
 const ENEMY_CELL = P.world.enemyCellPx;
 const ENEMY_PITCH = P.world.enemyPitchPx;
 const ENEMY_GRID_Y = P.world.enemyGridYPx;
 
 /**
- * 烘焙世界图集：512×512（两个维度都是 2 的幂，避免 GPU 采样接缝）。
+ * 烘焙世界图集：动画带沿用相同帧距，按需扩容，静态帧仍保留原始键。
  *
  * 布局：
  *   (0,0)    64×64 wl-disc     纯白 r30 硬边圆盘
@@ -102,7 +104,11 @@ const ENEMY_GRID_Y = P.world.enemyGridYPx;
  */
 export function bakeWorldAtlas(scene: Phaser.Scene, enemyKeys: readonly string[] = []): void {
   if (scene.textures.exists(WORLD_ATLAS)) return;
-  const tex = scene.textures.createCanvas(WORLD_ATLAS, 512, 512);
+  const count = enemyKeys.reduce((n, k) => n + (fieldSheets[k]?.frames ?? 0), 0);
+  const cols = count ? 16 : 4;
+  const start = ENEMY_GRID_Y + Math.ceil(enemyKeys.length / 4) * ENEMY_PITCH;
+  const tex = scene.textures.createCanvas(WORLD_ATLAS, cols * ENEMY_PITCH,
+    Math.max(512, start + Math.ceil(count / cols) * ENEMY_PITCH));
   if (!tex) return;
   const ctx = tex.getContext();
   ctx.clearRect(0, 0, 512, 512);
@@ -139,6 +145,7 @@ export function bakeWorldAtlas(scene: Phaser.Scene, enemyKeys: readonly string[]
   if (!tex.has(WL_TEX.electron)) tex.add(WL_TEX.electron, 0, 64, 64, 32, 32);
   if (!tex.has(WL_TEX.pip)) tex.add(WL_TEX.pip, 0, 96, 64, 16, 16);
 
+  let slot = 0;
   enemyKeys.forEach((key, i) => {
     if (!scene.textures.exists(key) || tex.has(key)) return;
     const img = scene.textures.get(key).getSourceImage() as CanvasImageSource & { width: number; height: number };
@@ -150,6 +157,15 @@ export function bakeWorldAtlas(scene: Phaser.Scene, enemyKeys: readonly string[]
     ctx.drawImage(img, cellX + (ENEMY_CELL - w) / 2, cellY + (ENEMY_CELL - h) / 2);
     tex.add(key, 0, cellX + (ENEMY_CELL - w) / 2, cellY + (ENEMY_CELL - h) / 2, w, h);
     FRAME_SIZE[key] = { w, h };
+    const sheet = fieldSheets[key];
+    if (!sheet || !scene.textures.exists(fieldKey(key))) return;
+    const source = scene.textures.get(fieldKey(key)).getSourceImage() as CanvasImageSource;
+    for (let j = 0; j < sheet.frames; j++, slot++) {
+      const x = slot % cols * ENEMY_PITCH + (ENEMY_CELL - w) / 2;
+      const y = start + Math.floor(slot / cols) * ENEMY_PITCH + (ENEMY_CELL - h) / 2;
+      ctx.drawImage(source, j % sheet.cols * w, Math.floor(j / sheet.cols) * h, w, h, x, y, w, h);
+      tex.add(`${key}:${j}`, 0, x, y, w, h);
+    }
   });
 
   tex.refresh();
@@ -348,6 +364,7 @@ class WorldBand {
 export class WorldLayer {
   private readonly scene: Phaser.Scene;
   private readonly bands = new Map<string, WorldBand>();
+  private readonly cycles = new Map<string, string[]>();
   private readonly scratch: Partial<Phaser.Types.GameObjects.SpriteGPULayer.Member> = {};
   private seqCounter = 0;
   /** 分带锚点（玩家 y）。每帧由场景写入；比较时量化到 10px 桶。 */
@@ -403,6 +420,10 @@ export class WorldLayer {
     }
     const size = FRAME_SIZE[frame] ?? { w: DISC_FRAME_PX, h: DISC_FRAME_PX };
     const sprite = new MemberSprite(frame, size.w, size.h);
+    const sheet = fieldSheets[frame];
+    if (sheet && !this.cycles.has(frame) && this.scene.textures?.get(WORLD_ATLAS)?.has(`${frame}:0`)) {
+      this.cycles.set(frame, Array.from({length: sheet.frames}, (_, i) => `${frame}:${i}`));
+    }
     sprite.x = x;
     sprite.y = y;
     sprite.seq = this.seqCounter;
@@ -469,7 +490,8 @@ export class WorldLayer {
         // 不可见的成员不跳过而是 alpha 0 写入：槽位必须持续占用，否则
         // 后面的成员会顶上来改变其它成员的槽位索引（无增量、但语义更脆）
         m.alpha = s.visible ? s.alpha : 0;
-        m.frame = s.frame;
+        const cycle = this.cycles.get(s.frame);
+        m.frame = cycle ? cycle[fieldFrame(s.frame, this.scene.time.now)] : s.frame;
         m.scrollFactorX = s.scrollFactorX;
         m.scrollFactorY = s.scrollFactorY;
         m.tintBottomLeft = s.tint;

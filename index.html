@@ -229,8 +229,10 @@
     <div id="save-warning-overlay">
       <section id="save-warning-panel" class="ui-panel" role="alertdialog" aria-modal="true" aria-labelledby="save-warning-title" aria-describedby="save-warning-desc" hidden>
         <h1 id="save-warning-title" data-idx="00" data-code="SYS.PROFILE">存档读取失败</h1>
-        <p id="save-warning-desc">无法读取本地存档。为防止用空档覆盖你的既有进度，本页已暂停写入。</p>
-        <p id="save-warning-error" aria-live="polite"></p>
+        <div class="save-message">
+          <p id="save-warning-desc">无法读取本地存档。为防止用空档覆盖你的既有进度，本页已暂停写入。</p>
+          <p id="save-warning-error" aria-live="polite"></p>
+        </div>
         <div class="ui-actions">
           <button type="button" class="ui-button primary" id="save-warning-retry">重试读取</button>
           <button type="button" class="ui-button" id="save-warning-reload">重新加载页面</button>

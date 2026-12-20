@@ -1,4 +1,5 @@
 import { deckKey } from '../visual/isoDeck';
+import { animateField } from '../visual/fieldMotion';
 import Phaser from 'phaser';
 import { emit } from '../events/EventBus';
 import { getReaction } from '../data/reactions';
@@ -1542,6 +1543,7 @@ export class GameScene extends Phaser.Scene {
       .setAngle(-12)
       .setBlendMode(Phaser.BlendModes.ADD);
     this.player = this.add.image(this.diamondCx, this.diamondCy, 'hydrogen-core').setDisplaySize(92, 92);
+    animateField(this.player);
     // 主体用**普通混合**而不是 ADD（计划 §4.3：实体感是第一支柱）。
     // ADD 会让整张贴图变成纯发光线条——暗面、轮廓、内部结构全部被加白吃掉，
     // 玩家看起来是个会飞的荧光符号，而不是一个有体积的核心。
@@ -2808,7 +2810,7 @@ export class GameScene extends Phaser.Scene {
         .setAlpha(0)
         // 主体普通混合（计划 §4.3）：敌人与玩家同规则，都要有体积。
         .setBlendMode(Phaser.BlendModes.NORMAL);
-      view = viewImage;
+      view = animateField(viewImage);
       this.attachGlowFor(viewImage, 0xffb020, 5);
     } else {
       view = world.spawn('enemyView', key, pos.x, pos.y)
@@ -4111,7 +4113,7 @@ export class GameScene extends Phaser.Scene {
         // 五阶明暗梯度一到门上就糊成「一片发光的单色」——这正是用户说的
         // 「颜色太单调，不像主角有深浅明暗变化」。玩家/敌人也是 NORMAL 直出。
         // 颜色正确性仍由 roomThemeIcons 测试锁定（SVG 主轮廓 == boundary）。
-        customIcon: (scene, ix, iy, size) => scene.add.image(ix, iy, theme.icon)
+        customIcon: (scene, ix, iy, size) => animateField(scene.add.image(ix, iy, theme.icon))
           .setDisplaySize(size, size)
           .setAlpha(1),
       }, this.fxKit?.motif ?? null);
@@ -4636,6 +4638,7 @@ export class GameScene extends Phaser.Scene {
       .setDisplaySize(96, 96)
       .setTint(school.primary)
       .setDepth(10);
+    animateField(glow);
     this.fxKit?.motif.breathe(glow, { scaleFrom: 0.92, scaleTo: 1.18, alphaFrom: 0.72, alphaTo: 1, durationMs: 1200 });
     this.roomProps.push(glow);
 
@@ -8367,6 +8370,8 @@ export class GameScene extends Phaser.Scene {
       // 主体自带材质色；仅给光晕染色，避免金属与玻璃高光被二次着色。
       .setBlendMode(Phaser.BlendModes.NORMAL);
     // Boss 是本局最强的视觉焦点：挂真实 Glow 滤镜（WebGL + 中高质量档）
+    animateField(view);
+    animateField(aura);
     this.attachGlowFor(view, bossConfig.color, 6);
     const bossGlow = this.add.circle(pos.x, pos.y, 180 * bossScale, bossConfig.color, entityGlow(0.1))
       .setBlendMode(Phaser.BlendModes.ADD);

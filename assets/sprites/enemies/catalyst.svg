@@ -1,27 +1,47 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96">
-  <title>催化剂 · 折叠防护阵列</title>
-  <!-- 左高右低的发射桅杆；开口中间留出护盾光幕。 -->
-  <path d="M15 35V13L26 5H37V34H61V21L69 13H80V42L70 60 29 58Z" fill="#10151d"/>
-  <path d="M19 16 27 9H34V36L65 43V25L70 16H77V41L65 52H33L19 33Z" fill="#323d50"/>
-  <path d="M16 14 26 6H36L30 13H25V29L17 32ZM63 22 70 14H79L74 22 69 24 68 37 63 34Z" fill="#e9eff1"/>
-  <path d="M25 13H31V31L25 35ZM70 25 77 20V34L70 39Z" fill="#627389"/>
-  <path d="M28 16H34V29L28 32ZM68 25 73 23V34L68 36Z" fill="#27edba"/>
-  <path d="M35 14 48 19 65 17M34 25 47 30 64 28" fill="none" stroke="#27edba" stroke-width="2"/>
-  <path d="M41 21 48 24 56 23" fill="none" stroke="#b3ffe6" stroke-width="1.5"/>
-  <!-- 两片大面积折板绕防护轴向前合拢。 -->
-  <path d="M4 33 15 26 47 36 78 28 92 35 89 62 77 76 48 91 19 77 7 59Z" fill="#10151d"/>
-  <path d="M8 37 18 32 47 40 81 32 88 38 84 59 72 72 48 86 22 73 11 55Z" fill="#323d50"/>
-  <path d="M10 44 46 56 46 80 24 69 13 55ZM49 56 84 44 80 58 67 70 49 80Z" fill="#627389"/>
-  <path d="M6 34 16 28 44 37 43 52 30 49 21 43 10 42ZM54 38 79 30 89 36 73 41 65 49 54 51Z" fill="#e9eff1"/>
-  <path d="M10 42 21 43 30 49 43 52V58L24 52 13 47ZM65 49 73 41 89 36 86 45 73 52 55 58 54 51Z" fill="#98aaba"/>
-  <path d="M14 33 21 35M26 35 21 40M31 37 26 42M36 39 31 44" fill="none" stroke="#10151d" stroke-width="2"/>
-  <path d="M12 50 47 62 85 48 81 59 66 73 47 84 22 70Z" fill="#10151d"/>
-  <path d="M15 53 46 64 81 52 73 63 47 77 24 65Z" fill="#0b7668"/>
-  <path d="M14 52 46 62 82 50 77 57 46 69 19 59Z" fill="#27edba"/>
-  <path d="M15 52 46 62 78 52 72 56 46 65 20 56Z" fill="#b3ffe6"/>
-  <path d="M39 37 48 31 58 36 56 61 48 76 40 66Z" fill="#10151d"/>
-  <path d="M40 38 48 33 56 37 51 44 44 44Z" fill="#627389"/>
-  <path d="M43 41 49 37 53 41 50 63 47 69 44 61Z" fill="#27edba"/>
-  <path d="M45 42 49 39 49 56 46 52Z" fill="#b3ffe6"/>
-  <path d="M25 68 39 76M57 76 70 68" fill="none" stroke="#27edba" stroke-width="2"/>
+  <title>催化剂 · 鞍面势垒</title>
+  <defs>
+    <filter id="catalyst-contact" filterUnits="userSpaceOnUse" x="0" y="0" width="96" height="96" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="2.7"/>
+    </filter>
+    <filter id="catalyst-light" filterUnits="userSpaceOnUse" x="0" y="0" width="96" height="96" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="2.7" result="spill"/>
+      <feGaussianBlur in="SourceGraphic" stdDeviation="0.78" result="edge"/>
+      <feMerge>
+        <feMergeNode in="spill"/>
+        <feMergeNode in="edge"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+  <g filter="url(#catalyst-contact)">
+    <ellipse cx="48" cy="84" rx="28" ry="5" fill="#020612" fill-opacity=".93"/>
+    <ellipse cx="48" cy="81" rx="16" ry="2" fill="#27edba" fill-opacity=".38"/>
+  </g>
+  <g stroke-linejoin="round" stroke-linecap="round">
+    <!-- 一张弯曲科学投影面，横向轨迹越过低能鞍点。 -->
+    <path d="M14 31Q47 67 82 28L82 66Q48 30 14 69Z" fill="#071321" fill-opacity=".65"/>
+    <path d="M14 31Q47 67 82 28L82 66Q48 30 14 69Z" fill="none" stroke="#29405a" stroke-width="1.2"/>
+    <path d="M10 26Q43 62 78 23M10 64Q44 25 78 61M10 26V64M78 23V61" fill="none" stroke="#27edba" stroke-width="1.4"/>
+    <path d="M10 39Q43 51 78 36M10 52Q44 39 78 49M27 40V49M44 45V44M61 39V47" fill="none" stroke="#0b7668" stroke-width="1.2"/>
+    <path d="M10 26 14 31M78 23 82 28M78 61 82 66M10 64 14 69" fill="none" stroke="#627389" stroke-width="1.2"/>
+    <path d="M7 78Q28 13 47 43T89 17" fill="none" stroke="#27edba" stroke-width="1.2" stroke-dasharray="4 4"/>
+    <path d="M40 40H47V47H40Z" fill="#27edba"/>
+    <path d="M41 41H45V43H41Z" fill="#b3ffe6"/>
+    <path d="M22 48 28 53M63 36 69 31" fill="none" stroke="#b3ffe6" stroke-width="1.8"/>
+    <path d="M84 15H89V20H84Z" fill="#0b7668"/>
+    <g fill="none" filter="url(#catalyst-light)">
+      <path d="M10 26Q43 62 78 23V61Q44 25 10 64Z" fill="#27edba" fill-opacity=".09"/>
+      <path d="M19 34L19 55M69 31L69 53" stroke="#72f7e7" stroke-width="1.2" opacity=".55"/>
+      <path d="M7 78Q28 13 47 43T89 17" stroke="#27edba" stroke-width="1.2" opacity=".68"/>
+      <path d="M7 78Q28 13 47 43T89 17" stroke="#27edba" stroke-width="2.4" stroke-dasharray="12 37" data-flow="2"/>
+      <path d="M7 78Q28 13 47 43T89 17" stroke="#c5ffe5" stroke-width="1.2" stroke-dasharray="12 37" data-flow="2"/>
+      <path d="M10 26Q43 62 78 23" stroke="#27edba" stroke-width="1.2" opacity=".68"/>
+      <path d="M10 26Q43 62 78 23" stroke="#27edba" stroke-width="2.4" stroke-dasharray="5 30" data-flow="-1"/>
+      <path d="M10 26Q43 62 78 23" stroke="#c5ffe5" stroke-width="1.2" stroke-dasharray="5 30" data-flow="-1"/>
+      <path d="M10 64Q44 25 78 61" stroke="#27edba" stroke-width="1.2" opacity=".68"/>
+      <path d="M10 64Q44 25 78 61" stroke="#27edba" stroke-width="2.4" stroke-dasharray="5 30" data-flow="1"/>
+      <path d="M10 64Q44 25 78 61" stroke="#c5ffe5" stroke-width="1.2" stroke-dasharray="5 30" data-flow="1"/>
+    </g>
+  </g>
 </svg>

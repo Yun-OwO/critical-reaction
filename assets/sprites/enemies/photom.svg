@@ -1,23 +1,47 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96">
-  <title>光子 · 偏轴狙击光栅</title>
-  <!-- 长准直轨与不等长的抗扰平衡片。 -->
-  <path d="M39 13 47 4H58L62 30 85 18 75 43 62 53 69 66 58 65 56 88 48 93 41 82 40 58 24 64 6 50 10 36 33 41Z" fill="#10151d"/>
-  <path d="M43 16 48 8H55L58 37 79 26 72 40 58 51 62 61 54 60V83L48 89 45 79 42 53 24 59 9 49 13 40 35 45Z" fill="#323d50"/>
-  <path d="M39 20 47 6H55L50 21 50 36 41 40ZM9 48 13 38 31 41 37 48 24 53ZM64 34 82 22 71 37 63 40Z" fill="#e9eff1"/>
-  <path d="M9 48 24 53 37 48 34 55 24 60ZM50 20 55 8 58 35 50 36Z" fill="#98aaba"/>
-  <path d="M42 61 47 65 48 89 43 82ZM56 67 53 79 53 61Z" fill="#627389"/>
-  <path d="M47 13H50V35H45ZM20 54 32 49 27 55 22 57ZM74 38 66 44 72 36 80 29Z" fill="#ffce22"/>
-  <path d="M12 43 19 49M17 42 22 47M22 43 26 46" fill="none" stroke="#10151d" stroke-width="2"/>
-  <!-- 横向切开的光栅机匣与贯通激光；光轴下断开。 -->
-  <path d="M27 37 39 29H58L69 36 66 56 57 68H36L26 56Z" fill="#10151d"/>
-  <path d="M28 38 39 30H55L64 36H43L35 43 27 44Z" fill="#e9eff1"/>
-  <path d="M27 50 34 54 43 60H58L66 52 57 65H38L27 56Z" fill="#627389"/>
-  <path d="M34 43 43 37H61L66 44 60 56 43 59 34 53Z" fill="#323d50"/>
-  <path d="M35 45 45 38H57L64 46 55 57 42 55Z" fill="#935611"/>
-  <path d="M35 43H60L65 48 58 53H39Z" fill="#ffce22"/>
-  <path d="M39 46H61L56 50H42Z" fill="#10151d"/>
-  <path d="M47 35H53V70H47ZM47 73H52V84L49 89V81H47Z" fill="#ffce22"/>
-  <path d="M4 48 48 46 49 38 51 46 92 48 51 49 49 80 48 50Z" fill="#fff9c5"/>
-  <path d="M39 47H61V49H39Z" fill="#ffffff"/>
-  <path d="M6 43V53M88 43V53" fill="none" stroke="#ffce22" stroke-width="2"/>
+  <title>光子 · 偏轴波束</title>
+  <defs>
+    <filter id="photom-contact" filterUnits="userSpaceOnUse" x="0" y="0" width="96" height="96" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="2.7"/>
+    </filter>
+    <filter id="photom-light" filterUnits="userSpaceOnUse" x="0" y="0" width="96" height="96" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="2.7" result="spill"/>
+      <feGaussianBlur in="SourceGraphic" stdDeviation="0.78" result="edge"/>
+      <feMerge>
+        <feMergeNode in="spill"/>
+        <feMergeNode in="edge"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+  <g filter="url(#photom-contact)">
+    <ellipse cx="48" cy="84" rx="28" ry="5" fill="#020612" fill-opacity=".93"/>
+    <ellipse cx="48" cy="81" rx="16" ry="2" fill="#ffcf28" fill-opacity=".38"/>
+  </g>
+  <g stroke-linejoin="round" stroke-linecap="round">
+    <!-- 斜切薄投影面与单条波束；不使用十字瞄具。 -->
+    <path d="M17 67 62 18 77 32 32 81Z" fill="#071321" fill-opacity=".65"/>
+    <path d="M17 67 62 18 77 32 32 81Z" fill="none" stroke="#29405a" stroke-width="1.2"/>
+    <path d="M13 62 58 13 73 27 28 76M58 13 73 27" fill="none" stroke="#935611" stroke-width="1.2" stroke-dasharray="6 4"/>
+    <path d="M13 62 17 67M73 27 77 32M28 76 32 81" fill="none" stroke="#627389" stroke-width="1.2"/>
+    <path d="M12 79 79 8" fill="none" stroke="#ffce22" stroke-width="1.8"/>
+    <path d="M23 60Q30 42 40 49T58 30T76 11" fill="none" stroke="#ffce22" stroke-width="1.2"/>
+    <path d="M27 69Q34 51 44 58T62 39T80 20" fill="none" stroke="#935611" stroke-width="1.2" stroke-dasharray="3 4"/>
+    <path d="M42 44 49 37 54 42 47 49Z" fill="#ffce22"/>
+    <path d="M46 42 50 39 52 41 48 45Z" fill="#fff9c5"/>
+    <path d="M69 17 74 12M16 75 21 70" fill="none" stroke="#fff9c5" stroke-width="2"/>
+    <path d="M12 48 21 38M61 76 70 66" fill="none" stroke="#ffce22" stroke-width="1.2" stroke-dasharray="2 4"/>
+    <g fill="none" filter="url(#photom-light)">
+      <g transform="rotate(43 48 44)" stroke="#ffcf28" stroke-width="1.2"><ellipse cx="48" cy="44" rx="25" ry="8" opacity=".5"/><path d="M23 44A25 8 0 0 0 73 44" stroke="#fff8c8"/><ellipse cx="48" cy="53" rx="19" ry="6" opacity=".48"/></g>
+      <path d="M12 79 79 8" stroke="#ffcf28" stroke-width="1.2" opacity=".68"/>
+      <path d="M12 79 79 8" stroke="#ffcf28" stroke-width="2.4" stroke-dasharray="17 32" data-flow="2"/>
+      <path d="M12 79 79 8" stroke="#fff8c8" stroke-width="1.2" stroke-dasharray="17 32" data-flow="2"/>
+      <path d="M23 60Q30 42 40 49T58 30T76 11" stroke="#ffcf28" stroke-width="1.2" opacity=".68"/>
+      <path d="M23 60Q30 42 40 49T58 30T76 11" stroke="#ffcf28" stroke-width="2.4" stroke-dasharray="5 21" data-flow="2"/>
+      <path d="M23 60Q30 42 40 49T58 30T76 11" stroke="#fff8c8" stroke-width="1.2" stroke-dasharray="5 21" data-flow="2"/>
+      <path d="M27 69Q34 51 44 58T62 39T80 20" stroke="#ffcf28" stroke-width="1.2" opacity=".68"/>
+      <path d="M27 69Q34 51 44 58T62 39T80 20" stroke="#ffcf28" stroke-width="2.4" stroke-dasharray="4 25" data-flow="-2"/>
+      <path d="M27 69Q34 51 44 58T62 39T80 20" stroke="#fff8c8" stroke-width="1.2" stroke-dasharray="4 25" data-flow="-2"/>
+    </g>
+  </g>
 </svg>

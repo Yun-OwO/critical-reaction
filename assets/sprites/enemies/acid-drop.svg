@@ -1,26 +1,44 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96">
-  <title>酸液滴 · 倾斜喷蚀舱</title>
-  <!-- 酸雾飘散在斜向喷嘴与反应室两侧。 -->
-  <path d="M10 22 16 19 15 28 9 31ZM7 35H11L9 40H6ZM73 69 79 65 78 73 72 77Z" fill="#d452ff"/>
-  <path d="M48 5 66 10 63 21 70 34 64 61 48 74 28 70 18 57 25 32 44 19Z" fill="#10151d"/>
-  <path d="M32 32 49 19 59 21 66 37 59 56 45 69 25 58Z" fill="#323d50"/>
-  <path d="M45 20 49 7 64 11 60 19 53 17 50 22Z" fill="#e9eff1"/>
-  <path d="M60 19 64 11 62 24 58 30 51 24Z" fill="#627389"/>
-  <path d="M50 12 62 15" fill="none" stroke="#10151d" stroke-width="2"/>
-  <path d="M41 22 50 19 60 24 58 29Z" fill="#d452ff"/>
-  <!-- 以折线液面与液位码区分开口槽。 -->
-  <path d="M27 36 42 24 61 30 64 44 53 61 40 66 23 56Z" fill="#63249c"/>
-  <path d="M25 44 35 39 45 43 63 38 61 49 51 62 40 64 23 55Z" fill="#d452ff"/>
-  <path d="M25 44 35 39 45 43 63 38 61 42 45 47 35 43Z" fill="#ffd5ff"/>
-  <path d="M34 32 41 27 39 36 29 40Z" fill="#627389"/>
-  <path d="M34 47H39L37 52H32ZM42 55H46L45 59H41Z" fill="#ffd5ff"/>
-  <path d="M51 33 60 36M52 38 56 39M49 44 55 46M50 50 54 51" fill="none" stroke="#10151d" stroke-width="2"/>
-  <!-- 非对称外置酸泵、压紧支架与导流管。 -->
-  <path d="M14 39 30 27 35 30 22 47 24 60 40 69 36 82 16 72 10 55ZM67 26 84 34 89 46 80 59 70 55 61 76 53 78 47 91 32 85 40 64 57 57Z" fill="#10151d"/>
-  <path d="M16 39 29 30 21 46 20 57 12 55ZM68 28 82 35 85 44 76 48 66 43 60 59 53 64 56 50 62 43Z" fill="#e9eff1"/>
-  <path d="M12 55 20 57 23 63 36 70 32 75 16 68ZM76 48 85 44 79 56 70 52 63 66 54 71 53 64 60 59 66 43Z" fill="#98aaba"/>
-  <path d="M17 68 32 75 35 80 17 71ZM44 67 55 62 48 81 37 80Z" fill="#323d50"/>
-  <path d="M71 32 68 39M75 34 72 41M79 36 76 43" fill="none" stroke="#10151d" stroke-width="2"/>
-  <path d="M70 45 80 49 77 53 68 49ZM38 78 49 81 45 87 36 84Z" fill="#d452ff"/>
-  <path d="M38 81 46 83" fill="none" stroke="#ffd5ff" stroke-width="2"/>
+  <title>酸液滴 · 衰减涡线</title>
+  <defs>
+    <filter id="acid-drop-contact" filterUnits="userSpaceOnUse" x="0" y="0" width="96" height="96" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="2.7"/>
+    </filter>
+    <filter id="acid-drop-light" filterUnits="userSpaceOnUse" x="0" y="0" width="96" height="96" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="2.7" result="spill"/>
+      <feGaussianBlur in="SourceGraphic" stdDeviation="0.78" result="edge"/>
+      <feMerge>
+        <feMergeNode in="spill"/>
+        <feMergeNode in="edge"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+  <g filter="url(#acid-drop-contact)">
+    <ellipse cx="48" cy="84" rx="28" ry="5" fill="#020612" fill-opacity=".93"/>
+    <ellipse cx="48" cy="81" rx="16" ry="2" fill="#d452ff" fill-opacity=".38"/>
+  </g>
+  <g stroke-linejoin="round" stroke-linecap="round">
+    <!-- 单条开放螺旋与斜置扩散平面，离散节点逐级衰减。 -->
+    <path d="M17 34 68 17 82 66 31 83Z" fill="#071321" fill-opacity=".6"/>
+    <path d="M17 34 68 17 82 66 31 83Z" fill="none" stroke="#29405a" stroke-width="1.2"/>
+    <path d="M13 29 64 12 78 61 27 78" fill="none" stroke="#63249c" stroke-width="1.2" stroke-dasharray="5 5"/>
+    <path d="M13 29 17 34M64 12 68 17M78 61 82 66" fill="none" stroke="#627389" stroke-width="1.2"/>
+    <path d="M78 38C68 8 22 15 17 46C12 77 62 86 70 59C78 33 37 27 32 47C28 64 54 69 58 53C61 44 46 39 43 49" fill="none" stroke="#d452ff" stroke-width="1.6"/>
+    <path d="M81 43C71 13 25 20 20 51C15 82 65 91 73 64" fill="none" stroke="#63249c" stroke-width="1.2" stroke-dasharray="4 5"/>
+    <path d="M40 46H47V53H40Z" fill="#d452ff"/>
+    <path d="M41 47H45V49H41Z" fill="#ffd5ff"/>
+    <path d="M66 57H72V63H66ZM17 42H22V47H17Z" fill="#d452ff"/>
+    <path d="M72 26H76V30H72Z" fill="#63249c"/>
+    <path d="M28 69 34 72M39 20 45 19" fill="none" stroke="#ffd5ff" stroke-width="1.4"/>
+    <g fill="none" filter="url(#acid-drop-light)">
+      <g data-spin="-1"><path d="M16 48A32 32 0 0 0 20 63M80 48A32 32 0 0 0 76 33" stroke="#eb93ff" stroke-width="1.2"/><circle cx="16" cy="48" r="1.8" fill="#fff5fe"/></g>
+      <path d="M78 38C68 8 22 15 17 46C12 77 62 86 70 59C78 33 37 27 32 47C28 64 54 69 58 53C61 44 46 39 43 49" stroke="#d452ff" stroke-width="1.2" opacity=".68"/>
+      <path d="M78 38C68 8 22 15 17 46C12 77 62 86 70 59C78 33 37 27 32 47C28 64 54 69 58 53C61 44 46 39 43 49" stroke="#d452ff" stroke-width="2.4" stroke-dasharray="11 52" data-flow="3"/>
+      <path d="M78 38C68 8 22 15 17 46C12 77 62 86 70 59C78 33 37 27 32 47C28 64 54 69 58 53C61 44 46 39 43 49" stroke="#ffd5ff" stroke-width="1.2" stroke-dasharray="11 52" data-flow="3"/>
+      <path d="M81 43C71 13 25 20 20 51C15 82 65 91 73 64" stroke="#d452ff" stroke-width="1.2" opacity=".68"/>
+      <path d="M81 43C71 13 25 20 20 51C15 82 65 91 73 64" stroke="#d452ff" stroke-width="2.4" stroke-dasharray="3 31" data-flow="-2"/>
+      <path d="M81 43C71 13 25 20 20 51C15 82 65 91 73 64" stroke="#ffd5ff" stroke-width="1.2" stroke-dasharray="3 31" data-flow="-2"/>
+    </g>
+  </g>
 </svg>

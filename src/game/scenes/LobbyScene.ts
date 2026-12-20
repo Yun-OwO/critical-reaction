@@ -1,4 +1,5 @@
 import { deckKey } from '../visual/isoDeck';
+import { animateField } from '../visual/fieldMotion';
 import Phaser from 'phaser';
 import { dyes } from '../data/dyes';
 import { equipDye, profileState } from '../state/ProfileState';
@@ -707,7 +708,7 @@ export class LobbyScene extends Phaser.Scene {
 
   private createPlayer(): void {
     const scr = this.toScreen(0, 0);
-    this.player = this.add.image(scr.x, scr.y, 'hydrogen-core')
+    this.player = animateField(this.add.image(scr.x, scr.y, 'hydrogen-core'))
       .setDisplaySize(76, 76)
       .setBlendMode(Phaser.BlendModes.NORMAL);
     this.playerLightPool = new LightPool(this, createLightPoolTexture(this), scr.x, scr.y + 34);
