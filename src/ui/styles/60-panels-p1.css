@@ -184,6 +184,10 @@
 }
 .setting-value:hover { background: rgba(var(--cr-rgb-accent), var(--cr-a-8)); border-color: var(--cr-line-1); }
 .setting-value:active { transform: scale(.97); }
+/* 调试模式「清除数据」：破坏性操作走危险色，与其它设置项区分 */
+.setting-row-danger .setting-label { color: var(--cr-danger); }
+.setting-row-danger .setting-value { color: var(--cr-danger); }
+.setting-row-danger .setting-value:hover { background: rgba(var(--cr-rgb-danger), var(--cr-a-8)); border-color: rgba(var(--cr-rgb-danger), var(--cr-a-40)); color: var(--cr-danger); }
 .setting-chevron { color: var(--cr-text-dim); font-size: var(--cr-fs-t2); }
 
 /* ---------- 分区标题 ---------- */

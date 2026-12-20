@@ -3,6 +3,8 @@ import { AudioDirector } from '../game/audio/AudioDirector';
 import { attachUiSoundLayer, setUiSoundSink, uiSfx } from './uiSound';
 import { getVisualQuality, setVisualQuality, visualEffectsSummary, visualQualityLabel } from '../game/visual/quality';
 import { applyAdaptiveResolution, getSettings, toggleSetting, resolutionTierLabel, frameCapLabel, FRAME_CAPS, type AspectRatio, type ResolutionTier } from '../game/state/SettingsState';
+import { clearAllLocalData } from '../game/state/clearLocalData';
+import { developerSettingsRows, resolveClearDataClick, CLEAR_DATA_CONFIRM_MS } from './settingsRows';
 import { dyes, resolveMix, getMixPreview, tryMix } from '../game/data/dyes';
 import {
   relicDefs, getRelicEffect, getRarityColor, getRarityLabel, isRelicUnlocked,
@@ -29,6 +31,10 @@ declare global {
 type Tab = '画面' | '声音' | '操作' | '游戏性' | '开发者';
 const tabs: Tab[] = ['画面', '声音', '操作', '游戏性'];
 let activeTab: Tab = '画面';
+/** 调试模式（调试叠层开启）下「清除数据」的二次确认窗口结束时刻（ms）。 */
+let clearDataArmedUntil = 0;
+let clearDataArmTimer: number | null = null;
+let clearDataBusy = false;
 
 function isMobile(): boolean {
   return 'ontouchstart' in window || navigator.maxTouchPoints > 0;
@@ -78,6 +84,8 @@ function showPanel(id: PanelId): void {
 function closePanel(id: PanelId): void {
   const panel = element<HTMLElement>(id);
   if (!panel || isClosed(panel)) return;
+  // 关闭设置面板时退掉「清除数据」的待确认状态，重开不能还停在「再次点击确认」。
+  if (id === 'settings-panel') disarmClearData();
   panel.classList.add('is-exiting');
   void playOut(panel, 'rise').then(() => {
     setClosed(panel, true);
@@ -168,15 +176,20 @@ function renderSettings(): void {
       : activeTab === '操作'
         ? [['移动方式', 'WASD / 摇杆', 'movement'], ['攻击方式', '左键 / 空格', 'attack'], ['冲刺方式', '鼠标右键', 'dash'], ['状态切换', 'R 键', 'mode']]
         : activeTab === '开发者'
-          ? [
-              ['调试叠层（FPS）', boolLabel(settings.devOverlayEnabled), 'dev-overlay'],
-              ['显示碰撞箱', boolLabel(settings.devHitboxEnabled), 'dev-hitbox']
-            ]
+          ? developerSettingsRows(settings, clearDataArmedUntil > Date.now()).map((row) => [row.label, row.value, row.key])
           : [['自动瞄准', '视野内单位', 'aim'], ['电子反馈', boolLabel(settings.electronFeedbackEnabled), 'electron-feedback'], ['辅助提示', boolLabel(settings.hintsEnabled), 'hints']];
-  content.innerHTML = rows.map(([label, value, key]) => `<div class="setting-row"><span class="setting-label">${label}</span><button class="setting-value" type="button" data-setting="${key}">${value}<span class="setting-chevron">›</span></button></div>`).join('');
+  content.innerHTML = rows.map(([label, value, key]) => {
+    const isClear = key === 'clear-data';
+    const shown = isClear && clearDataBusy ? '清除中…' : value;
+    const danger = isClear ? ' setting-row-danger' : '';
+    const disabled = isClear && clearDataBusy ? ' disabled' : '';
+    return `<div class="setting-row${danger}"><span class="setting-label">${label}</span><button class="setting-value" type="button" data-setting="${key}"${disabled}>${shown}<span class="setting-chevron">›</span></button></div>`;
+  }).join('');
   const rowHints: Record<string, string> = {
     'resolution': '最高档 = 设备物理像素 1:1（最清晰、最耗电）· 降低可减少发热与掉帧 · 切换即时生效',
-    'frame-cap': '仅战斗生效 · 大厅恒为 60（低于 60 时跟随）· 无上限 = 每个 rAF 拍步进（跟随面板 vsync）· 90 档为非整数逼近：90Hz 面板选 90 可得 90fps'
+    'frame-cap': '仅战斗生效 · 大厅恒为 60（低于 60 时跟随）· 无上限 = 每个 rAF 拍步进（跟随面板 vsync）· 90 档为非整数逼近：90Hz 面板选 90 可得 90fps',
+    'dev-overlay': '调试模式：开启后显示右上角调试叠层，并在本页出现「清除数据」选项',
+    'clear-data': '清空存档、设置与画质后自动刷新，回到全新初始状态 · 需再点一次确认 · 仅调试模式开启时可见'
   };
   content.querySelectorAll<HTMLButtonElement>('[data-setting]').forEach((button) => {
     button.addEventListener('click', () => adjustSetting(button.dataset.setting ?? ''));
@@ -232,7 +245,52 @@ function cycleFrameCap(): void {
   renderSettings();
 }
 
+/** 取消「清除数据」的二次确认状态（切换页签/关闭面板/改其它设置时调用）。 */
+function disarmClearData(): void {
+  clearDataArmedUntil = 0;
+  if (clearDataArmTimer !== null) {
+    window.clearTimeout(clearDataArmTimer);
+    clearDataArmTimer = null;
+  }
+}
+
+/**
+ * 「清除数据」点击：第一次进入二次确认（3s 窗口），窗口内再点一次才真正执行。
+ * 清除成功后整页重载——存档在 IndexedDB、设置在 localStorage，重载后全部回到初始状态。
+ */
+function runClearData(): void {
+  if (clearDataBusy) return;
+  const result = resolveClearDataClick(clearDataArmedUntil, Date.now());
+  if (!result.execute) {
+    clearDataArmedUntil = result.armedUntil;
+    if (clearDataArmTimer !== null) window.clearTimeout(clearDataArmTimer);
+    clearDataArmTimer = window.setTimeout(() => {
+      clearDataArmTimer = null;
+      clearDataArmedUntil = 0;
+      if (activeTab === '开发者') renderSettings();
+    }, CLEAR_DATA_CONFIRM_MS);
+    renderSettings();
+    return;
+  }
+  disarmClearData();
+  clearDataBusy = true;
+  renderSettings();
+  void clearAllLocalData().then((outcome) => {
+    clearDataBusy = false;
+    if (outcome.ok) {
+      window.location.reload();
+      return;
+    }
+    const hint = element<HTMLElement>('settings-hint');
+    if (hint) hint.textContent = '清除数据失败：本地存储不可用，请稍后重试';
+    renderSettings();
+  });
+}
+
 function adjustSetting(key: string): void {
+  if (key === 'clear-data') { runClearData(); return; }
+  // 其它任何设置操作都取消「清除数据」的待确认状态，避免过期的确认被误触发。
+  disarmClearData();
   if (key === 'quality') { cycleQuality(1); return; }
   if (key === 'aspect-ratio') { cycleAspectRatio(); return; }
   if (key === 'resolution') { cycleResolution(); return; }
@@ -855,6 +913,7 @@ export function mountMenuUi(game: Phaser.Game): void {
   // 隐藏触发按钮：LobbyScene 交互点会调用 .click() 打开对应面板
   element<HTMLButtonElement>('open-settings')?.addEventListener('click', () => {
     uiSfx('panel-open-ui'); // 面板打开
+    disarmClearData();
     showPanel('settings-panel');
     renderSettings();
   });
@@ -864,6 +923,7 @@ export function mountMenuUi(game: Phaser.Game): void {
   document.querySelectorAll<HTMLButtonElement>('[data-tab]').forEach((button) => {
     button.addEventListener('click', () => {
       uiSfx('alert'); // 标签切换（源：di=切换）
+      disarmClearData();
       activeTab = (button.dataset.tab ?? '画面') as Tab;
       renderSettings();
     });
