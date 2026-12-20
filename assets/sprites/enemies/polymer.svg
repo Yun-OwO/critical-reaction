@@ -1,39 +1,32 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 112 112">
-  <!--
-    聚合物（敌人）—— 高分子链节 + 交联点
-
-  视觉语言（规格 R02/R03/R12，全项目统一）：
-    · 简洁几何：只用多边形/正圆，不用有机曲线
-    · 霓虹勾线：2.2–3.4px 粗描边，颜色即身份（2026-10-18 与玩家统一粗勾线：
-      116px 显示尺寸下 ≥2.2 设备像素；链节排线间距仅 4，线宽封顶 2.2 不糊）
-      勾线换色：链节 1/3 与连接线降到中调紫 #6d5bb5，亮度预算留给主链节轮廓与交联点。
-    · 明显明暗面：受光面与暗面**硬边分割**，禁止渐变
-    · 暗面均匀排线：等距直线排线，不切割外轮廓
-    · 禁止：径向辉光、线性渐变、厚外壳、拟物高光
-
-    结构：四枚正方形链节沿对角线串联 + 一个交联正方形；方块硬边分亮暗面。
-  -->
-  <defs>
-    <clipPath id="s1"><rect x="18" y="62" width="22" height="22"/></clipPath>
-    <clipPath id="s2"><rect x="46" y="40" width="24" height="24"/></clipPath>
-    <clipPath id="s3"><rect x="76" y="20" width="20" height="20"/></clipPath>
-  </defs>
-
-  <path d="M29 73 58 52 86 30" fill="none" stroke="#6d5bb5" stroke-width="3" stroke-linejoin="miter"/>
-
-  <rect x="18" y="62" width="22" height="22" fill="#1b1230" stroke="#6d5bb5" stroke-width="3" fill-opacity=".5"/>
-  <path d="M18 73 29 62 29 73Z" fill="#4c3a7a" fill-opacity=".62"/>
-  <g clip-path="url(#s1)" stroke="#2e1f52" stroke-width="2.2"><path d="M16 78H42M16 82H42"/></g>
-
-  <rect x="46" y="40" width="24" height="24" fill="#1b1230" stroke="#c4b5fd" stroke-width="3.4" fill-opacity=".5"/>
-  <path d="M46 52 58 40 58 52Z" fill="#6d5bb5" fill-opacity=".62"/>
-  <g clip-path="url(#s2)" stroke="#2e1f52" stroke-width="2.2"><path d="M44 58H72M44 62H72"/></g>
-
-  <rect x="76" y="20" width="20" height="20" fill="#1b1230" stroke="#6d5bb5" stroke-width="3" fill-opacity=".5"/>
-  <path d="M76 30 86 20 86 30Z" fill="#4c3a7a" fill-opacity=".62"/>
-  <g clip-path="url(#s3)" stroke="#2e1f52" stroke-width="2.6"><path d="M74 34H98"/></g>
-
-  <!-- 交联点 -->
-  <rect x="24" y="22" width="14" height="14" fill="#0f1226" stroke="#eafbff" stroke-width="3" fill-opacity=".5"/>
-  <path d="M24 29 31 22 31 29Z" fill="#9fb4c9"/>
+  <title>聚合物 · 交联压合车</title>
+  <!-- 履带驱动轮和连接脊，肩甲刻意错高。 -->
+  <path d="M6 30 20 15H41L48 24H61L72 12H90L106 29V51L100 57 106 64V85L89 100H68L62 90H48L41 99H18L5 83V62L13 55 6 48Z" fill="#10151d"/>
+  <path d="M11 31 21 20H39L49 29H64L76 18H89L101 31V49L91 54 99 67V81L88 95H71L65 85H42L37 94H21L11 80V65L20 54 11 45Z" fill="#323d50"/>
+  <path d="M20 53H95L99 61H15Z" fill="#627389"/>
+  <path d="M37 18 49 10H70L83 24 71 42H37Z" fill="#10151d"/>
+  <path d="M41 20 50 13H69L78 23 71 30 50 33Z" fill="#627389"/>
+  <path d="M53 16H67L73 22H50Z" fill="#a67bff"/>
+  <path d="M53 15 57 22M59 15 63 22M65 15 69 22" fill="none" stroke="#10151d" stroke-width="2"/>
+  <!-- 厚层板块，一条紫外固化带贯穿左右。 -->
+  <path d="M7 32 21 17H39L45 28 33 39H19L8 45ZM7 63 18 56H36L39 71 28 83H15L7 75ZM74 20 80 15H90L104 30V42L92 36 80 35Z" fill="#e9eff1"/>
+  <path d="M8 45 19 39H33L28 48H17L13 52 8 48ZM7 75 15 83H28L35 93H20ZM80 35 92 36 104 42 100 49H86Z" fill="#98aaba"/>
+  <path d="M39 71 28 83 35 93 43 78ZM72 66 88 57 101 65V80L87 93H75L67 81Z" fill="#627389"/>
+  <path d="M71 68 89 58 100 66 87 78H75Z" fill="#e9eff1"/>
+  <path d="M76 79H87L101 68V77L87 90H78Z" fill="#323d50"/>
+  <path d="M14 32 21 24M19 35 26 27M24 36 31 29M22 65H34M22 70H30" fill="none" stroke="#10151d" stroke-width="3"/>
+  <path d="M13 51H99L95 57H15ZM72 88 88 86 83 93H74Z" fill="#503194"/>
+  <path d="M15 51H94V54H15ZM89 70 94 65 98 67 92 73Z" fill="#a67bff"/>
+  <!-- 两块中心钳齿包围被压合的发光薄膜。 -->
+  <path d="M26 40 44 23H68L86 40V69L68 85H44L26 71Z" fill="#10151d"/>
+  <path d="M30 43 45 27H66L81 41V66L67 79H46L31 68Z" fill="#323d50"/>
+  <path d="M31 40 45 27H66L78 39 71 45H35Z" fill="#627389"/>
+  <path d="M33 41 45 28H63L69 34H49L41 43Z" fill="#e9eff1"/>
+  <path d="M32 47 46 37H73L81 46V60L70 70H43L32 63Z" fill="#10151d"/>
+  <path d="M34 50 46 41H70L76 48V57L66 65H43Z" fill="#503194"/>
+  <path d="M35 51 46 44H69L74 50 65 57H41Z" fill="#a67bff"/>
+  <path d="M37 50 47 46H63L60 50Z" fill="#e2cdff"/>
+  <path d="M48 53H64L59 57H45Z" fill="#10151d"/>
+  <path d="M32 63 46 71H69L80 61 73 72 66 76H47Z" fill="#98aaba"/>
+  <path d="M42 79 48 82H64M10 68V74M96 30V36" fill="none" stroke="#a67bff" stroke-width="2"/>
 </svg>

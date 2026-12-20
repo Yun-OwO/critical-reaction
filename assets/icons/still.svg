@@ -1,7 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24"
-  fill="none" stroke="currentColor" stroke-width="1.6"
-  stroke-linecap="round" stroke-linejoin="round">
-  <path d="M9 3.2h6" />
-  <path d="M10.4 3.2v5.4L6.6 18.4a2 2 0 001.8 2.8h7.2a2 2 0 001.8-2.8L13.6 8.6V3.2" />
-  <path d="M7.8 15.6h8.4" />
+<svg xmlns="http://www.w3.org/2000/svg" class="cr-icon" width="24" height="24" viewBox="0 0 24 24" fill="none" fill-rule="evenodd" stroke-linejoin="bevel" aria-hidden="true" focusable="false">
+  <path d="M5 2H14V5H12V7L22 10V14L12 11L17 19L15 22H3L1 19L7 8V5H5ZM9 10L5 19H13Z" fill="#f5f8fa" stroke="#10161d" stroke-width="1.2" paint-order="stroke fill"/>
+  <path d="M12 7L22 10V14L12 11ZM3 22L5 19H13L15 22Z" fill="#35404b"/>
+  <path d="M8 14H11L13 19H5ZM20 15L22 18L20 20L18 18Z" fill="#29e8df"/>
 </svg>

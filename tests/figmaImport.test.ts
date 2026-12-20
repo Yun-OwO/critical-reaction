@@ -107,9 +107,24 @@ describe('既有资产不被管线改写', () => {
   });
 
   it('线宽阶梯按画布尺寸伸缩：大尺寸资产允许 3.6/3.8/4', () => {
-    const bossText = readFileSync(resolve(ROOT, 'assets/sprites/enemies/boss-chain.svg'), 'utf8');
-    expect(bossText).toContain('stroke-width="3.8"');
-    const r = validate(bossText, { viewBox: '0 0 192 192', ladder: undefined });
-    expect(r.fails, 'Boss 的 3.8 不应被判成非法线宽').not.toContain('非法线宽 3.8');
+    const opts = inferOpts(resolve(ROOT, 'assets/sprites/enemies/boss-chain.svg'));
+    expect(opts.ladder).toEqual(expect.arrayContaining(['3.6', '3.8', '4']));
+    const small = inferOpts(resolve(ROOT, 'assets/sprites/icons/room-combat.svg'));
+    expect(small.ladder).not.toContain('3.8');
+  });
+
+  it('保留机械管线的实际宽度，不把局部线宽加到全局阶梯', () => {
+    // 测的是线宽继承规则，不要求每版滴定首领都有一根 12 单位的管线。
+    const dir = mkdtempSync(join(tmpdir(), 'cr-pipe-'));
+    try {
+      const file = join(dir, 'pipe.svg');
+      writeFileSync(file, '<svg viewBox="0 0 192 192"><path d="M16 40H96V144" stroke="#10151d" stroke-width="12" fill="none"/></svg>');
+      const opts = inferOpts(file);
+      expect(opts.ladder).toContain('12');
+      expect(processFile(file, opts).text).toContain('stroke-width="12"');
+      expect(LEGAL_WIDTHS).not.toContain('12');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

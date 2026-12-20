@@ -1,3 +1,4 @@
+import { DECK, deckCells, paintDeck } from '../src/game/visual/isoDeck';
 /**
  * 地形通行视觉同源测试（计划 §7.2）。
  *
@@ -76,42 +77,53 @@ describe('渲染规则：侧壁只画在 collidable 上', () => {
   });
 });
 
-describe('地面网格：2:1 等距菱形晶格（不是正交网格）', () => {
-  const src = readFileSync(resolve(ROOT, 'src/game/scenes/GameScene.ts'), 'utf8');
+describe('共用实验室甲板', () => {
+  const cells = deckCells();
+  const w = DECK.tileW * DECK.period;
+  const h = DECK.tileH * DECK.period;
 
-  it('周期贴图为 96×48（halfW:halfH = 2:1 即等距投影）', () => {
-    expect(src).toContain('const tileW = 96;');
-    expect(src).toContain('const tileH = 48;');
-    expect(src).toContain('const halfW = tileW / 2;');
-    expect(src).toContain('const halfH = tileH / 2;');
+  it('保持 2:1 投影，每行错开半格，不漏格或重绘', () => {
+    expect(DECK.tileW).toBe(2 * DECK.tileH);
+    const positions = new Set(cells.map(c => `${c.x},${c.y}`));
+    expect(positions.size).toBe(cells.length);
+    for (let y = 0; y <= h; y += DECK.tileH / 2) {
+      for (let x = y % DECK.tileH === 0 ? 0 : DECK.tileW / 2; x <= w; x += DECK.tileW) {
+        expect(positions.has(`${x},${y}`)).toBe(true);
+      }
+    }
   });
 
-  it('用菱形路径绘制，而不是横竖矩形条带', () => {
-    expect(src, '应有菱形顶点绘制').toContain('ctx.moveTo(cx0, cy0 - halfH);');
-    expect(src).toContain('ctx.lineTo(cx0 + halfW, cy0);');
-    expect(src).toContain('ctx.lineTo(cx0, cy0 + halfH);');
-    expect(src).toContain('ctx.lineTo(cx0 - halfW, cy0);');
-    // 回归防线：横向条带填充 = 正交网格，曾据此丢失 2.5D 语言
-    expect(src, '不得用横向条带填充').not.toContain('横向承载条');
-    expect(src).not.toContain('ctx.fillRect(0, y, tileW, h)');
+  it('左右、上下边界的裁切面板必须同种同向，跨周期无错缝', () => {
+    expect(new Set(cells.map(c => c.seed)).size).toBeGreaterThan(8);
+    for (const cell of cells.filter(c => c.x === w || c.y === h)) {
+      expect(cells).toContainEqual({ x: cell.x % w, y: cell.y % h, seed: cell.seed });
+    }
   });
 
-  it('中心完整菱形 + 四角裁切菱形，平铺后还原完整晶格', () => {
-    expect(src).toContain('[halfW, halfH], [0, 0], [tileW, 0], [0, tileH], [tileW, tileH]');
+  it('用半透明菱形面板而非正交条带，不遮蔽下层地形', () => {
+    const faces: number[][] = [];
+    let points: number[] = [];
+    const ctx = {
+      save() {}, restore() {}, translate() {}, stroke() {}, closePath() {},
+      createLinearGradient: () => ({ addColorStop() {} }),
+      beginPath() { points = []; },
+      moveTo(x: number, y: number) { points.push(x, y); },
+      lineTo(x: number, y: number) { points.push(x, y); },
+      fillStyle: '',
+      fill() {
+        if (points[0] !== -DECK.tileW / 2) return;
+        faces.push(points);
+        expect(this.fillStyle).toMatch(/^#[a-f0-9]{8}$/i);
+        expect(parseInt(this.fillStyle.slice(-2), 16)).toBeLessThan(255);
+      }
+    };
+    paintDeck(ctx as unknown as CanvasRenderingContext2D);
+    expect(faces).toHaveLength(cells.length);
+    expect(faces[0]).toEqual([-48, 0, 0, -24, 48, 0, 0, 24]);
   });
 
-  it('仍用 TileSprite 单四边形渲染（不退回 Graphics 逐帧重描）', () => {
-    expect(src).toContain('add.tileSprite');
-    expect(src).toContain('grid-tile');
-  });
-
-  it('格内半透明填充：通透但读作铺了板材', () => {
-    // 只约束「半透明且不过重」，不锁具体色值：色值会随整体亮度调整而变化，
-    // 而这条断言的意图是「有填充、但挡不住地表」。
-    const m = /fillStyle = 'rgba\(\d+,\s*\d+,\s*\d+,\s*(0\.\d+)\)'/.exec(src);
-    expect(m, '格内填充色未找到').not.toBeNull();
-    const alpha = Number(m![1]);
-    expect(alpha).toBeGreaterThan(0);
-    expect(alpha, '填充过重会挡住地表').toBeLessThan(0.4);
+  it.each(['GameScene', 'LobbyScene'])('%s 使用同一份 TileSprite 纹理', scene => {
+    const src = readFileSync(resolve(ROOT, `src/game/scenes/${scene}.ts`), 'utf8');
+    expect(src).toMatch(/add\.tileSprite\([^;]*deckKey\(this\.textures\)/);
   });
 });

@@ -1,40 +1,19 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 88">
-  <!--
-    房间图标 · 染料房（2026-11-29 第三次重绘：五阶明暗梯度）
-    梯度：深底 #221436 → 暗面 #341a52 → 受光面 #9a6ae0 → 亮边 #e9d5ff → 亮芯 #f8ecff
-  -->
-  <defs>
-    <clipPath id="rdB"><path d="M10 52 70 52 70 72 10 72Z"/></clipPath>
-  </defs>
-
-  <!-- 瓶架 -->
-  <path d="M10 34 70 34 70 72 10 72Z" fill="#221436" stroke="#c084fc" stroke-width="3" stroke-linejoin="miter" fill-opacity=".92"/>
-  <!-- 上部受光 -->
-  <path d="M10 34 70 34 70 46 10 46Z" fill="#9a6ae0" fill-opacity=".7"/>
-  <!-- 底部排线 -->
-  <g clip-path="url(#rdB)" stroke="#2a1c44" stroke-width="1.2">
-    <line x1="10" y1="56" x2="70" y2="56"/>
-    <line x1="10" y1="62" x2="70" y2="62"/>
-    <line x1="10" y1="68" x2="70" y2="68"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 88" stroke-linejoin="bevel">
+  <title>染料 · 分色光栅</title>
+  <path d="M6 52 29 13H47L24 52ZM19 63 42 24H60L37 63ZM32 74 55 35H73L50 74Z" transform="translate(2 5)" fill="#03070a" fill-opacity=".85"/>
+  <path d="M6 52 29 13H47L24 52ZM19 63 42 24H60L37 63ZM32 74 55 35H73L50 74Z" transform="translate(1 3)" fill="#c084fc" fill-opacity=".42"/>
+  <path d="M6 52 29 13H47L24 52ZM19 63 42 24H60L37 63ZM32 74 55 35H73L50 74Z" fill="#091015" stroke="#c084fc" stroke-width="3"/>
+  <path d="M12 49 31 16H41L22 49ZM25 60 44 27H54L35 60ZM38 71 57 38H67L48 71Z" fill="#f1f4ee"/>
+  <path d="M34 16H41L22 49H18ZM47 27H54L35 60H31ZM60 38H67L48 71H44Z" fill="#66808a" fill-opacity=".69"/>
+  <path d="M7 43H29L27 47H7ZM20 54H42L40 58H20ZM33 65H55L53 69H33Z" fill="#091015"/>
+  <path d="M25 53 40 28H53L38 53Z" fill="#c084fc"/>
+  <path d="M12 49 31 16H35L16 49ZM25 60 44 27H48L29 60ZM38 71 57 38H61L42 71Z" fill="#ffffff"/>
+  <path d="M7 31V20H16M59 68H70V57M54 14H66V26M11 61V74H24" fill="none" stroke="#c084fc" stroke-width="2.4"/>
+  <g stroke="#f4ffff" stroke-width="1.2">
+    <line x1="57" y1="19" x2="59" y2="24"/>
+    <line x1="61" y1="19" x2="63" y2="24"/>
+    <line x1="65" y1="19" x2="67" y2="24"/>
   </g>
-  <!-- 明暗交界 -->
-  <path d="M10 46H70" stroke="#c48ae0" stroke-width="2.4"/>
-  <!-- 亮边 -->
-  <path d="M12 34H68" stroke="#e9d5ff" stroke-width="2.2" stroke-opacity=".8"/>
-
-  <!-- 滴管 + 落滴 -->
-  <path d="M40 6 46 16 40 26 34 16Z" fill="#e9d5ff" stroke="#c084fc" stroke-width="2.4" stroke-linejoin="miter"/>
-  <path d="M40 6 46 16 40 16Z" fill="#ffffff"/>
-  <path d="M40 26v8" stroke="#c084fc" stroke-width="2.4"/>
-  <path d="M36 36h8M38 39h4" stroke="#fde047" stroke-width="1.8" stroke-linecap="round"/>
-
-  <!-- 两只染料视窗 -->
-  <rect x="18" y="38" width="16" height="12" fill="#0b1018" stroke="#f8ecff" stroke-width="2.4" fill-opacity=".9"/>
-  <rect x="46" y="38" width="16" height="12" fill="#0b1018" stroke="#f8ecff" stroke-width="2.4" fill-opacity=".9"/>
-  <rect x="18" y="38" width="16" height="4" fill="#9a6ae0" fill-opacity=".9"/>
-  <rect x="46" y="38" width="16" height="4" fill="#9a6ae0" fill-opacity=".9"/>
-  <rect x="21" y="44" width="7" height="3" fill="#f8ecff"/>
-  <rect x="49" y="44" width="7" height="3" fill="#f8ecff"/>
-  <!-- 瓶脚 -->
-  <path d="M14 72 14 76M66 72 66 76" stroke="#c084fc" stroke-width="2.2"/>
+  <path d="M16 42 31 17H40L25 42Z" fill="#46dfed"/>
+  <path d="M42 64 57 39H66L51 64Z" fill="#ffcc52"/>
 </svg>

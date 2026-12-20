@@ -1,10 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24"
-  fill="none" stroke="currentColor" stroke-width="1.6"
-  stroke-linecap="round" stroke-linejoin="round">
-  <path d="M3.8 6.2h16.4l-2.2 3.4H6z" />
-  <path d="M4.4 9.6v8.8a1.8 1.8 0 001.8 1.8h11.6a1.8 1.8 0 001.8-1.8V9.6" />
-  <path d="M7.6 12.6v4.6" />
-  <path d="M10.8 12.6v4.6" />
-  <path d="M14 12.6v4.6" />
-  <path d="M17.2 12.6v4.6" />
+<svg xmlns="http://www.w3.org/2000/svg" class="cr-icon" width="24" height="24" viewBox="0 0 24 24" fill="none" fill-rule="evenodd" stroke-linejoin="bevel" aria-hidden="true" focusable="false">
+  <path d="M1 9L9 2H15L23 9ZM3 11H21L18 14H3ZM3 16H21L18 19H3ZM3 21H21V23H3Z" fill="#f5f8fa" stroke="#10161d" stroke-width="1.2" paint-order="stroke fill"/>
+  <path d="M12 2H15L23 9H12ZM3 21H21V23H3Z" fill="#35404b"/>
+  <path d="M13 11H18L15 14H10ZM8 16H13L10 19H5Z" fill="#29e8df"/>
 </svg>

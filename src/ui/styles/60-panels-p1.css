@@ -316,3 +316,167 @@
   color: rgba(var(--cr-rgb-text-lo), 0.55);
 }
 .wp-section > h2::after, .gear-section > h2::after { display: none; }
+
+/* 工作台：细刻度用于读数，斜纹只标识空槽与未解锁模块。 */
+:is(#settings-panel, #gear-panel, #weapon-panel, #relic-panel) {
+  --bench-line: #70f5cd36;
+  --bench-hatch: repeating-linear-gradient(120deg, #70f5cd10 0 2px, transparent 2px 6px);
+  --bench-scale: repeating-linear-gradient(90deg, #70f5cd59 0 1px, transparent 1px 8px);
+  --bench-plate: linear-gradient(105deg, #14332e, #0b1e1c 72%);
+  --bench-mono: ui-monospace, Consolas, monospace;
+}
+#settings-panel #settings-content {
+  flex: none; min-height: 0; padding: 0; gap: 2px; counter-reset: channel;
+  grid-template-columns: minmax(0, 1fr);
+}
+#settings-content .setting-row {
+  counter-increment: channel; min-height: clamp(44px, 6.7vh, 68px);
+  padding: 0 0 0 14px; border: 0; border-bottom: 1px solid var(--bench-line);
+  border-radius: 0; background: linear-gradient(90deg, #14332ec9, #08161366 70%, #14332e80);
+}
+#settings-content .setting-row::before {
+  content: counter(channel, decimal-leading-zero); font: 12px var(--bench-mono);
+  color: #89b5aa; padding-right: 12px; border-right: 1px solid var(--bench-line);
+}
+#settings-content .setting-label {
+  display: flex; align-items: center; gap: 20px; color: var(--cr-text-hi);
+}
+#settings-content .setting-label::after {
+  content: ''; flex: 1; height: 5px; background: var(--bench-scale);
+  mask-image: linear-gradient(90deg, transparent, #0009);
+}
+#settings-content .setting-value {
+  align-self: stretch; justify-content: flex-end; min-width: clamp(136px, 18%, 220px);
+  border: 0; border-left: 1px solid var(--bench-line); border-radius: 0;
+  color: #70f5cd; background: #04151299; letter-spacing: .04em;
+}
+#settings-content .setting-chevron { color: currentColor; opacity: 1; font-size: 20px; }
+#settings-content .setting-row:is(:hover, :focus-within) { box-shadow: inset 3px 0 #70f5cd; }
+#settings-content .setting-value:is(:hover, :focus-visible) { background: #70f5cd; color: #071411; }
+@media (max-height: 560px) and (min-width: 700px) {
+  #settings-panel #settings-content { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 12px; }
+}
+@media (max-width: 760px) {
+  #settings-content .setting-row { padding-left: 8px; gap: 6px; }
+  #settings-content .setting-row::before, #settings-content .setting-label::after { display: none; }
+  #settings-content .setting-value { min-width: 0; padding: 0 8px; }
+}
+
+/* 摘要与货架均由外层滚动，避免内容过高时 space-evenly 把第一行推到视口外。 */
+#gear-panel #gear-list-content, #weapon-panel #weapon-list-content, #relic-panel #relic-list-content {
+  flex: 0 0 auto; justify-content: flex-start; height: auto; gap: 10px;
+}
+:is(#gear-panel, #weapon-panel) .gear-summary, #relic-panel .relic-activebar {
+  margin: 0; min-height: 38px; justify-content: flex-start; border: 0; border-radius: 0;
+  border-bottom: 1px solid var(--bench-line); background: transparent; padding: 0 0 6px;
+}
+:is(#gear-panel, #weapon-panel) .gear-summary .cr-chip, #relic-panel .relic-active-pill {
+  border: 0; border-left: var(--cr-bw-2) solid currentColor; border-radius: 0; box-shadow: none;
+  color: #ffb44e; background: #ffb44e12; font-size: 13px; white-space: nowrap;
+}
+#gear-panel .gear-slot {
+  border-radius: 0; border-color: var(--bench-line); background: var(--bench-hatch) right 40px center / 18% 12px no-repeat, #071916;
+}
+#gear-panel .gear-slot.filled { background: #133b31; box-shadow: inset 3px 0 #70f5cd; }
+#gear-panel .gear-slot-name { color: #a7cdc1; font-size: 13px; }
+#gear-panel .gear-slot-name svg { width: 18px; height: 18px; }
+#gear-panel .gear-filter { gap: 1px; border-bottom: 1px solid var(--bench-line); padding: 0; }
+#gear-panel .gear-filter .cr-chip {
+  border: 0; border-radius: 0; min-height: 40px; font-size: 14px;
+  padding-inline: clamp(10px, 2.5vw, 36px); color: var(--cr-text-md); white-space: nowrap;
+}
+#gear-panel .gear-filter .cr-chip:is(.on, :hover, :focus-visible) {
+  color: #70f5cd; background: #70f5cd14; box-shadow: inset 0 -2px currentColor;
+}
+#gear-panel .gear-grid, #relic-panel .relic-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: 8px; flex: none;
+}
+@media (min-width: 1080px) {
+  #gear-panel .gear-grid, #relic-panel .relic-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+#gear-panel .gear-card, #relic-panel .relic-card, #weapon-panel .wp-section {
+  min-width: 0; border: 1px solid var(--bench-line); border-radius: var(--cr-r-0);
+  background: var(--bench-plate); box-shadow: inset 0 1px #ffffff08;
+}
+#gear-panel .gear-card:is(:hover, :focus-within), #relic-panel .relic-card:not(.locked):is(:hover, :focus-visible) {
+  border-color: #70f5cd9e;
+}
+#gear-panel .gear-card.equipped, #relic-panel .relic-card.active {
+  border-color: #70f5cd; background: linear-gradient(110deg, #174a3d, #0b2722);
+  box-shadow: inset 0 -2px #70f5cd;
+}
+#gear-panel .gear-card { gap: 6px; }
+#gear-panel .gear-card-head .cr-chip { display: inline-flex; background: none; border-radius: 0; }
+#gear-panel .gear-card-icon {
+  padding: 6px; background: #041715; color: #70f5cd; border: 1px solid var(--bench-line);
+}
+#gear-panel .gear-card-icon svg { width: 22px; height: 22px; }
+#gear-panel .gear-card-desc { display: flex; font-size: 12px; text-align: left; color: var(--cr-text-md); }
+#gear-panel .gear-card-desc > span:first-child { white-space: normal; display: block; }
+#gear-panel .gear-card-own { color: #9cbdb2; }
+#gear-panel .gear-card-actions { margin-top: auto; }
+#gear-panel .gear-card-actions .cr-btn { padding: 0 4px; font-size: 13px; }
+#gear-panel .gear-card-actions .cr-btn:disabled { opacity: var(--cr-o-07); }
+#gear-panel [data-gear-buy]:enabled, #weapon-panel [data-weapon-upgrade]:enabled {
+  color: #ffbd63; background: #382919; border-color: #ffb44e80;
+}
+#gear-panel [data-gear-buy]:enabled:is(:hover, :focus-visible), #weapon-panel [data-weapon-upgrade]:enabled:is(:hover, :focus-visible) {
+  color: #201406; background: #ffb44e;
+}
+
+/* 遗物：三段等级槽与百分比进度分开，未解锁仍能读清条件。 */
+#relic-panel .relic-active-pill { color: #acc9c0; background: #70f5cd0c; }
+#relic-panel .relic-active-pill.on { color: #70f5cd; background: #70f5cd1c; }
+#relic-panel .relic-active-tip { margin-left: auto; color: #ffc574; font-size: 12px; }
+#relic-panel .relic-card { align-items: stretch; padding: 14px 12px; gap: 10px; }
+#relic-panel .relic-card.locked {
+  opacity: 1; background: var(--bench-hatch) right 10px top 10px / 36px 8px no-repeat, #0a1918;
+}
+#relic-panel .relic-card.locked .relic-card-icon, #relic-panel .locked .relic-card-title b { color: #8ca9a1; }
+#relic-panel .relic-card-icon { border-radius: 50%; align-self: start; }
+#relic-panel .relic-card-icon svg { max-width: 75%; }
+#relic-panel .relic-effect { color: #b0c9bf; font-size: 13px; display: block; min-height: 3em; }
+#relic-panel .relic-level { color: #a5bfb6; font: 12px var(--bench-mono); }
+#relic-panel .relic-foot { margin-top: auto; }
+#relic-panel .relic-progress { height: 5px; border-radius: 0; }
+#relic-panel .relic-card:not(.locked) .relic-progress {
+  mask-image: repeating-linear-gradient(to right, black 0 calc(100% / 3 - 2px), transparent calc(100% / 3 - 2px) calc(100% / 3));
+}
+#relic-panel .relic-progress i { background: var(--rc); border-radius: 0; }
+#relic-panel .relic-upgrade:not(.disabled) { color: #ffb44e; border-color: #ffb44e88; }
+
+/* 武器架：电极与炮体的侧视线稿，置于标定网格上，不占用操作区。 */
+@media (min-width: 860px) {
+  #weapon-panel #weapon-list-content { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+  #weapon-panel .gear-summary { grid-column: 1 / -1; }
+}
+#weapon-panel .wp-section {
+  --schematic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 360 120' fill='none' stroke='%2370f5cd' stroke-width='1.5' stroke-linejoin='round'%3E%3Cg transform='rotate(-12 180 60)'%3E%3Cpath d='M27 55H96V65H27L18 60ZM108 48H275L344 60 275 72H108Z' fill='%231f4d43'/%3E%3Cpath d='M29 56V64M39 56V64M49 56V64M59 56V64M69 56V64M79 56V64M89 56V64M88 51V40L103 27 108 31V89L103 93 88 80V69M108 54H268L308 60 268 66H108M120 48L140 72M126 48L146 72M132 48L152 72'/%3E%3Cpath d='M151 60H294' stroke='%23e4fff3' stroke-width='3'/%3E%3Ccircle cx='101' cy='60' r='4' fill='%23ffb44e' stroke='none'/%3E%3C/g%3E%3C/svg%3E");
+  padding: clamp(12px, 1.5vw, 22px); text-align: left;
+}
+#weapon-panel .wp-section:last-of-type {
+  --schematic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 360 120' fill='none' stroke='%2370f5cd' stroke-width='1.5' stroke-linejoin='round'%3E%3Cpath fill='%231f4d43' d='M40 43H92L111 30H215L227 42H307V38H323V71H307V67H228L217 78H147L133 70H107L94 103H65L76 72H40Z'/%3E%3Cpath d='M70 45V72M76 45H102L115 36H175V70H142L132 64H76ZM185 38H211L221 46V62L211 70H185ZM229 47H306V62H229ZM242 42V67M248 42V67M254 42V67M260 42V67M275 52H305M275 57H305M315 38V71M125 29V21H173V29M105 85H126L132 70M48 51H61M48 57H61M48 63H61M82 77L75 96H89L97 77ZM146 78V87H204V78'/%3E%3Ccircle cx='149' cy='53' r='12'/%3E%3Ccircle cx='149' cy='53' r='6' fill='%23ffb44e' stroke='none'/%3E%3Cpath d='M85 54H126M193 46V62M200 46V62M207 46V62' stroke='%23e4fff3' stroke-width='3'/%3E%3C/svg%3E");
+}
+#weapon-panel .wp-section::before {
+  content: ''; display: block; height: clamp(96px, 25vh, 240px); margin-bottom: 12px;
+  border-block: 1px solid var(--bench-line);
+  background: var(--schematic) center / 96% 95% no-repeat,
+    var(--bench-scale) center bottom / 100% 6px no-repeat,
+    linear-gradient(#70f5cd0c 1px, transparent 1px) center / 22px 22px,
+    linear-gradient(90deg, #70f5cd0c 1px, transparent 1px) center / 22px 22px,
+    radial-gradient(ellipse, #123f35, #061513 75%);
+}
+#weapon-panel .wp-head h2 { font-size: clamp(16px, 1.5vw, 24px); text-align: left; }
+#weapon-panel .wp-head .cr-chip { font: 13px var(--bench-mono); color: #70f5cd; border: 0; border-radius: 0; }
+#weapon-panel .wp-stat, #weapon-panel .wp-note { font-size: 13px; text-align: left; line-height: 1.5; }
+#weapon-panel .wp-stat { color: #b4e1d3; margin: 8px 0 16px; font-variant-numeric: tabular-nums; }
+#weapon-panel .wp-note { color: #9ab8ae; margin: 10px 0 0; }
+#weapon-panel .ui-tabs .ui-button.disabled { opacity: var(--cr-o-07); }
+@media (max-height: 520px) {
+  #weapon-panel .wp-section::before { height: 64px; margin-bottom: 4px; }
+  #weapon-panel .wp-stat { margin: 4px 0; }
+  #weapon-panel .wp-head { flex-wrap: wrap; }
+  #gear-panel .gear-slot { gap: 4px; padding-inline: 5px; }
+  #gear-panel .gear-slot .cr-btn { padding: 0 4px; min-width: 42px; }
+}

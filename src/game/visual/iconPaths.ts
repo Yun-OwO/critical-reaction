@@ -1,90 +1,245 @@
 /**
- * 内置几何图标的路径数据（T12 / R21）
- *
- * **这里是唯一的真实来源。** `assets/icons/*.svg` 由 `tools/build-icons.mjs`
- * 依据本文件生成，`tests/localSvgIcons.test.ts` 会校验两者一致，防止漂移。
- *
- * 设计约束（对齐 R01）：封闭几何、棱角分明 + 正圆、单主体、
- * 细描边无填充（霓虹勾线感）、24×24 视框。
- *
- * 为什么不用字符/Emoji 当图标：
- * Emoji 在各平台渲染完全不同（iOS 彩色、Windows 单色、Android 另一套）；
- * 装饰性符号区字符（⚗▤⬡⚛）在项目字体子集里实测**全部缺失**，会静默回退
- * 系统字体。两者都违反「跨设备一致」，且不报错。
+ * 24 格实验室丝印。白色剪影减去穿透槽，石墨为折面，信号色只点亮功能节点。
+ * 每层使用 evenodd 闭合多边形，透明处透出当前面板或场景，不依赖底板色。
+ */
+export const ICON_MATERIALS = [
+  { paint: '#f5f8fa', tint: '#ffffff' },
+  { paint: '#35404b', tint: '#444444' },
+  { paint: 'currentColor', tint: '#c6c6c6' }
+] as const;
+export const ICON_EDGE = '#10161d';
+export const ICON_EDGE_WIDTH = 1.2;
 
-/** 图标路径表：图标名 → 24×24 视框内的 path d 数组。 */
+type Mark = readonly [stencil: string, graphite: string, signal: string];
+
 export const ICON_PATHS = {
-  // —— 祝福槽位 ——
-  vitality: ['M12 3.5a8.5 8.5 0 100 17 8.5 8.5 0 100-17', 'M12 8v8M8 12h8'],
-  awaken: ['M12 2.6l2.3 6.1 6.1 2.3-6.1 2.3-2.3 6.1-2.3-6.1L3.6 11l6.1-2.3z'],
-  capacity: ['M12 2.8l9.2 9.2-9.2 9.2L2.8 12z', 'M8.4 8.4h7.2v7.2H8.4z'],
-  might: ['M4.2 4.2l7.1 7.1M19.8 4.2l-7.1 7.1', 'M11.3 11.3L5.6 20.4l-1.8.5.5-1.8 6.9-8.7', 'M12.7 11.3l5.7 9.1 1.8.5-.5-1.8-6.9-8.7'],
-  swift: ['M3.2 8.4h9.4', 'M3.2 12h7', 'M3.2 15.6h5.4', 'M20.6 4.4l-6.8 15.2'],
-  attack: ['M12 2.6l4.4 9.2-4.4 3.2-4.4-3.2z', 'M12 15v6.4', 'M9.2 18.2h5.6'],
-  special: ['M12 2.6l7 7.4-7 11.4-7-11.4z', 'M12 7.6l3.4 3.4-3.4 4.2-3.4-4.2z'],
-  dash: ['M3.4 12h10.2', 'M17.4 7.6l3.6 4.4-3.6 4.4', 'M3.4 7.4h5.2', 'M3.4 16.6h5.2'],
-  passive: ['M12 2.8l7.4 3v5.6c0 4.4-3 7.6-7.4 9.8-4.4-2.2-7.4-5.4-7.4-9.8V5.8z', 'M12 7.2v9.6'],
-
-  // —— 学校符号 ——
-  schoolH: ['M12 2.8l9.2 9.2-9.2 9.2L2.8 12z'],
-  schoolO: ['M12 2.8a9.2 9.2 0 100 18.4 9.2 9.2 0 100-18.4', 'M12 7.4a4.6 4.6 0 100 9.2 4.6 4.6 0 100-9.2'],
-  schoolC: ['M12 2.6l8.2 4.7v9.4L12 21.4 3.8 16.7V7.3z'],
-  schoolCat: ['M12 2.6v4.2', 'M12 17.2v4.4', 'M4.3 7.3l3.6 2.1', 'M16.1 14.6l3.6 2.1', 'M19.7 7.3l-3.6 2.1', 'M7.9 14.6l-3.6 2.1', 'M12 8.6a3.4 3.4 0 100 6.8 3.4 3.4 0 100-6.8'],
-
-  // —— 房内装置 ——
-  burner: ['M12 3.2c2.8 3.4 4.2 6 4.2 8.2 0 2.4-1.9 4.4-4.2 4.4s-4.2-2-4.2-4.4c0-2.2 1.4-4.8 4.2-8.2', 'M6.4 20.4h11.2', 'M12 15.8v4.6'],
-  icebath: ['M12 2.6v18.8', 'M4.4 7.2l15.2 9.6', 'M19.6 7.2L4.4 16.8', 'M9.4 4.8L12 7.4l2.6-2.6', 'M9.4 19.2L12 16.6l2.6 2.6'],
-  still: ['M9 3.2h6', 'M10.4 3.2v5.4L6.6 18.4a2 2 0 001.8 2.8h7.2a2 2 0 001.8-2.8L13.6 8.6V3.2', 'M7.8 15.6h8.4'],
-  electrolytic: ['M12 3.2v4.4', 'M12 16.4v4.4', 'M4.4 8.2l3.4 2', 'M16.2 13.8l3.4 2', 'M19.6 8.2l-3.4 2', 'M7.8 13.8l-3.4 2', 'M12 9a3 3 0 100 6 3 3 0 100-6'],
-  reactor: ['M12 2.6a9.4 9.4 0 100 18.8 9.4 9.4 0 100-18.8', 'M12 6.2v11.6', 'M6.2 12h11.6'],
-  vent: ['M3.8 6.2h16.4l-2.2 3.4H6z', 'M4.4 9.6v8.8a1.8 1.8 0 001.8 1.8h11.6a1.8 1.8 0 001.8-1.8V9.6', 'M7.6 12.6v4.6', 'M10.8 12.6v4.6', 'M14 12.6v4.6', 'M17.2 12.6v4.6'],
-
-
-  // —— 装备槽位（替代原 Emoji 🛡 ⚛ 🎒 🥾）——
-  armor: ['M12 2.8l7.4 3v5.6c0 4.4-3 7.6-7.4 9.8-4.4-2.2-7.4-5.4-7.4-9.8V5.8z', 'M12 7.2v9.6'],
-  core: ['M12 2.8l9.2 9.2-9.2 9.2L2.8 12z', 'M12 8.2a3.8 3.8 0 100 7.6 3.8 3.8 0 100-7.6'],
-  bag: ['M4.6 8.4h14.8l-1.2 11.2H5.8z', 'M8.8 8.4V6.6a3.2 3.2 0 016.4 0v1.8'],
-  boots: ['M6.4 3.6h5.2v7.8l6 2.6v6.4H6.4z', 'M11.6 11.4v2.6'],
-  // —— 遗物（替代原 Emoji ❤ 🧤 ⚗ 🛡 ⚡ 🔥 ❄ 🌀 🔰 💎 🔋 🧪，用户 m04367）——
-  relicHeart: ['M12 20.4C7.6 17.4 4.2 14.4 4.2 10.4a4.2 4.2 0 018-2.2 4.2 4.2 0 018 2.2c0 4-3.4 7-7.8 10z'],
-  relicGlove: ['M8 20.4h8.4v-8.4H8z', 'M9.6 12V5.8a1.4 1.4 0 012.8 0V12', 'M12.4 12V4.8a1.4 1.4 0 012.8 0V12'],
-  relicShard: ['M12 2.6l6.2 6.4-6.2 12.4-6.2-12.4z', 'M5.8 9h12.4'],
-  relicOrbit: ['M12 5.2a6.8 6.8 0 106.8 6.8', 'M5.2 12a6.8 6.8 0 106.8-6.8', 'M12 9a3 3 0 100 6 3 3 0 100-6'],
-  relicBolt: ['M13.4 2.6L6 13.4h5l-1.2 8 8-11h-5.2z'],
-  relicFlame: ['M12 3.2c2.6 3.2 4 5.8 4 8 0 2.4-1.8 4.2-4 4.2s-4-1.8-4-4.2c0-2.2 1.4-4.8 4-8', 'M6.6 20.4h10.8'],
-  relicFrost: ['M12 3v18', 'M4.2 7.5l15.6 9', 'M19.8 7.5l-15.6 9', 'M9.4 4.6L12 7.2l2.6-2.6'],
-  relicResonance: ['M12 4.4a7.6 7.6 0 107.6 7.6', 'M12 8.2a3.8 3.8 0 013.8 3.8', 'M12 4.4v3.2', 'M4.4 12h3.2'],
-  relicShield: ['M12 3.2l7 2.6v5.4c0 4-2.8 7-7 9-4.2-2-7-5-7-9V5.8z', 'M9.4 11.8l2 2 3.4-3.6'],
-  relicCore: ['M12 3.2l6.4 6.2-6.4 11.4-6.4-11.4z', 'M5.6 9.4h12.8', 'M12 3.2v17.6'],
-  relicElectrode: ['M4.4 8.4h12.4v7.2H4.4z', 'M18.6 10.6h1.8v2.8h-1.8z', 'M6.6 10.6v2.8'],
-  relicCell: ['M9.6 2.8h4.8', 'M10.6 2.8v4.4h2.8V2.8', 'M10.6 7.2h2.8l1.8 9.6a2.6 2.6 0 01-2.6 3.2h-1.2a2.6 2.6 0 01-2.6-3.2z'],
-  lock: ['M6.4 10.6h11.2v9.4H6.4z', 'M8.8 10.6V8a3.2 3.2 0 016.4 0v2.6', 'M12 14v2.6'],
-
-  // —— 交互物 ——
-  terminal: ['M4.4 4.6h15.2v14.8H4.4z', 'M7.6 9l3 3-3 3', 'M13 15h4'],
-  merchant: ['M6.4 8.4h11.2l-1.4 11.2H7.8z', 'M9 8.4V6.2a3 3 0 016 0v2.2', 'M12 11.4v4.6'],
-  invest: ['M12 3.2l7 4.2v9.2l-7 4.2-7-4.2V7.4z', 'M12 8.6l3.2 3.4-3.2 3.4-3.2-3.4z']
-} as const;
+  // 祝福：生命十字、扫描眼、叠仓、液压冲头、风切翼。
+  vitality: [
+    'M8 2H16V8H22V12H14L11 9L8 12H2V8H8ZM2 14H9L11 12L14 15H22V16H16V22H8V16H2Z',
+    'M12 22L16 18V22ZM8 7V2H13Z',
+    'M5 12H8L11 9L14 12H19V14H14L11 11L8 14H5Z'
+  ],
+  awaken: [
+    'M1 11L8 5H16L23 11H18L14 8H10L6 11ZM1 13H6L10 16H14L18 13H23L16 19H8ZM10 2H14V4H10ZM10 20H14V22H10Z',
+    'M1 13H6L10 16H5ZM19 8L23 11H18L14 8Z',
+    'M12 8L16 12L12 16L8 12Z'
+  ],
+  capacity: [
+    'M2 5L10 2H14L22 5L12 9ZM2 8L12 12L22 8V12L12 16L2 12ZM2 15L12 19L22 15V19L12 23L2 19Z',
+    'M12 12L22 8V12L12 16ZM12 19L22 15V19L12 23Z',
+    'M16 12L21 10V12L16 14ZM16 19L21 17V19L16 21Z'
+  ],
+  might: [
+    'M2 3H7V11H2ZM9 3H15V11H9ZM17 3H22V11H17ZM5 13H19V16L14 21H10L5 16Z',
+    'M2 8H7V11H2ZM9 8H15V11H9ZM17 8H22V11H17ZM14 21V16L19 13V16Z',
+    'M9 14H15L12 18Z'
+  ],
+  swift: [
+    'M1 5H22L18 9H5ZM5 11H18L14 15H8ZM8 17H14L10 22Z',
+    'M1 5H8L11 9H5ZM5 11H10L12 15H8Z',
+    'M16 5H22L18 9H12Z'
+  ],
+  // 动作：斜切攻击、放电阵列、二段推进、待机联轴器。
+  attack: [
+    'M3 18L13 4L23 2L12 17L7 18L16 7L5 18ZM2 22L10 20H16L22 11L19 20L16 22Z',
+    'M16 7L23 2L12 17L7 18Z',
+    'M2 14L5 7L11 5L7 9Z'
+  ],
+  special: [
+    'M12 1L14 8L21 3L16 10L23 12L16 14L21 21L14 16L12 23L10 16L3 21L8 14L1 12L8 10L3 3L10 8ZM12 8L16 12L12 16L8 12Z',
+    'M16 14L21 21L14 16L16 12L23 12ZM12 16V23L10 16Z',
+    'M12 9L15 12L12 15L9 12Z'
+  ],
+  dash: [
+    'M2 4H8L15 12L8 20H2L9 12ZM11 4H16L23 12L16 20H11L18 12Z',
+    'M9 12H15L8 20H2ZM18 12H23L16 20H11Z',
+    'M1 10H5L7 12L5 14H1L3 12Z'
+  ],
+  passive: [
+    'M2 8L8 2H11V6H9L6 9V11H2ZM13 2H16L22 8V11H18V9L15 6H13ZM22 13V16L16 22H13V18H15L18 15V13ZM11 22H8L2 16V13H6V15L9 18H11Z',
+    'M8 8H16V16H8ZM10 10H14V14H10Z',
+    'M10 10H14V14H10Z'
+  ],
+  // 学派：以氢桥、双氧键、碳蜂巢和逆向催化回路代替元素贴字。
+  schoolH: [
+    'M2 6L6 2H10L7 9H11L9 14H5L2 22ZM22 18L18 22H14L17 15H13L15 10H19L22 2Z',
+    'M2 17L5 14L2 22ZM22 7L19 10L22 2Z',
+    'M13 5H17L13 11H16L8 20L11 13H8Z'
+  ],
+  schoolO: [
+    'M2 13L8 7H11L7 11L5 14V17L7 19H10L14 15H18L11 22H6L2 18ZM22 11L16 17H13L17 13L19 10V7L17 5H14L10 9H6L13 2H18L22 6Z',
+    'M2 18L5 17L7 19L6 22ZM17 5L18 2L22 6L19 7Z',
+    'M7 16L14 9H17L10 16Z'
+  ],
+  schoolC: [
+    'M2 7L12 1L22 7L18 9L12 6L6 9ZM2 9L6 11V15L11 18V23L2 17ZM13 18L18 15V11L22 9V17L13 23Z',
+    'M13 18L18 15V11L22 9V17L13 23Z',
+    'M8 10L12 8L16 10V14L12 16L8 14Z'
+  ],
+  schoolCat: [
+    'M2 9L9 2H19L15 6H11L8 9H12L5 15ZM22 15L15 22H5L9 18H13L16 15H12L19 9Z',
+    'M5 15L2 9H12ZM19 9L22 15H12Z',
+    'M16 2H22V8ZM2 16L8 22H2Z'
+  ],
+  // 设施：火焰喷口、低温浸槽、蒸馏支管、电极、三叶反应堆、百叶排风口。
+  burner: [
+    'M5 8L11 1L10 7L13 5L12 11H8ZM14 11L17 3L20 8L17 11ZM5 13H19L15 17V19L20 22H4L9 19V17Z',
+    'M5 13H19L16 16H8ZM12 19H15L20 22H12Z',
+    'M10 11L13 5L15 8L13 11Z'
+  ],
+  icebath: [
+    'M2 11H6L8 18H16L18 11H22L19 22H5ZM5 4L10 2L12 7L7 9ZM13 5L18 3L20 8L15 10Z',
+    'M5 4L10 2L7 9ZM13 5L18 3L15 10ZM19 22H5L8 18H16Z',
+    'M8 12H16L14 16H10Z'
+  ],
+  still: [
+    'M5 2H14V5H12V7L22 10V14L12 11L17 19L15 22H3L1 19L7 8V5H5ZM9 10L5 19H13Z',
+    'M12 7L22 10V14L12 11ZM3 22L5 19H13L15 22Z',
+    'M8 14H11L13 19H5ZM20 15L22 18L20 20L18 18Z'
+  ],
+  electrolytic: [
+    'M2 7H5V2H9V7H7V16H2ZM22 7H19V2H15V7H17V16H22ZM2 18H22L19 22H5Z',
+    'M2 18H22L19 22H5ZM2 12H7V16H2ZM17 12H22V16H17Z',
+    'M12 4H15L12 10H16L9 18L11 13H8Z'
+  ],
+  reactor: [
+    'M1 12L6 3H11V7L8 12ZM13 3H18L23 12H16L13 7ZM5 18L9 15L15 15L19 18L17 22H7Z',
+    'M1 12L6 3L8 12ZM18 3L23 12H16ZM7 22L9 15H15L17 22Z',
+    'M9 12L11 9H13L15 12L13 15H11Z'
+  ],
+  vent: [
+    'M1 9L9 2H15L23 9ZM3 11H21L18 14H3ZM3 16H21L18 19H3ZM3 21H21V23H3Z',
+    'M12 2H15L23 9H12ZM3 21H21V23H3Z',
+    'M13 11H18L15 14H10ZM8 16H13L10 19H5Z'
+  ],
+  // 装备：装配结构决定剪影，不套用统一六边形背景。
+  armor: [
+    'M2 3H8L12 8L16 3H22L19 11L12 15L5 11ZM6 14L12 18L18 14L19 19L12 23L5 19Z',
+    'M12 15L16 3H22L19 11ZM12 18L18 14L19 19L12 23Z',
+    'M8 8L12 10L16 8L12 14Z'
+  ],
+  core: [
+    'M1 7L6 2H18L23 7H17L15 5H9L7 7ZM1 17L6 22H18L23 17H17L15 19H9L7 17ZM3 9H7V15H3ZM17 9H21V15H17Z',
+    'M3 9H7V15H3ZM17 9H21V15H17Z',
+    'M12 6L17 12L12 18L7 12Z'
+  ],
+  bag: [
+    'M2 8L5 5H8V2H16V5H19L22 8V11H2ZM10 4V6H14V4ZM2 13H6V22H4L2 20ZM8 13H16V22H8ZM18 13H22V20L20 22H18Z',
+    'M2 8H22V11H2ZM8 19H16V22H8Z',
+    'M10 8H14V15H10Z'
+  ],
+  boots: [
+    'M3 2H15L13 6H5ZM5 8H13L16 12L20 13L23 17H10L4 14ZM3 16L9 19H22L19 22H9L2 19Z',
+    'M3 16L9 19H22L19 22H9L2 19ZM15 12L20 13L23 17H17Z',
+    'M5 8H10L8 13H4Z'
+  ],
+  // 遗物：心脉、键合手套、断片、粒子轨、放电槽、燃烧、霜晶、谐振器。
+  relicHeart: [
+    'M2 7L6 3H9L12 6L15 3H18L22 7V11H16L14 14L10 8L7 11H2ZM3 13H8L10 11L14 18L17 13H21L12 22Z',
+    'M12 6L15 3H18L22 7V11H16ZM3 13H8L12 22Z',
+    'M2 11H7L10 8L14 14L16 11H22V13H17L14 18L10 11L8 13H2Z'
+  ],
+  relicGlove: [
+    'M6 4H9V11H6ZM10 2H13V10H10ZM14 3H17V10H14ZM18 5H21V13L17 17H8L2 11V8L4 7L8 12H18ZM8 19H17V22H8Z',
+    'M12 17L17 12H21V13L17 17ZM8 19H17V22H8Z',
+    'M9 12H15L12 16Z'
+  ],
+  relicShard: [
+    'M2 16L6 5L11 2L7 15ZM6 21L12 6L18 3L12 18ZM14 22L17 12L22 9L20 18Z',
+    'M2 16L11 2L7 15ZM6 21L18 3L12 18Z',
+    'M14 22L17 12L22 9Z'
+  ],
+  relicOrbit: [
+    'M2 15L7 9L16 4H22V9L17 15L8 20H2ZM5 17H8L16 12L19 8V7H16L8 12L5 16ZM3 3H8L6 7H3ZM16 21L18 17H21V21Z',
+    'M2 20L5 17H8L16 12L19 8L22 9L17 15L8 20Z',
+    'M8 11L13 8L16 12L11 16Z'
+  ],
+  relicBolt: [
+    'M11 2H20L13 9H21L5 23L10 14H3ZM10 11H15L14 12H9Z',
+    'M13 9H21L5 23L15 11Z',
+    'M2 4H7L5 7H1ZM18 17H23L21 20H15Z'
+  ],
+  relicFlame: [
+    'M3 18V9L7 13L11 6L10 1L17 7V12L21 8V17L16 22H14L16 16L13 12L8 18L10 22H7Z',
+    'M3 18V9L7 13L8 18L10 22H7ZM21 8V17L16 22H14L16 16Z',
+    'M10 18L13 14L15 17L12 22Z'
+  ],
+  relicFrost: [
+    'M10 1H14V5L17 3V6L12 9L7 6V3L10 5ZM10 23H14V19L17 21V18L12 15L7 18V21L10 19ZM1 9L6 8L10 12L6 16L1 15L4 12ZM23 9L18 8L14 12L18 16L23 15L20 12Z',
+    'M1 15L4 12H10L6 16ZM14 12H20L23 15L18 16ZM12 15L17 18V21L14 19V23H12Z',
+    'M12 8L16 12L12 16L8 12Z'
+  ],
+  relicResonance: [
+    'M6 2H10V11L12 13L14 11V2H18V12L14 16V22H10V16L6 12ZM2 5H4V11H2ZM20 5H22V11H20Z',
+    'M12 13L14 11V2H18V12L14 16V22H12Z',
+    'M9 16H15V19H9ZM2 5H4V11H2ZM20 5H22V11H20Z'
+  ],
+  relicShield: [
+    'M2 6L12 2L22 6L21 10L12 6L3 10ZM3 12L7 10L8 14L11 17V22L4 16ZM21 12L17 10L16 14L13 17V22L20 16Z',
+    'M21 12L17 10L16 14L13 17V22L20 16Z',
+    'M9 10L12 8L15 10L12 15Z'
+  ],
+  relicCore: [
+    'M12 1L22 11L17 10L12 6L7 10L2 11ZM2 13L7 14L12 18L17 14L22 13L12 23ZM2 8V4H6ZM18 20H22V16Z',
+    'M12 1L22 11L17 10L12 6ZM2 13L7 14L12 18V23Z',
+    'M5 12L10 10L12 7L14 10L19 12L14 14L12 17L10 14Z'
+  ],
+  relicElectrode: [
+    'M1 5H4V3H16V10H4V8H1ZM23 16H20V14H8V21H20V19H23ZM7 5H9V8H7ZM15 16H17V19H15Z',
+    'M10 3H16V10H10ZM14 14H8V21H14Z',
+    'M18 5H22V8H18ZM2 16H6V19H2Z'
+  ],
+  relicCell: [
+    'M2 5H5V2H9V5H11V22H6L2 18ZM13 5H15V2H19V5H22V18L18 22H13ZM5 8H8V16H5ZM16 8H19V16H16Z',
+    'M2 18H11V22H6ZM13 18H22L18 22H13Z',
+    'M5 13H8V16H5ZM16 9H19V16H16Z'
+  ],
+  lock: [
+    'M5 9V5L9 1H15L19 5V9H16V6L14 4H10L8 6V9ZM3 11H21V19L18 22H6L3 19ZM10 13H14V16L13 17V20H11V17L10 16Z',
+    'M15 22L21 16V19L18 22ZM16 6L19 5V9H16Z',
+    'M10 13H14V16H10Z'
+  ],
+  terminal: [
+    'M2 6L5 3H22V15L19 18H2ZM5 6H19V15H5ZM8 20H16L19 22H5Z',
+    'M8 20H16L19 22H5ZM16 18L22 12V15L19 18Z',
+    'M6 7H9L13 10L9 14H6L10 10ZM13 12H18V14H13Z'
+  ],
+  merchant: [
+    'M1 10L5 3H9L7 10ZM9 10L11 3H14L15 10ZM17 10L16 3H20L23 10ZM3 12H7V18H17V12H21V21H3Z',
+    'M3 21L7 18H17L21 21ZM17 10L16 3H20L23 10Z',
+    'M10 12H15V16H10Z'
+  ],
+  invest: [
+    'M2 16H6V22H2ZM8 12H12V22H8ZM14 8L10 8L16 2L23 8H19V22H14Z',
+    'M2 19H6V22H2ZM8 17H12V22H8ZM14 15H19V22H14Z',
+    'M2 8L7 3H11L6 8Z'
+  ]
+} as const satisfies Record<string, Mark>;
 
 export type IconName = keyof typeof ICON_PATHS;
 
-/** Resource IDs are never player-facing labels; legacy/unknown IDs get a neutral icon. */
 export function resolveIconName(name: string): IconName {
   return Object.prototype.hasOwnProperty.call(ICON_PATHS, name) ? name as IconName : 'terminal';
 }
 
-/**
- * 生成内联 SVG 字符串（供 DOM UI 使用）。
- *
- * DOM 面板（三选一卡、事件面板）走 innerHTML，没法直接用 Phaser 纹理，
- * 所以这里产出与 `assets/icons/*.svg` **完全同形**的内联标记——
- * 两者由同一个 ICON_PATHS 派生，并由测试锁定一致。
- */
+/** 独立印刷版只用三种信号油墨；游戏内仍由所属学派、稀有度或状态指定。 */
+export function printSignal(name: IconName): string {
+  switch (name) {
+    case 'attack': case 'might': case 'special': case 'schoolH': case 'burner': case 'reactor':
+    case 'relicHeart': case 'relicFlame': case 'lock': return '#ff573b';
+    case 'capacity': case 'schoolC': case 'electrolytic': case 'armor': case 'bag':
+    case 'relicGlove': case 'relicBolt': case 'relicElectrode': case 'merchant': case 'invest': return '#ffcb38';
+    default: return '#29e8df';
+  }
+}
+
 export function iconSvg(name: IconName, size = 22, color = 'currentColor'): string {
-  const paths = ICON_PATHS[name];
-  if (!paths) return '';
-  const body = paths.map((d) => `<path d="${d}"/>`).join('');
-  return `<svg class="cr-icon" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" `
-    + `stroke="${color}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" `
-    + `aria-hidden="true" focusable="false">${body}</svg>`;
+  if (!Object.prototype.hasOwnProperty.call(ICON_PATHS, name)) return '';
+  const body = ICON_PATHS[name].map((d, index) => {
+    const { paint } = ICON_MATERIALS[index];
+    const fill = paint === 'currentColor' ? color : paint;
+    const edge = index === 0 ? ` stroke="${ICON_EDGE}" stroke-width="${ICON_EDGE_WIDTH}" paint-order="stroke fill"` : '';
+    return `<path d="${d}" fill="${fill}"${edge}/>`;
+  }).join('');
+  return `<svg xmlns="http://www.w3.org/2000/svg" class="cr-icon" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" fill-rule="evenodd" stroke-linejoin="bevel" aria-hidden="true" focusable="false">${body}</svg>`;
 }

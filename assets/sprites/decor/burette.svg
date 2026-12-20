@@ -1,10 +1,16 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <path d="M23 5 L23 40 L32 54 L41 40 L41 5 Z" fill="#111a24" fill-opacity=".72" stroke="#94a3b8" stroke-width="2.4" stroke-linejoin="round"/>
-  <path d="M24 30 L40 30 L40 40 L32 51 L24 40 Z" fill="#67e8f9" fill-opacity=".12"/>
-  <g fill="none" stroke="#64748b" stroke-width="1.6" opacity=".8">
-    <path d="M23 12 L31 12"/>
-    <path d="M23 19 L31 19"/>
-    <path d="M23 26 L31 26"/>
-  </g>
-  <circle cx="32" cy="42" r="2.6" fill="none" stroke="#cbd5e1" stroke-width="1.9"/>
+  <!-- Titrator: cut collar, split gauge, two-position lever, nozzle. -->
+  <path fill="#28576d" d="M18 7H44V35L38 42 35 54 31 57 25 43 18 35Z"/>
+  <path fill="#07131e" stroke="#fff" stroke-width="3" d="M18 7H40V34L33 41V50L29 54 25 50V41L18 34Z"/>
+  <path fill="#27efff" d="M21 16H29V36H25L21 32Z"/>
+  <path fill="#fff" d="M21 16H29V19H21ZM14 3H41L45 7V11H14ZM28 47H31V51H28Z"/>
+  <path fill="#07131e" d="M19 6H38L40 8H19Z"/>
+  <path stroke="#fff" stroke-width="2" d="M31 15H39M35 20H39M31 25H39M35 30H39"/>
+  <path fill="#122f41" stroke="#38f3ff" stroke-width="2" d="M5 11H10V33H5ZM44 23H50M44 17H54M44 11H50"/>
+  <path fill="#145566" d="M9 39H58V47L54 51H45L42 48H13L9 44Z"/>
+  <path fill="#fff" d="M7 36H41L45 32H56V44L52 48H45L41 44H7Z"/>
+  <path fill="#07131e" d="M12 38H15L12 42H9ZM18 38H21L18 42H15ZM24 38H27L24 42H21ZM46 35H53V42L50 45H46Z"/>
+  <path fill="#07131e" stroke="#fff" stroke-width="2" d="M23 36 27 32H35L39 36V44L35 48H27L23 44Z"/>
+  <path stroke="#3af7ff" stroke-width="3" d="M27 44 35 36M49 37V42"/>
+  <path fill="#40faff" d="M29 55 33 60 31 62H27L25 60Z"/>
 </svg>

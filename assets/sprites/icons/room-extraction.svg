@@ -1,36 +1,17 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 88">
-  <!--
-    房间图标 · 撤离房（2026-11-29 第三次重绘：五阶明暗梯度）
-    梯度：深底 #08222f → 暗面 #143a4c → 受光面 #22a3c2 → 亮边 #8ff0ff → 亮芯 #ffffff
-  -->
-  <defs>
-    <clipPath id="reB"><path d="M20 32 30 32 30 74 20 74Z"/></clipPath>
-  </defs>
-
-  <!-- 门框 -->
-  <path d="M14 76 14 26 66 26 66 76" fill="none" stroke="#06b6d4" stroke-width="3.2" stroke-linejoin="miter"/>
-  <!-- 左柱内侧受光 -->
-  <path d="M20 74 20 32 27 32 27 74Z" fill="#22a3c2" fill-opacity=".8"/>
-  <!-- 右柱暗面 -->
-  <path d="M59 32 66 32 66 76 59 76Z" fill="#143a4c" fill-opacity=".9"/>
-  <g clip-path="url(#reB)" stroke="#123240" stroke-width="1.2">
-    <line x1="20" y1="40" x2="30" y2="40"/>
-    <line x1="20" y1="48" x2="30" y2="48"/>
-    <line x1="20" y1="56" x2="30" y2="56"/>
-    <line x1="20" y1="64" x2="30" y2="64"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 88" stroke-linejoin="bevel">
+  <title>撤离 · 越界航向</title>
+  <path d="M7 27 20 14H35V26H24L19 31V60H49L54 55V44H66V60L54 73H7ZM40 9H72V41H60V31L37 54 27 44 50 21H40Z" transform="translate(2 5)" fill="#03070a" fill-opacity=".85"/>
+  <path d="M7 27 20 14H35V26H24L19 31V60H49L54 55V44H66V60L54 73H7ZM40 9H72V41H60V31L37 54 27 44 50 21H40Z" transform="translate(1 3)" fill="#06b6d4" fill-opacity=".42"/>
+  <path d="M7 27 20 14H35V26H24L19 31V60H49L54 55V44H66V60L54 73H7ZM40 9H72V41H60V31L37 54 27 44 50 21H40Z" fill="#091015" stroke="#06b6d4" stroke-width="3.2"/>
+  <path d="M10 29 21 18H31V22H22L15 29V64H51L58 57V48H62V59L53 69H10ZM43 12H69V38H63V24L37 50 31 44 57 18H43Z" fill="#f1f4ee"/>
+  <path d="M10 64H51L58 57V48H62V59L53 69H10ZM34 47 65 16V24L37 50Z" fill="#66808a" fill-opacity=".69"/>
+  <path d="M7 48H20V55H7ZM35 59H41V74H35Z" fill="#091015"/>
+  <path d="M7 51H17V53H7ZM37 63H39V73H37ZM24 39 35 28H42L27 43Z" fill="#06b6d4"/>
+  <path d="M43 12H69L65 15H43ZM10 29 21 18H30L22 21 10 34Z" fill="#ffffff"/>
+  <path d="M8 17V9H16M71 50V57M66 69 59 77H49" fill="none" stroke="#06b6d4" stroke-width="2.4"/>
+  <g stroke="#f4ffff" stroke-width="1.2">
+    <line x1="19" y1="68" x2="22" y2="64"/>
+    <line x1="24" y1="68" x2="27" y2="64"/>
+    <line x1="29" y1="68" x2="32" y2="64"/>
   </g>
-  <!-- 亮边 -->
-  <path d="M16 76 16 27" stroke="#8ff0ff" stroke-width="2.2" stroke-opacity=".85"/>
-
-  <!-- 上升箭头 -->
-  <path d="M40 8 58 30 48 30 48 46 32 46 32 30 22 30Z" fill="#08222f" stroke="#22d3ee" stroke-width="2.6" stroke-linejoin="miter" fill-opacity=".92"/>
-  <path d="M40 8 58 30 40 30Z" fill="#3ee2f2" fill-opacity=".9"/>
-  <path d="M32 30 40 30 40 46 32 46Z" fill="#143a4c" fill-opacity=".85"/>
-  <path d="M40 8 58 30 40 30Z" fill="#8ff0ff" fill-opacity=".55"/>
-  <!-- 金点：出口身份 -->
-  <path d="M40 2 44 7 40 12 36 7Z" fill="#fde047" stroke="#ffb020" stroke-width="1.2"/>
-
-  <!-- 地面线 -->
-  <path d="M8 76 72 76" stroke="#06b6d4" stroke-width="3"/>
-  <path d="M8 76 72 76" stroke="#8ff0ff" stroke-width="1.4" stroke-opacity=".6"/>
 </svg>

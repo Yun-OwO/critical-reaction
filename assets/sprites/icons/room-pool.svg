@@ -1,44 +1,17 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 88">
-  <!--
-    房间图标 · 水池（2026-11-29 第三次重绘：五阶明暗梯度）
-    梯度：深底 #0f2a20 → 暗面 #14453a → 受光面 #22a37c → 亮边 #a7f3d0 → 亮芯 #d2fff0
-  -->
-  <defs>
-    <clipPath id="rpB"><path d="M6 42 22 42 22 66 6 66Z"/></clipPath>
-    <clipPath id="rpC"><path d="M22 42 74 42 74 66 22 66Z"/></clipPath>
-  </defs>
-
-  <!-- 池体 -->
-  <path d="M6 40 22 26 74 26 74 66 22 66Z" fill="#0f2a20" stroke="#34d399" stroke-width="3.2" stroke-linejoin="miter" fill-opacity=".92"/>
-  <!-- 池口受光面 -->
-  <path d="M6 40 22 26 74 26 74 42 22 42Z" fill="#22a37c" fill-opacity=".8"/>
-  <!-- 池身暗面 -->
-  <path d="M22 42 74 42 74 66 22 66Z" fill="#14453a" fill-opacity=".9"/>
-  <!-- 楔形深色（左侧收边，交代 2.5D 侧面） -->
-  <path d="M6 40 22 42 22 66 6 66Z" fill="#07120f"/>
-  <!-- 池身排线 -->
-  <g clip-path="url(#rpC)" stroke="#123a30" stroke-width="1.2">
-    <line x1="22" y1="50" x2="76" y2="50"/>
-    <line x1="22" y1="56" x2="76" y2="56"/>
-    <line x1="22" y1="62" x2="76" y2="62"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 88" stroke-linejoin="bevel">
+  <title>水池 · 液位补给</title>
+  <path d="M39 7 62 37V52L50 63H28L16 52V37ZM6 60 26 69H52L72 60V69L54 78H24L6 69Z" transform="translate(2 5)" fill="#03070a" fill-opacity=".85"/>
+  <path d="M39 7 62 37V52L50 63H28L16 52V37ZM6 60 26 69H52L72 60V69L54 78H24L6 69Z" transform="translate(1 3)" fill="#34d399" fill-opacity=".42"/>
+  <path d="M39 7 62 37V52L50 63H28L16 52V37ZM6 60 26 69H52L72 60V69L54 78H24L6 69Z" fill="#091015" stroke="#34d399" stroke-width="3.2"/>
+  <path d="M39 13 58 38V50L48 59H30L20 50V38Z" fill="#f1f4ee"/>
+  <path d="M39 13 58 38V50L48 59H39Z" fill="#66808a" fill-opacity=".69"/>
+  <path d="M17 42 31 36 49 42 60 37V47L49 52 31 46 17 52Z" fill="#091015"/>
+  <path d="M20 46 31 41 49 47 58 42V46L49 50 31 44 20 49ZM9 65 26 72H52L69 65V68L53 75H25L9 68Z" fill="#34d399"/>
+  <path d="M39 13 29 34 21 37ZM24 51 31 48 36 50 28 54Z" fill="#ffffff"/>
+  <path d="M6 43V32H14M72 43V32H64M6 48V54M72 48V54" fill="none" stroke="#34d399" stroke-width="2.4"/>
+  <g stroke="#f4ffff" stroke-width="1.2">
+    <line x1="43" y1="53" x2="43" y2="57"/>
+    <line x1="47" y1="53" x2="47" y2="57"/>
+    <line x1="51" y1="52" x2="51" y2="55"/>
   </g>
-  <g clip-path="url(#rpB)" stroke="#06201a" stroke-width="1.2">
-    <line x1="6" y1="48" x2="22" y2="48"/>
-    <line x1="6" y1="54" x2="22" y2="54"/>
-    <line x1="6" y1="60" x2="22" y2="60"/>
-  </g>
-  <!-- 明暗交界 -->
-  <path d="M6 42 22 42 74 42" stroke="#2fb98c" stroke-width="2.4"/>
-
-  <!-- 液面高光带（最亮的横条） -->
-  <rect x="8" y="42" width="66" height="3" fill="#d2fff0"/>
-  <!-- 浮泡（三阶：底/中/亮） -->
-  <g stroke="#8ef0c8" stroke-width="2.4">
-    <circle cx="26" cy="14" r="8" fill="#0f2a20"/>
-    <circle cx="47" cy="9" r="5.5" fill="#0f2a20"/>
-    <circle cx="60" cy="17" r="4" fill="#0f2a20"/>
-  </g>
-  <path d="M22 12A8 8 0 0 1 26 6" stroke="#d2fff0" stroke-width="2.2" fill="none"/>
-  <circle cx="26" cy="14" r="3" fill="#a7f3d0" fill-opacity=".9"/>
-  <circle cx="49" cy="9" r="1.8" fill="#fde047"/>
 </svg>

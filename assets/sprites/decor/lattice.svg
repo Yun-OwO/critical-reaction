@@ -1,9 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <path d="M32 7 L53 32 L32 57 L11 32 Z" fill="#111a24" fill-opacity=".72" stroke="#94a3b8" stroke-width="2.4" stroke-linejoin="round"/>
-  <path d="M11 32 L53 32" fill="none" stroke="#64748b" stroke-width="1.6" opacity=".7"/>
-  <path d="M32 7 L32 57" fill="none" stroke="#64748b" stroke-width="1.6" opacity=".7"/>
-  <circle cx="32" cy="7" r="2.8" fill="#cbd5e1"/>
-  <circle cx="32" cy="57" r="2.8" fill="#cbd5e1"/>
-  <circle cx="53" cy="32" r="2.8" fill="#67e8f9"/>
-  <circle cx="11" cy="32" r="2.8" fill="#67e8f9"/>
+  <!-- Cutaway unit cell. Recessed axes are below the central specimen. -->
+  <path fill="#081522" fill-rule="evenodd" d="M4 17 31 2 59 16V48L32 62 4 47ZM10 21 31 9 53 20V44L32 55 10 43Z"/>
+  <path fill="none" stroke="#286782" stroke-width="4" d="M32 7V34L7 46M32 34 57 46M11 23V46L34 59 59 46V19"/>
+  <path fill="none" stroke="#58f7ff" stroke-width="2" stroke-dasharray="4 3" d="M32 7V34L7 46M32 34 57 46"/>
+  <path fill="none" stroke="#fff" stroke-width="3" d="M7 17 31 5 55 17V44L31 57 7 44ZM7 17 31 30 55 17M31 30V57"/>
+  <path fill="#07131e" stroke="#94fbff" stroke-width="2" d="M30 15H34L44 28V32L34 44H30L19 32V28Z"/>
+  <path fill="#1cecff" d="M31 18 22 30 31 34 41 30ZM31 36 41 32 31 42Z"/>
+  <path fill="#fff" d="M31 18V32L24 29ZM27 2H36V10H27ZM2 13H12V22H2ZM51 13H60V22H51ZM2 40H12V48H2ZM51 40H60V48H51ZM26 52H36V61H26Z"/>
+  <path fill="#09121d" d="M30 4H33V8H30ZM5 16H9V19H5ZM54 16H57V19H54ZM5 43H9V46H5ZM54 43H57V46H54ZM29 55H33V58H29Z"/>
+  <path fill="#fff" d="M15 2H18L15 8H12ZM20 2H23L20 8H17ZM45 56H48L45 62H42ZM50 56H53L50 62H47Z"/>
 </svg>

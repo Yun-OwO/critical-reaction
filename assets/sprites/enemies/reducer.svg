@@ -1,34 +1,24 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96">
-  <!--
-    还原剂（敌人）—— 接收叉 + 电子落入核心
-
-  视觉语言（规格 R02/R03/R12，全项目统一）：
-    · 简洁几何：只用多边形/正圆，不用有机曲线
-    · 霓虹勾线：2.6–3.4px 粗描边，颜色即身份（2026-10-18 与玩家统一粗勾线：
-      116px 显示尺寸下 ≥2.2 设备像素）
-    · 明显明暗面：受光面与暗面**硬边分割**，禁止渐变
-    · 暗面均匀排线：等距直线排线，不切割外轮廓
-    · 禁止：径向辉光、线性渐变、厚外壳、拟物高光
-
-    结构：下方倒梯形（还原接收口）+ 三枚下落电子方块；硬边两分面。
-  -->
-  <defs>
-    <clipPath id="fun"><path d="M24 40 72 40 84 80 12 80Z"/></clipPath>
-    <clipPath id="upper"><path d="M24 40 72 40 84 80 48 80Z"/></clipPath>
-  </defs>
-
-  <!-- 接收叉 -->
-  <path d="M48 10 58 28 48 36 38 28Z" fill="#0f1a2a" stroke="#5cffb1" stroke-width="3" stroke-linejoin="miter" fill-opacity=".5"/>
-  <path d="M48 10 58 28 48 28Z" fill="#2f7f63" fill-opacity=".62"/>
-  <rect x="40" y="40" width="16" height="8" fill="#0f1a2a" stroke="#5cffb1" stroke-width="3" fill-opacity=".5"/>
-
-  <!-- 倒梯形主体 -->
-  <path d="M24 46 72 46 84 84 12 84Z" fill="#0d1c1a" stroke="#5cffb1" stroke-width="3.4" stroke-linejoin="miter" fill-opacity=".5"/>
-  <path d="M24 46 48 46 12 84Z" fill="#1d5a45" fill-opacity=".62"/>
-  <g clip-path="url(#fun)" stroke="#144036" stroke-width="2.6"><path d="M16 62H84M16 68H84M16 74H84M16 80H84"/></g>
-  <g clip-path="url(#upper)" stroke="#2b7a60" stroke-width="2.6" stroke-opacity=".6"><path d="M16 52H84"/></g>
-
-  <!-- 核心：正圆亮芯 -->
-  <circle cx="48" cy="66" r="8" fill="#071410" stroke="#d8fff0" stroke-width="3" fill-opacity=".5"/>
-  <path d="M48 58A8 8 0 0 0 40 66 8 8 0 0 0 48 66Z" fill="#5cffb1"/>
+  <title>还原剂 · 双极修复夹具</title>
+  <!-- 两支细长绝缘叉向上递送一段心电脉冲。 -->
+  <path d="M8 26 16 11 24 11 28 42 42 53 37 65 16 52ZM65 47 71 15 81 12 88 27 82 50 68 60 61 55Z" fill="#10151d"/>
+  <path d="M12 28 19 17 22 40 34 50 30 55 20 48ZM75 20 81 18 85 29 80 47 70 54 69 46Z" fill="#323d50"/>
+  <path d="M10 26 16 14H22L20 34 26 45 17 42ZM73 19 80 16 84 27 78 34 73 41Z" fill="#e9eff1"/>
+  <path d="M17 42 26 45 31 53 21 49ZM78 34 84 27 81 43 73 50 73 41Z" fill="#98aaba"/>
+  <path d="M22 14 26 40 33 46 31 50 23 44 20 28ZM69 26 75 18 71 42 65 51 64 45Z" fill="#34ff98"/>
+  <path d="M25 29H36L41 20 48 38 54 26H70" fill="none" stroke="#34ff98" stroke-width="3"/>
+  <path d="M37 29 41 21 48 38 54 26H68" fill="none" stroke="#cdffe5" stroke-width="1.5"/>
+  <!-- 前置绿色急救灯，后侧分叉歧管。 -->
+  <path d="M24 41 44 47 60 42 78 47 90 69 79 84 60 80 51 89 35 85 30 77 14 82 6 70 15 51Z" fill="#10151d"/>
+  <path d="M24 46 45 50 66 44 77 52 86 68 76 79 57 75 46 84 27 71 15 77 10 69Z" fill="#323d50"/>
+  <path d="M10 68 20 49 38 53 32 64 14 73ZM60 54 76 51 86 68 74 71 65 64Z" fill="#627389"/>
+  <path d="M9 67 18 50 30 46 35 53 26 62 17 61ZM62 47 74 48 82 61 69 58Z" fill="#e9eff1"/>
+  <path d="M15 61 19 65M18 56 23 61M22 52 28 58" fill="none" stroke="#10151d" stroke-width="2"/>
+  <path d="M12 72 26 65 28 70 15 77ZM70 65 84 69 79 75 68 70Z" fill="#34ff98"/>
+  <path d="M26 53 39 42H57L70 54V67L55 81H39L26 69Z" fill="#10151d"/>
+  <path d="M27 53 39 44H56L62 49H42L33 57V68L28 65Z" fill="#e9eff1"/>
+  <path d="M28 65 33 68 44 75H56L63 72 54 79H40Z" fill="#98aaba"/>
+  <path d="M34 56 43 50H59L66 56V67L55 74H43L34 68Z" fill="#086951"/>
+  <path d="M44 50H54V57H63V66H54V73H44V66H36V57H44Z" fill="#34ff98"/>
+  <path d="M47 53H51V60H60V63H51V70H47V63H39V60H47Z" fill="#cdffe5"/>
 </svg>

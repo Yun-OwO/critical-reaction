@@ -17,6 +17,11 @@
  * 根本分辨不出 45ms 的加速段，只有离线积分才看得清。
  */
 
+/** 仅一段自然过期才抵扣等待时间；接二段时从第二次按下重新计满。 */
+export function singleDashRecovery(cooldown: number, windowSec: number, rate: number): number {
+  return Math.max(0, cooldown - windowSec * rate);
+}
+
 /** 起步加速段的速度：elapsed 在 [0, ramp] 内从 startSpeed 推到 peakSpeed（ease-out）。 */
 export function dashRampSpeed(
   elapsedSec: number,

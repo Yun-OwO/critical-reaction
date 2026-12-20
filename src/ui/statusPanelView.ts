@@ -128,7 +128,7 @@ export class StatusPanelView {
   private readonly cellNodes = new Map<number, CellNode>();
   private readonly primaryNodes = new Map<string, { root: HTMLElement; value: HTMLElement; valueText: string }>();
   private readonly attrNodes = new Map<string, { root: HTMLElement; value: HTMLElement; valueText: string }>();
-  private readonly boonKey = { value: '' };
+  private boonKey: string | null = null;
   private detailText = '';
   private carriedTitleText = '';
   private boonTitleText = '';
@@ -169,6 +169,7 @@ export class StatusPanelView {
     this.detail = doc.createElement('div');
     this.detail.className = 'inv-detail';
     this.detail.id = 'inv-detail';
+    this.detail.setAttribute('aria-live', 'polite');
     const sep = doc.createElement('div');
     sep.className = 'inv-sep';
     this.boonTitle = doc.createElement('h2');
@@ -297,6 +298,8 @@ export class StatusPanelView {
       this.boonTitleText
     );
     this.updateBoons(snapshot.boons);
+    const fill = Math.min(1, snapshot.boons.length / Math.max(1, snapshot.boonCapacity));
+    this.boonTitle.style.setProperty('--boon-fill', `${fill * 100}%`);
     this.notesText = setText(this.notes, snapshot.disabledNote, this.notesText);
   }
 
@@ -437,6 +440,7 @@ export class StatusPanelView {
         if (node.root.title !== view.name) node.root.title = view.name;
       } else {
         delete node.root.dataset.item;
+        node.root.title = `空位 ${index + 1}`;
         delete node.root.dataset.gearId;
         delete node.root.dataset.rarity;
         node.root.draggable = false;
@@ -460,15 +464,13 @@ export class StatusPanelView {
 
   private updateBoons(boons: StatusBoonView[]): void {
     const key = boons.map((b) => `${b.name}:${b.level}`).join('|');
-    if (key === this.boonKey.value) return;
-    this.boonKey.value = key;
+    if (key === this.boonKey) return;
+    this.boonKey = key;
     const doc = this.doc();
     const nodes: HTMLElement[] = [];
     if (boons.length === 0) {
       const empty = doc.createElement('span');
-      empty.className = 'status-boon';
-      empty.style.borderStyle = 'dashed';
-      empty.style.opacity = '.4';
+      empty.className = 'status-boon is-empty';
       empty.textContent = '暂无祝福';
       nodes.push(empty);
     } else {

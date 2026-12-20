@@ -1,36 +1,17 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 88">
-  <!--
-    房间图标 · 事件房（2026-11-29 第三次重绘：五阶明暗梯度）
-    梯度：深底 #24102e → 暗面 #421a52 → 受光面 #b25cc8 → 亮边 #f3d0ff → 亮芯 #fbe2ff
-    问号改成加粗的角折钩 + 分离的点：原来钩弯太浅，53px 下读成「7」。
-  -->
-  <defs>
-    <clipPath id="rvB"><path d="M26 58 54 58 54 70 26 70Z"/></clipPath>
-  </defs>
-
-  <!-- 问号钩（角折粗笔画） -->
-  <path d="M24 32 30 16 52 16 62 30 54 44 44 50 44 56 34 56 34 44 46 36 52 30 45 24 33 26Z"
-        fill="#24102e" stroke="#e879f9" stroke-width="3.2" stroke-linejoin="miter" fill-opacity=".92"/>
-  <!-- 顶部受光面 -->
-  <path d="M24 32 30 16 52 16 62 30 52 30 45 24 33 26Z" fill="#b25cc8" fill-opacity=".8"/>
-  <!-- 右肩暗面 -->
-  <path d="M62 30 54 44 46 44 52 30Z" fill="#421a52" fill-opacity=".95"/>
-  <!-- 立柱暗面 -->
-  <path d="M38 44 44 44 44 56 38 56Z" fill="#421a52" fill-opacity=".9"/>
-  <!-- 笔画内侧亮边 -->
-  <path d="M26 31 31 17 51 17" fill="none" stroke="#f3d0ff" stroke-width="2.2" stroke-opacity=".85"/>
-
-  <!-- 底座 -->
-  <rect x="26" y="58" width="28" height="12" fill="#24102e" stroke="#e879f9" stroke-width="2.6" fill-opacity=".92"/>
-  <path d="M26 58 54 58 54 62 26 62Z" fill="#6e2a8c" fill-opacity=".9"/>
-  <g clip-path="url(#rvB)" stroke="#341a44" stroke-width="1.2">
-    <line x1="24" y1="64" x2="56" y2="64"/>
-    <line x1="24" y1="68" x2="56" y2="68"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 88" stroke-linejoin="bevel">
+  <title>事件 · 未知分岔</title>
+  <path d="M5 12H32V39H23L39 55 55 39H46V12H73V39H66L46 61V76H32V61L12 39H5Z" transform="translate(2 5)" fill="#03070a" fill-opacity=".85"/>
+  <path d="M5 12H32V39H23L39 55 55 39H46V12H73V39H66L46 61V76H32V61L12 39H5Z" transform="translate(1 3)" fill="#e879f9" fill-opacity=".42"/>
+  <path d="M5 12H32V39H23L39 55 55 39H46V12H73V39H66L46 61V76H32V61L12 39H5Z" fill="#091015" stroke="#e879f9" stroke-width="3.2"/>
+  <path d="M9 16H28V23H20L39 42 58 23H50V16H69V35H62V29L44 48V72H34V48L16 29V35H9Z" fill="#f1f4ee"/>
+  <path d="M39 42 58 23H62V29L44 48V72H39Z" fill="#66808a" fill-opacity=".69"/>
+  <path d="M28 22H50V32H28ZM35 55H43V61H35Z" fill="#091015"/>
+  <path d="M35 14H43V23H35ZM50 16H69V35H62V29L44 48 39 42 58 23H50Z" fill="#e879f9"/>
+  <path d="M9 16H28V19H12V35H9ZM34 48H37V55H34Z" fill="#ffffff"/>
+  <path d="M8 52V62H18M70 52V62H60M26 69V75M52 69V75" fill="none" stroke="#e879f9" stroke-width="2.4"/>
+  <g stroke="#f4ffff" stroke-width="1.2">
+    <line x1="57" y1="19" x2="60" y2="22"/>
+    <line x1="61" y1="19" x2="64" y2="22"/>
+    <line x1="65" y1="19" x2="68" y2="22"/>
   </g>
-  <!-- 点（亮芯） -->
-  <rect x="33" y="60" width="8" height="8" fill="#fbe2ff"/>
-  <!-- 金芒：事件身份 -->
-  <path d="M64 34 68 40 64 46 60 40Z" fill="#fde047" stroke="#ffb020" stroke-width="1.2"/>
-  <!-- 地面线 -->
-  <path d="M14 76 66 76" stroke="#e879f9" stroke-width="2.6" stroke-opacity=".85"/>
 </svg>

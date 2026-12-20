@@ -1,20 +1,16 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <!-- 苯环装饰。视觉语言与同目录地物一致：几何勾线 + 硬边明暗面 + 暗部等距排线。
-       结构：六元环轮廓 → 上半亮面 → 内圈三条双键 → 中心环（暗面 + 高光楔）→ 下半排线。
-       排线逐行收窄到六边形内部，不靠 clip-path 裁切。 -->
-  <path d="M32 7 L53.65 19.5 L53.65 44.5 L32 57 L10.35 44.5 L10.35 19.5 Z" fill="#111a24" fill-opacity=".72" stroke="#94a3b8" stroke-width="2.6" stroke-linejoin="round"/>
-  <path d="M32 7 53.65 19.5 53.65 32 32 32 10.35 32 10.35 19.5Z" fill="#1b2a38" fill-opacity=".72"/>
-  <g fill="none" stroke="#67e8f9" stroke-width="2.2" stroke-opacity=".8">
-    <path d="M48 22.76 L48 41.24"/>
-    <path d="M16 22.76 L32 13.52"/>
-    <path d="M16 41.24 L32 50.48"/>
+  <!-- Open six-port bus. The three short inner traces are the alternate bonds. -->
+  <path fill="#07131e" fill-rule="evenodd" stroke="#94a3b8" stroke-width="2.6" d="M27 6H38L58 18V47L37 60H27L7 48V18ZM31 19 18 27V38L31 46 44 38V27Z"/>
+  <path fill="#246679" fill-opacity="0.85" d="M53 17 58 20V47L37 60H27L7 48V41L30 55 53 42Z"/>
+  <path fill="#fff" fill-rule="evenodd" d="M27 3H35L55 15V44L35 56H27L5 43V16ZM31 13 13 23V37L31 47 47 37V22Z"/>
+  <path fill="#07131e" d="M26 6H36V11H26ZM8 19H13V24H8ZM8 35H13V40H8ZM27 48H35V53H27ZM48 35H53V40H48ZM48 17H53V22H48Z"/>
+  <path fill="none" stroke="#67e8f9" stroke-width="3" d="M17 24 28 18M43 25V35M17 36 28 42"/>
+  <path fill="#34eafa" d="M2 26H15V33H2ZM32 48 45 40 50 44 37 52Z"/>
+  <path fill="#07131e" d="M5 28H12V31H5ZM45 25H57V32H45Z"/>
+  <g stroke="#fff" stroke-width="1.2">
+    <line x1="46" y1="31" x2="49" y2="26"/>
+    <line x1="49" y1="31" x2="52" y2="26"/>
+    <line x1="52" y1="31" x2="55" y2="26"/>
   </g>
-  <circle cx="32" cy="32" r="10" fill="#0b1520" stroke="#67e8f9" stroke-width="1.6" fill-opacity=".85"/>
-  <path d="M32 22 42 32 32 32Z" fill="#8ef0ff" fill-opacity=".55"/>
-  <circle cx="32" cy="32" r="2.6" fill="#e2e8f0"/>
-  <g stroke="#64748b" stroke-width="1.2" stroke-opacity=".6">
-    <line x1="13.5" y1="46" x2="50.5" y2="46"/>
-    <line x1="21" y1="50" x2="43" y2="50"/>
-    <line x1="27.5" y1="54" x2="36.5" y2="54"/>
-  </g>
+  <path fill="#fff" d="M3 9H10V11H5V16H3ZM54 54H59V49H61V56H54Z"/>
 </svg>

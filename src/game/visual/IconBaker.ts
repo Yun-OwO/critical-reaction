@@ -1,4 +1,5 @@
 import { ICON_PATHS } from './iconPaths';
+import { ICON_EDGE, ICON_EDGE_WIDTH, ICON_MATERIALS } from './iconPaths';
 
 /**
  * 内置几何图标纹理（T12 / 规格 R21）
@@ -56,11 +57,17 @@ export function bakeIconTextures(doc: Document, addCanvas: (key: string, canvas:
       const ctx = canvas.getContext('2d');
       if (!ctx) { report.ok = false; report.failed.push(name); continue; }
       ctx.scale(size / 24, size / 24);   // 24 视框 → 目标像素
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 1.6;
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-      for (const d of paths) ctx.stroke(new Path2D(d));
+      ctx.strokeStyle = ICON_EDGE;
+      ctx.lineWidth = ICON_EDGE_WIDTH;
+      ctx.lineJoin = 'bevel';
+      // Phaser.setTint 在整张纹理上乘色，以白、石墨、浅灰保留三阶明度。
+      for (const [index, d] of paths.entries()) {
+        const path = new Path2D(d);
+        const { tint } = ICON_MATERIALS[index];
+        if (index === 0) ctx.stroke(path);
+        ctx.fillStyle = tint;
+        ctx.fill(path, 'evenodd');
+      }
       addCanvas(iconTextureKey(name), canvas);
       report.baked.push(name);
     } catch {

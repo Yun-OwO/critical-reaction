@@ -58,7 +58,7 @@ describe('武器系统（§7）', () => {
     expect(none.rangeMult).toBe(1);
     expect(none.selfDamagePerSec).toBe(0);
     // 选了形态但没满级同样无效
-    expect(resolveWeaponModifiers('platinum-knife', 2, 'curie', 0).damageMult).toBeCloseTo(1.05, 6);
+    expect(resolveWeaponModifiers('platinum-knife', 2, 'curie', 0).damageMult).toBeCloseTo(1 + WEAPON_LEVEL_DAMAGE_BONUS, 6);
   });
 
   it('形态修正与等级收益叠乘', () => {

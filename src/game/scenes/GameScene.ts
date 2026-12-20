@@ -1,3 +1,4 @@
+import { deckKey } from '../visual/isoDeck';
 import Phaser from 'phaser';
 import { emit } from '../events/EventBus';
 import { getReaction } from '../data/reactions';
@@ -60,7 +61,7 @@ interface MerchantStand {
 }
 import { getBossConfigForLayer } from '../data/bosses';
 import { pacingHeatRise } from '../data/balance';
-import { dashExitSpeed, dashRampSpeed, dashStartSpeed } from '../combat/dashProfile';
+import { dashExitSpeed, dashRampSpeed, dashStartSpeed, singleDashRecovery } from '../combat/dashProfile';
 import { planModeShards } from '../visual/modeShards';
 import { ATTACK_BUFFER_SEC, DASH_BUFFER_SEC, HEAVY_HIT_STOP, LIGHT_HIT_STOP, hitTierFor, pitchJitter, resolveAttackPhase, squashCurve, stretchCurve } from '../visual/feedback';
 import type { FeedbackTier } from '../visual/feedback';
@@ -236,6 +237,8 @@ interface RuntimeProjectile {
   y: number;
   vx: number;
   vy: number;
+  /** 仅主炮普攻有命中定格，祝福附加弹不能延长定格。 */
+  primary?: boolean;
   target?: RuntimeEnemy | null;
   bossTarget?: boolean;
   boost?: number;
@@ -542,8 +545,8 @@ export class GameScene extends Phaser.Scene {
   private projectiles: RuntimeProjectile[] = [];
   private interactKey!: Phaser.Input.Keyboard.Key;
   private attackKey!: Phaser.Input.Keyboard.Key;
-  private modeKey!: Phaser.Input.Keyboard.Key;
-  private weaponKey!: Phaser.Input.Keyboard.Key;
+  private modeQueued = false;
+  private weaponQueued = false;
   private bgm: BgmManager | null = null;
   private attackTimer = 0;
   /** 表现事件序号：拼 `eventId` 用于 director 去重（同一判定只消费一次）。 */
@@ -557,24 +560,20 @@ export class GameScene extends Phaser.Scene {
   private lungeDur = 0.14;
   private lungeVX = 0;
   private lungeVY = 0;
-  /** 攻击输入缓冲计时：按下时攻击尚在冷却，则在窗口内自动补发。 */
-  private attackBufferTimer = 0;
-  /** 冲刺输入缓冲计时。 */
-  private dashBufferTimer = 0;
+  /** 窗口在请求时按剩余 CD 判定，过窗前的多次点击只留一份，不另起一个易漂移的倒计时。 */
+  private attackQueued = false;
+  private dashQueued = false;
+  private spaceArmed = false;
+  private spaceReleased = false;
+  private specialQueued = false;
   /** 玩家挤压拉伸动画计时（攻击/冲刺/受击的重量感）。 */
   private playerSquashTimer = 0;
   private playerSquashTotal = 0;
   private playerSquashStrength = 0.12;
   private playerSquashStretch = false;
   private attackHoldTimer = 0;
-  private specialAttackReady = false;
-  private prevAttackHeld = false;
   /** PC 鼠标左键是否按住（左键长按与空格一样可蓄力特殊攻击）。 */
   private mouseAttackHeld = false;
-  /** 本次长按是否已在按下瞬间出过普攻，避免松开时重复攻击。 */
-  private pressAttackFired = false;
-  /** 蓄力满后等待释放的状态（脉冲提示"释放以触发特殊攻击"）。 */
-  private specialCharged = false;
   private chargePulseSounded = false;
   /** 特殊攻击蓄力视觉：外圈 + 内圈 + 提示文字 */
   private specialChargeFx: {
@@ -1067,6 +1066,7 @@ export class GameScene extends Phaser.Scene {
     this.input.keyboard?.removeCapture('TAB');
     // 遮罩/关闭按钮的关闭走 closeStatusPanel（恢复场景），否则永久 pause = 卡死
     this.statusPanelOpen = true;
+    this.clearCombatInputs();
     // 状态面板 = 世界的「背景层」：BGM 低通后，面板读数成为听觉前景（用户 2026-11-28）。
     // 放在 pause 之前：滤波器渐变由 AudioContext 时钟驱动，不依赖暂停中的场景 update。
     this.bgm?.setLowPass(true);
@@ -1347,15 +1347,12 @@ export class GameScene extends Phaser.Scene {
   }
   /** 临界温度（≥80）的周期性震屏计时器。 */
   private heatShakeTimer = 0;
-  /** 特殊攻击"电子不足"提示的节流计时器。 */
-  private specialDenyHintTimer = 0;
+  /** 不对正常轻点播放失败音；长按确实达到释放时长才提示一次。 */
+  private chargeDenied = false;
   /** 过载警告去重（本次过载episode只提示一次）。 */
   private overloadWasActive = false;
   /** 离屏裁剪登记表：装饰/雾气等与世界无关观感的对象，出视野后跳过渲染提交。 */
   private cullables: { obj: Phaser.GameObjects.GameObject; factor: number; pad: number }[] = [];
-  /** 命中定格期间的输入缓冲（攻击/冲刺各一条，定格结束立即执行）。 */
-  private pendingAttackBuffered = false;
-  private pendingDashBuffered = false;
 
   public constructor() {
     super('GameScene');
@@ -1504,6 +1501,10 @@ export class GameScene extends Phaser.Scene {
     this.claimedMilestones = 0;
     this.sfxLimiter.reset();
     this.reactionPairs = [];
+    this.attackTimer = 0;
+    this.hitStopPaused = false;
+    this.specialChargeFx = null;
+    this.clearCombatInputs();
     this.dashCount = 0;
     this.dashNextReadyTimer = 0;
     this.dashWindowTimer = 0;
@@ -1643,27 +1644,25 @@ export class GameScene extends Phaser.Scene {
       right: this.input.keyboard!.addKey('D')
     };
     this.interactKey = this.input.keyboard!.addKey('E');
-    this.attackKey = this.input.keyboard!.addKey(Phaser.Input.Keyboard.KeyCodes.SPACE);
-    this.modeKey = this.input.keyboard!.addKey('R');
-    this.weaponKey = this.input.keyboard!.addKey('Q');
+    this.bindCombatKeys(this.input.keyboard!);
     this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
-      if (pointer.rightButtonDown() && !pointer.wasTouch) this.requestDash();
-    });
-    this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
-      if (!pointer.leftButtonDown() || pointer.wasTouch) return;
+      if (pointer.wasTouch || this.playerDying || this.runSettled || this.upgradeSelectionActive || this.eventOverlayActive || this.statusPanelOpen) return;
+      if (pointer.button === 2) { this.requestDash(); return; }
+      if (pointer.button !== 0 || !pointer.leftButtonDown()) return;
       // 点在 HUD 交互件（左缘祝福芯片等）上时不出普攻：那一下是 UI 操作，
       // 不该顺带打出一刀（用户 2026-11-29 芯片可点击后必须分开这两个语义）。
       const uiScene = this.scene.get('UIScene');
       if (uiScene?.input && uiScene.input.hitTestPointer(pointer).length > 0) return;
       // 按下即出普攻（保证点击零延迟响应）；按住不放则转入蓄力，松开触发特殊攻击
       this.mouseAttackHeld = true;
-      this.pressAttackFired = true;
-      this.attack();
+      this.requestAttack();
     });
     this.input.on('pointerup', (pointer: Phaser.Input.Pointer) => {
-      if (!pointer.wasTouch) this.mouseAttackHeld = false;
+      if (!pointer.wasTouch && pointer.button === 0) this.mouseAttackHeld = false;
     });
-    this.input.on('pointerupoutside', () => { this.mouseAttackHeld = false; });
+    this.input.on('pointerupoutside', (pointer: Phaser.Input.Pointer) => {
+      if (!pointer.wasTouch && pointer.button === 0) this.mouseAttackHeld = false;
+    });
     this.roomTintRect = this.add.rectangle(this.diamondCx, this.diamondCy, this.worldWidth, this.worldHeight, 0x67e8f9, 0.05)
       .setDepth(-2).setBlendMode(Phaser.BlendModes.ADD);
     // 常驻操作说明（与 4271574^ 一致）
@@ -1741,6 +1740,7 @@ export class GameScene extends Phaser.Scene {
     // updateExtraction 每 3s 生成的追击者，玩家正读着三张卡却在挨打。
     // 连带把过载自损、DoT、温度一并停住：读卡的时间不该计入生存成本。
     if (this.upgradeSelectionActive || this.eventOverlayActive) {
+      this.clearCombatInputs();
       this.playerBody.setAcceleration(0, 0);
       return;
     }
@@ -1808,38 +1808,9 @@ export class GameScene extends Phaser.Scene {
     } else if (this.formSelfDamageTimer !== 0) {
       this.formSelfDamageTimer = 0;
     }
-    // 屏震治理与输入缓冲必须早于定格早退推进，否则定格期间的按键会被吞掉
+    // 采样与冷却只推进一次，定格内不执行战斗动作，结束帧也不重复扣 CD。
     this.fxKit?.cinematic.tickShake(dt);
-    if (this.attackBufferTimer > 0) this.attackBufferTimer = Math.max(0, this.attackBufferTimer - pdt);
-    if (this.dashBufferTimer > 0) this.dashBufferTimer = Math.max(0, this.dashBufferTimer - pdt);
-    if (this.fxKit && this.fxKit.cinematic.hitStopActive) {
-      this.fxKit.cinematic.tickHitStop(dt);
-      // 定格期间按压冷却/蓄力仍正常推进，避免攻速祝福缩短的间隔被命中定格吞掉
-      this.attackTimer -= pdt;
-      // 输入缓冲（商业手感标准）：定格期间按下的攻击/冲刺在定格结束后立即执行
-      if (Phaser.Input.Keyboard.JustDown(this.attackKey)) this.pendingAttackBuffered = true;
-      if (mobileInput.dashQueued) {
-        this.pendingDashBuffered = true;
-        mobileInput.dashQueued = false;
-      }
-      // 真正冻结画面：光靠 update 早退不够 —— Phaser 的 Arcade 世界仍会按自身
-      // 节奏做速度积分，玩家与敌人会继续滑行，定格观感被抹平（用户 m17598
-      // 「击中停顿仍未生效」）。这里显式暂停物理世界，定格结束的那一帧再恢复。
-      if (!this.hitStopPaused) {
-        this.physics.world.pause();
-        this.hitStopPaused = true;
-      }
-      if (this.fxKit.cinematic.hitStopActive) {
-        resetQueuedActions();
-        return;
-      }
-      // 定格刚好在本帧结束：恢复物理后继续走完这一帧，避免多丢一帧输入。
-      this.physics.world.resume();
-      this.hitStopPaused = false;
-    } else if (this.hitStopPaused) {
-      this.physics.world.resume();
-      this.hitStopPaused = false;
-    }
+    if (this.advanceHitStop(pdt, realDelta / 1000)) return;
     const accelBase = gameState.mode === 'oxidized' ? P.player.accelOxidized : P.player.accelReduced;
     // §2.1 氧化态（失去价电子提速） + §4.3 负载（携带样本越多越慢）
     const speedBoon = this.boonMoveSpeedBonus + this.relicMoveSpeedBonus + this.gearMoveSpeedPct + this.electronState.moveSpeedBonus; // 移动速度加成
@@ -1881,7 +1852,6 @@ export class GameScene extends Phaser.Scene {
     } else {
       this.playerBody.setAcceleration(0, 0);
     }
-    this.attackTimer -= pdt;
     gameState.weaponSwitchCd = Math.max(0, gameState.weaponSwitchCd - pdt);
     gameState.dashCd = Math.max(0, gameState.dashCd - pdt);
     this.dashNextReadyTimer = Math.max(0, this.dashNextReadyTimer - pdt);
@@ -1944,80 +1914,12 @@ export class GameScene extends Phaser.Scene {
     }
     if (this.dashWindowTimer <= 0 && this.dashCount === 1) {
       this.dashCount = 0;
+      this.dashQueued = false;
       // §4.3 负载：携带越重，冲刺恢复越慢；装备(靴子)可缩减
-      gameState.dashCd = Math.max(gameState.dashCd, this.dashCooldownSeconds());
+      const remaining = singleDashRecovery(this.dashCooldownSeconds(), P.dash.windowSec, P.dash.singleRecoveryRate);
+      gameState.dashCd = Math.max(gameState.dashCd, remaining);
     }
-    // 长按特殊攻击：按住即蓄力渲染（无冷却，消耗自由电子作为释放资源）；
-    // 满蓄后释放必触发特殊攻击。
-    // PC 鼠标左键按住与空格等效；再与实时按键状态相与，松手事件丢失也不会卡在蓄力态
-    const mouseHeld = this.mouseAttackHeld && this.input.mousePointer.leftButtonDown();
-    const attackHeld = this.attackKey.isDown || mouseHeld || mobileInput.attackHeld;
-    const attackJustDown = attackHeld && !this.prevAttackHeld;
-    if (attackJustDown) {
-      // 新一轮按下：重置状态
-      this.attackHoldTimer = 0;
-      this.specialAttackReady = false;
-      this.specialCharged = false;
-    }
-    if (attackHeld) {
-      this.attackHoldTimer += dt;
-      // 自由电子不足：无法蓄力/释放特殊攻击（节流提示，与冷却期提示同一套语言）
-      if (gameState.freeElectrons <= 0) {
-        this.clearSpecialChargeFx(false);
-        this.specialCharged = false;
-        if (this.specialDenyHintTimer <= 0) {
-          this.specialDenyHintTimer = 0.9;
-          this.feedbackPop(this.player.x, this.player.y - 88, 0x94A3B8, 1);
-          this.pulseHud('electron');
-          this.playSfx('deny'); // 语义同 Chemic duong=失败/不足
-          this.playTone(200, 0.05, 'sine', 0.03);
-        }
-      } else {
-        this.specialDenyHintTimer = 0;
-        const progress = Math.min(1, this.attackHoldTimer / SPECIAL_CHARGE_SEC);
-        this.updateSpecialChargeFx(progress);
-        if (progress >= 1) this.specialCharged = true;
-        if (this.specialCharged) this.updateSpecialChargePulse();
-      }
-    } else {
-      // 释放：满蓄必放特殊攻击，否则为普通攻击
-      if (this.specialCharged) {
-        this.clearSpecialChargeFx(true);
-        this.specialAttack();
-      } else if (!this.pressAttackFired && this.attackHoldTimer > 0) {
-        // 鼠标在按下瞬间已出过普攻，此处不再补刀
-        if (this.attackTimer <= 0) this.attack();
-        else this.attackBufferTimer = ATTACK_BUFFER_SEC; // 冷却中：记入输入缓冲，冷却一结束立即补发
-      }
-      this.attackHoldTimer = 0;
-      this.specialAttackReady = false;
-      this.specialCharged = false;
-      this.chargePulseSounded = false;
-      this.pressAttackFired = false;
-      this.clearSpecialChargeFx(false);
-    }
-    this.prevAttackHeld = attackHeld;
-    // 输入缓冲补发：冷却结束后立刻兑现玩家"早一点点按"的意图（松手后才会补发，避免蓄力中途插入普攻）
-    if (this.attackBufferTimer > 0 && this.attackTimer <= 0 && !attackHeld) {
-      this.attackBufferTimer = 0;
-      this.attack();
-    }
-    if (this.dashBufferTimer > 0 && gameState.dashCd <= 0 && this.dashCount === 0) {
-      this.dashBufferTimer = 0;
-      this.doDash();
-    }
-    // 消费命中定格期间的缓冲输入
-    if (this.pendingAttackBuffered) {
-      this.pendingAttackBuffered = false;
-      this.attack();
-    }
-    if (this.pendingDashBuffered) {
-      this.pendingDashBuffered = false;
-      this.requestDash();
-    }
-    if (Phaser.Input.Keyboard.JustDown(this.modeKey) || mobileInput.modeQueued) this.toggleMode();
-    if (Phaser.Input.Keyboard.JustDown(this.weaponKey) || mobileInput.weaponSwitchQueued) this.switchWeapon();
-    if (mobileInput.dashQueued) this.requestDash();
+    this.flushCombatInputs();
     const speed = Math.hypot(this.playerBody.velocity.x, this.playerBody.velocity.y);
     // 冲刺期间由「实体本体残影」（AfterimageFx）接管，常驻拖尾让位，避免同一条
     // 轨迹叠两层（两层残影读起来是糊，不是快）。
@@ -2286,6 +2188,15 @@ export class GameScene extends Phaser.Scene {
   /** 施加命中定格：时长与「至少 2 个实际帧」取较大者（防低帧率下单帧吞掉定格）。 */
   private applyHitStop(seconds: number): void {
     this.fxKit?.cinematic.hitStop(seconds);
+  }
+
+  /** 一次攻击只给一次定格；持续攻击的后续段仍有局部命中声，但不再反复锁住操作。 */
+  private confirmStrike(weight: 'light' | 'heavy'): void {
+    const heavy = weight === 'heavy';
+    this.applyHitStop(heavy ? HEAVY_HIT_STOP : LIGHT_HIT_STOP);
+    if (heavy) this.cameraShake(90, 0.0024);
+    hapticStrike(weight);
+    this.playSfx(heavy ? 'hit-heavy' : 'hit-light');
   }
 
   /** 按反馈等级施加屏震 + 缩放冲击，集中入口避免各调用点自行拼数值。 */
@@ -2592,48 +2503,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private drawGrid(): void {
-    // 地面网格：2:1 等距菱形晶格（与 relic-grid、terrain isoBlock 同一投影语言）。
-    // 光栅化到 96×48 周期贴图 + TileSprite（单四边形渲染）：此前用 Graphics
-    // 每帧重描约 2600 个菱形，是移动端最大的 CPU 渲染瓶颈，这个优化必须保留。
-    //
-    // 【回归记录】曾一度改成「横向条带格栅板」+ 竖向接缝（正交网格），平铺后
-    // 丢失 2.5D 菱形语言，与场景其余部分的等距投影冲突。格栅的「可通行」语义
-    // 改由 isoBlock 的 collidable 侧壁 + 加粗描边承担，网格本身只负责投影与通透感。
-    const texKey = 'grid-tile';
-    if (this.textures.exists(texKey)) this.textures.remove(texKey);
-    const tileW = 96;
-    const tileH = 48;
-    const halfW = tileW / 2;
-    const halfH = tileH / 2;
-    const canvasTex = this.textures.createCanvas(texKey, tileW, tileH);
-    const ctx = canvasTex?.getContext();
-    if (ctx && canvasTex) {
-      // 菱形路径：halfW:halfH = 2:1 即等距投影；中心完整菱形 + 四角被裁切，平铺后还原完整晶格
-      const centers: Array<[number, number]> = [
-        [halfW, halfH], [0, 0], [tileW, 0], [0, tileH], [tileW, tileH]
-      ];
-      const diamondPath = (cx0: number, cy0: number): void => {
-        ctx.beginPath();
-        ctx.moveTo(cx0, cy0 - halfH);
-        ctx.lineTo(cx0 + halfW, cy0);
-        ctx.lineTo(cx0, cy0 + halfH);
-        ctx.lineTo(cx0 - halfW, cy0);
-        ctx.closePath();
-      };
-      // 格内极淡填充：地面读作"铺了半透明格栅板"而非纯线条，同时保持通透
-      ctx.fillStyle = 'rgba(34, 62, 86, 0.34)';
-      for (const p of centers) { diamondPath(p[0], p[1]); ctx.fill(); }
-      // 双层描边：暗宽线打底 + 亮细线提亮，读作蚀刻在金属板上的晶格
-      ctx.lineWidth = 2;
-      ctx.strokeStyle = 'rgba(44, 96, 128, 0.95)';
-      for (const p of centers) { diamondPath(p[0], p[1]); ctx.stroke(); }
-      ctx.lineWidth = 1;
-      ctx.strokeStyle = 'rgba(104, 176, 214, 0.9)';
-      for (const p of centers) { diamondPath(p[0], p[1]); ctx.stroke(); }
-      canvasTex!.refresh();
-    }
-    // alpha 0.55 → 0.72：网格同时承担「地面可见度」，压得太低时整屏只剩背景色
-    const gridTile = this.add.tileSprite(this.diamondCx, this.diamondCy, this.worldWidth, this.worldHeight, texKey)
+    const gridTile = this.add.tileSprite(this.diamondCx, this.diamondCy, this.worldWidth, this.worldHeight, deckKey(this.textures))
       .setAlpha(0.72);
     // 网格呼吸：6.5s 极缓明暗振荡，实验室「通电」感（不新增绘制调用）
     this.tweens.add({
@@ -5458,6 +5328,115 @@ export class GameScene extends Phaser.Scene {
     this.tweens.add({ targets: flash, alpha: 0, scale: 2, duration: 250, onComplete: () => flash.destroy() });
   }
 
+  private bindCombatKeys(keyboard: Phaser.Input.Keyboard.KeyboardPlugin): void {
+    // Key.onUp 会清掉 JustDown；回调只记边沿，不在事件分发中执行场景逻辑。
+    this.attackKey = keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.SPACE);
+    this.attackKey.on('down', () => { this.spaceArmed = true; });
+    this.attackKey.on('up', () => {
+      if (this.spaceArmed) this.spaceReleased = true;
+      this.spaceArmed = false;
+    });
+    keyboard.addKey('R').on('down', () => { this.modeQueued = true; });
+    keyboard.addKey('Q').on('down', () => { this.weaponQueued = true; });
+  }
+
+  /** 输入/攻击冷却用玩家时钟，定格用真实秒。未解冻时保留队列，不推进世界。 */
+  private advanceHitStop(pdt: number, realDt: number): boolean {
+    this.sampleAttackInput(pdt);
+    const cinematic = this.fxKit?.cinematic;
+    if (cinematic?.hitStopActive) {
+      cinematic.tickHitStop(realDt);
+      if (cinematic.hitStopActive) {
+        // 仅 update 早退无法阻止 Arcade 积分。
+        if (!this.hitStopPaused) this.physics.world.pause();
+        this.hitStopPaused = true;
+        return true;
+      }
+    }
+    if (this.hitStopPaused) {
+      this.physics.world.resume();
+      this.hitStopPaused = false;
+    }
+    return false;
+  }
+
+  private clearCombatInputs(): void {
+    this.attackQueued = this.dashQueued = this.specialQueued = false;
+    this.modeQueued = this.weaponQueued = false;
+    this.spaceArmed = this.spaceReleased = this.mouseAttackHeld = false;
+    this.chargePulseSounded = this.chargeDenied = false;
+    this.attackHoldTimer = 0;
+    if (this.specialChargeFx) this.clearSpecialChargeFx(false);
+    resetQueuedActions();
+  }
+
+  /** 鼠标在按下时请求，空格/触摸等松开判定轻重。定格内只锁存，解冻再验 CD。 */
+  private requestAttack(): void {
+    if (this.specialQueued) return;
+    if (this.fxKit?.cinematic.hitStopActive) {
+      this.attackQueued = true;
+      return;
+    }
+    this.attackQueued = this.attackTimer > 0 && this.attackTimer <= ATTACK_BUFFER_SEC;
+    if (this.attackTimer <= 0) this.attack();
+  }
+
+  /** 每帧采样一次，解冻时只执行，不额外推进 CD。 */
+  private sampleAttackInput(pdt: number): void {
+    this.attackTimer = Math.max(0, this.attackTimer - pdt);
+    const released = this.spaceReleased || mobileInput.attackReleased;
+    this.spaceReleased = mobileInput.attackReleased = false;
+    const mouseHeld = this.mouseAttackHeld && this.input.mousePointer.leftButtonDown();
+    const held = mouseHeld || (this.spaceArmed && this.attackKey.isDown) || mobileInput.attackHeld;
+    if (released || (!held && this.attackHoldTimer > 0)) {
+      const charged = this.attackHoldTimer >= SPECIAL_CHARGE_SEC && gameState.freeElectrons > 0;
+      if (charged) {
+        this.specialQueued = true;
+        this.attackQueued = false;
+      } else if (released && !mouseHeld && !this.specialQueued) {
+        // 不在这里立即调用 attack：同帧移动方向与模式修正尚未完成。
+        this.attackQueued = true;
+      }
+      this.attackHoldTimer = 0;
+      this.chargeDenied = this.chargePulseSounded = false;
+      if (!this.specialQueued && this.specialChargeFx) this.clearSpecialChargeFx(false);
+    }
+    if (!held) return;
+    this.attackHoldTimer += pdt;
+    if (gameState.freeElectrons <= 0) {
+      if (this.specialChargeFx && !this.specialQueued) this.clearSpecialChargeFx(false);
+      if (this.attackHoldTimer >= SPECIAL_CHARGE_SEC) this.denySpecial();
+      return;
+    }
+    if (this.specialQueued) return;
+    const progress = Math.min(1, this.attackHoldTimer / SPECIAL_CHARGE_SEC);
+    this.updateSpecialChargeFx(progress);
+    if (progress >= 1) this.updateSpecialChargePulse();
+  }
+
+  private flushCombatInputs(): void {
+    if (this.specialQueued) {
+      this.specialQueued = false;
+      this.clearSpecialChargeFx(true);
+      this.specialAttack();
+    } else if (this.attackQueued) {
+      this.requestAttack();
+    }
+    if (this.dashQueued || mobileInput.dashQueued) this.requestDash();
+    if (this.modeQueued || mobileInput.modeQueued) this.toggleMode();
+    if (this.weaponQueued || mobileInput.weaponSwitchQueued) this.switchWeapon();
+    this.modeQueued = this.weaponQueued = false;
+  }
+
+  private denySpecial(): void {
+    if (this.chargeDenied) return;
+    this.chargeDenied = true;
+    this.feedbackPop(this.player.x, this.player.y - 88, 0x94A3B8, 1);
+    this.pulseHud('electron');
+    this.playSfx('deny');
+    this.playTone(200, 0.05, 'sine', 0.03);
+  }
+
   private attack(): void {
     if (this.attackTimer > 0) return;
     const weapon = getWeapon(gameState.currentWeapon);
@@ -5679,13 +5658,7 @@ export class GameScene extends Phaser.Scene {
   private specialAttack(): void {
     // 自由电子不足：硬性禁用（节流反馈，防移动端直接释放的漏网路径）
     if (gameState.freeElectrons <= 0) {
-      if (this.specialDenyHintTimer <= 0) {
-        this.specialDenyHintTimer = 0.9;
-        this.feedbackPop(this.player.x, this.player.y - 88, 0x94A3B8, 1);
-        this.pulseHud('electron');
-        this.playSfx('deny');
-        this.playTone(200, 0.05, 'sine', 0.03);
-      }
+      this.denySpecial();
       return;
     }
     // 消耗自由电子强化特殊攻击（单次上限 P.combat.specialMaxConsume）：
@@ -5721,10 +5694,6 @@ export class GameScene extends Phaser.Scene {
       ? Phaser.Math.Angle.Between(px, py, target.x, target.y)
       : Math.atan2(this.lastDirection.y, this.lastDirection.x);
     if (weapon.type === 'ranged') {
-      // 重击（特殊攻击）：远程特殊攻击在开火瞬间给一次重击定格，与近战 spinSlash 对齐
-      this.applyHitStop(HEAVY_HIT_STOP);
-      this.cameraShake(90, 0.0024);
-      hapticStrike('heavy');
       this.laserAttack(aimAngle, consumed);
       // 祝福「多相催化」：特殊攻击额外发射弹体
       this.fireMultiProjectiles(px, py, aimAngle, target?.enemy ?? null);
@@ -5866,13 +5835,7 @@ export class GameScene extends Phaser.Scene {
       hitCount += 1;
     }
     if (hitCount > 0) {
-      // 普攻命中定格：固定 LIGHT_HIT_STOP，每次挥砍只产生一次、与命中数量无关（特殊攻击走 spinSlash 的 HEAVY_HIT_STOP）。
-      this.applyHitStop(LIGHT_HIT_STOP);
-      this.cameraShake(90, 0.0024);
-      // 近战结算一次可能命中多目标：用 heavy 档（硬起音 + 回弹），不是逐目标的轻击
-      hapticStrike('heavy');
-      // 打击音效偏重中低频，避免“轻飘飘”
-      this.playSfx('hit-heavy');
+      this.confirmStrike('light');
       // 击中时玩家轻微前冲，强化“我砍到了”的实体感；重击（特殊攻击）前冲更远
       // 用户 m17949：刀的前冲冲量太大，减 50%（10 → 5，约 39px）
       this.lungePlayer(angle, 5);
@@ -6001,6 +5964,7 @@ export class GameScene extends Phaser.Scene {
       vx, vy,
       target: target?.enemy ?? null,
       bossTarget: !!target?.boss,
+      primary: true,
       boost: boost || undefined,
       color, glow2R: 18, glow2StrokeW: 2.5, glowR: 12,
       r: 5, bodyColor: 0xfde047, strokeW: 3, strokeColor: 0xffffff
@@ -6009,8 +5973,7 @@ export class GameScene extends Phaser.Scene {
     // 开火瞬间的「一口气」：枪口焰 + 定向喷溅 + 冲击环 + 尘埃，四层都在同一帧起势，
     // 之后才交给弹体飞行。只加视觉不加时长——普攻节奏不能被打击感拖慢。
     this.muzzleFlash(px, py, angle, color);
-    // 普攻命中定格：远程普攻与近战一致，每次攻击只产生一次、与命中数量无关
-    this.applyHitStop(LIGHT_HIT_STOP);
+    // 枪口焰与后坐确认开火；短定格只在主弹接触敌人时播放。
     this.cameraShake(70, 0.0011);
     this.playSfx('cast');
     // 炮（远程）没有前冲，改为反向后坐力（m17673）：开火瞬间把玩家沿开火反方向推开。
@@ -6089,6 +6052,7 @@ export class GameScene extends Phaser.Scene {
     // 伤害 / 击退 / 变粗 tick（Phaser 回调不传参；用本地计数器推进进度，避免 getProgress 首帧即满）
     const totalTicks = Math.floor(totalMs / tickMs) + 1;
     let tickCount = 0;
+    let impactConfirmed = false;
     const tickEvent = this.time.addEvent({
       delay: tickMs,
       repeat: Math.floor(totalMs / tickMs),
@@ -6187,10 +6151,11 @@ export class GameScene extends Phaser.Scene {
             hit = true;
           }
         }
-        if (hit && tickCount % 4 === 0) {
+        if (hit && !impactConfirmed) {
+          impactConfirmed = true;
+          this.confirmStrike('heavy');
+        } else if (hit && tickCount % 4 === 0) {
           this.cameraShake(70, 0.0015);
-          // 震动不在这里逐 tick 触发：激光是持续判定，逐 tick 震动会连成一片；
-          // 真正的命中反馈统一由下面的 hitCount 结算给一次 light。
         }
       }
     });
@@ -6211,7 +6176,6 @@ export class GameScene extends Phaser.Scene {
         this.playSfx('cast', { volume: castRampVolume(t) });
       });
     }
-    this.time.delayedCall(Math.round(totalMs * 0.6), () => this.playSfx('hit-light'));
   }
 
   /** 刀特殊攻击：360° 全周挥斩 3 次（沿用普攻光剑横扫视觉 + 火花特效）。
@@ -6297,14 +6261,13 @@ export class GameScene extends Phaser.Scene {
           }
         }
         if (hitCount > 0) {
-          // 特殊攻击（重击）：定格 HEAVY_HIT_STOP；与普攻的 LIGHT_HIT_STOP 对照
-          this.applyHitStop(HEAVY_HIT_STOP);
-          this.cameraShake(90, 0.0024);
-          hapticStrike('heavy');
-          // 前冲与普攻同源、但更远；三斩只冲一次，避免位移叠成三段抖动
+          // 以首次实际命中为重音（首斩挥空也不丢），后两斩仅保留命中声与局部命中表现。
           if (!lunged) {
             lunged = true;
+            this.confirmStrike('heavy');
             this.lungePlayer(aimAngle, 16);
+          } else {
+            this.playSfx('hit-light');
           }
         }
 
@@ -6413,7 +6376,6 @@ export class GameScene extends Phaser.Scene {
         this.time.delayedCall(perSlashMs + 60, () => trailEvent.remove());
 
         this.playSfx('swing');
-        if (hitCount > 0) this.playSfx('hit-light');
       });
     };
     runSlash(0);
@@ -6455,7 +6417,6 @@ export class GameScene extends Phaser.Scene {
         projectile.vy = Math.sin(nextAngle) * speed;
       }
       // 数据化后弹体无显示对象：出列即回收（filter 返回 false）
-      const destroyProjectile = (): void => {};
       const hitRadius = 48 * this.boonAoeMult; // 弹体命中半径（受 AOE 倍率影响）
       const target = this.enemies.find((enemy) => enemy.view.visible && Phaser.Math.Distance.Between(view.x, view.y, enemy.view.x, enemy.view.y) < hitRadius);
       if (target) {
@@ -6467,7 +6428,7 @@ export class GameScene extends Phaser.Scene {
         } else {
           this.registerHit(target, projectile.vx, projectile.vy);
         }
-        destroyProjectile();
+        if (projectile.primary) this.confirmStrike('light');
         return false;
       }
       if (this.boss?.view.visible && Phaser.Math.Distance.Between(view.x, view.y, this.boss.view.x, this.boss.view.y) < 116) {
@@ -6476,7 +6437,7 @@ export class GameScene extends Phaser.Scene {
           view.x,
           view.y
         );
-        destroyProjectile();
+        if (projectile.primary) this.confirmStrike('light');
         return false;
       }
       if (view.x < 0 || view.x > this.worldWidth || view.y < 0 || view.y > this.worldHeight) {
@@ -7975,8 +7936,7 @@ export class GameScene extends Phaser.Scene {
     const dashMaxVelocity = isSecondDash ? P.dash.secondMaxVelocity : P.dash.maxVelocity;
     // 无敌窗口仍是 motionSec（起步加速不应该额外送无敌时间）
     this.dashMotionTimer = dashMotion;
-    // 速度控制窗口 = 运动时长 + 起步加速段：起步是「平滑升速」而不是 0 → 峰值一跳，
-    // 多出来的 ramp 时长用来补偿升速段少走的距离，整体位移基本不变。
+    // 加速包含在运动时长内，剩余时间以峰速前进。
     const dashScale = this.fxKit?.timeWarp.playerScale ?? 1;
     this.dashDirX = dir.x;
     this.dashDirY = dir.y;
@@ -7994,7 +7954,7 @@ export class GameScene extends Phaser.Scene {
     this.dashControlActive = true;
     // 加速段截到运动窗口之内：窗口结束时正好顶到峰值（详见 dashRampSec 的注释）
     this.dashRampSec = Math.min(P.dash.rampInSec, dashMotion);
-    // 收尾时长按段选：一段 1s 的长减速滑行，二段是「空爆」所以急收（0.05s）。
+    // 一段留少量滑行，二段更快收住。
     this.dashExitBlendSec = isSecondDash ? P.dash.secondExitBlendSec : P.dash.exitBlendSec;
     // **打断**上一段的减速：一段的 1s 收尾还在跑时按二段，必须在同一帧清掉，
     // 否则两段减速会叠加成一条又长又慢的曲线（用户 2026-12-12 明确要求不叠加）。
@@ -8063,16 +8023,11 @@ export class GameScene extends Phaser.Scene {
   }
 
   private requestDash(): void {
-    // 冷却中不丢弃输入：记入缓冲窗口，冷却一结束立即兑现（宽容 ≠ 纵容，窗口仅 DASH_BUFFER_SEC）
-    if (gameState.dashCd > 0) {
-      this.dashBufferTimer = DASH_BUFFER_SEC;
-      return;
-    }
-    if (this.dashCount === 1 && this.dashNextReadyTimer > 0) {
-      this.dashBufferTimer = DASH_BUFFER_SEC;
-      return;
-    }
-    if (this.dashCount > 1) return;
+    // 二段最短间隔与一段 CD 共用同一入口，避免只在 dashCount===0 时消费二段输入。
+    const wait = Math.max(gameState.dashCd, this.dashCount === 1 ? this.dashNextReadyTimer : 0);
+    this.dashQueued = this.dashCount <= 1 && wait <= DASH_BUFFER_SEC;
+    if (!this.dashQueued || wait > 0 || this.fxKit?.cinematic.hitStopActive) return;
+    this.dashQueued = false;
     this.doDash();
   }
 
@@ -8409,9 +8364,7 @@ export class GameScene extends Phaser.Scene {
       .setBlendMode(Phaser.BlendModes.ADD);
     const view = this.add.image(pos.x, pos.y, bossConfig.sprite)
       .setDisplaySize(220 * bossScale, 220 * bossScale)
-      .setTint(bossConfig.color)
-      // Boss 主体同样改普通混合（计划 §4.3）：tint 在 ADD 下会被加白冲到发灰，
-      // 换成普通混合后才能读出配色与体积。发光由下面的 bossGlow + Glow 滤镜负责。
+      // 主体自带材质色；仅给光晕染色，避免金属与玻璃高光被二次着色。
       .setBlendMode(Phaser.BlendModes.NORMAL);
     // Boss 是本局最强的视觉焦点：挂真实 Glow 滤镜（WebGL + 中高质量档）
     this.attachGlowFor(view, bossConfig.color, 6);

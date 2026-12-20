@@ -30,6 +30,7 @@ export const NAMED_CONST_ALLOWLIST = {
   // 形状枚举位：不是可调手感参数，改了会直接破坏 ShapeBatch 的着色器契约
   SHAPE_CIRCLE: '着色器形状枚举',
   SHAPE_RECT: '着色器形状枚举',
+  ICON_EDGE_WIDTH: '24 单位图标轮廓几何；独立导出器与 Path2D 共享，非战斗调参',
   // 存档 schema 之外的实现细节常量留待各自模块评估
 };
 

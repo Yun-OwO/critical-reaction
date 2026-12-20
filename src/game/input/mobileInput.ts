@@ -4,8 +4,9 @@ export interface MobileInputState {
   /** 虚拟摇杆方向，范围 -1..1，已归一化。 */
   moveX: number;
   moveY: number;
-  /** 攻击按钮按住（自动连发）。 */
+  /** 攻击按钮按住蓄力；松开沿单独锁存，帧间轻点也能读到。 */
   attackHeld: boolean;
+  attackReleased: boolean;
   /** 单次动作队列，由场景消费后复位。 */
   dashQueued: boolean;
   modeQueued: boolean;
@@ -13,11 +14,17 @@ export interface MobileInputState {
   weaponSwitchQueued: boolean;
 }
 
+let held = false;
 export const mobileInput: MobileInputState = {
   active: false,
   moveX: 0,
   moveY: 0,
-  attackHeld: false,
+  get attackHeld() { return held; },
+  set attackHeld(value: boolean) {
+    if (held && !value) this.attackReleased = true;
+    held = value;
+  },
+  attackReleased: false,
   dashQueued: false,
   modeQueued: false,
   interactQueued: false,
@@ -25,6 +32,7 @@ export const mobileInput: MobileInputState = {
 };
 
 export function resetQueuedActions(): void {
+  mobileInput.attackReleased = false;
   mobileInput.dashQueued = false;
   mobileInput.modeQueued = false;
   mobileInput.interactQueued = false;

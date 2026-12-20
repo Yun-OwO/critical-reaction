@@ -382,7 +382,12 @@ export function inferOpts(existingFile) {
   const viewBox = /viewBox="([^"]+)"/.exec(text)?.[1];
   const outlineWidth = /stroke-width="([\d.]+)"/.exec(text.replace(/<!--[\s\S]*?-->/g, ''))?.[1];
   const themeStrokes = [...new Set([...text.matchAll(/stroke="#([0-9a-f]{6})"/gi)].map((m) => m[0].slice(8, -1)))];
-  return { viewBox, outlineWidth, themeStrokes: themeStrokes.slice(0, 3), ladder: ladderFor(viewBox) };
+  // 既有图的机械管线、反光细线也由 stroke 表达，不能把它们吸附到轮廓线宽。
+  // 仅复用目标文件本身的附加线宽，不放宽新图的默认阶梯。
+  const widths = [...text.replace(/<!--[\s\S]*?-->/g, '').matchAll(/stroke-width="([\d.]+)"/g)]
+    .map(m => m[1]).filter(w => Number(w) > 0);
+  const ladder = [...new Set([...ladderFor(viewBox), ...widths])].sort((a, b) => Number(a) - Number(b));
+  return { viewBox, outlineWidth, themeStrokes: themeStrokes.slice(0, 3), ladder };
 }
 
 export function processFile(srcFile, opts, { write = false, outPath = null } = {}) {

@@ -21,7 +21,7 @@
 .dye-slot {
   flex: none; display: inline-flex; align-items: center; gap: var(--cr-sp-2);
   min-height: var(--cr-touch-h); padding: 0 var(--cr-sp-3);
-  border: var(--cr-bw) solid var(--cr-bd-soft); border-radius: var(--cr-r-s);
+  border: var(--cr-bd-soft); border-radius: 0;
   background: rgba(var(--cr-rgb-bg-1), 0.55); color: var(--cr-text-lo);
   font-family: var(--cr-font-body); font-size: var(--cr-fs-t1); letter-spacing:0.08em;
   cursor: pointer; touch-action: manipulation;
@@ -108,7 +108,7 @@
   /* box-sizing：宽 100% + 左右 padding 会溢出 24px（与 .wp-section 同一个坑） */
   width: min(820px, 100%); min-height: 64px; padding: var(--cr-sp-2) var(--cr-sp-3);
   box-sizing: border-box;
-  border: var(--cr-bw) solid var(--cr-bd-soft); border-radius: var(--cr-r-s);
+  border: var(--cr-bd-soft); border-radius: 0;
   background: rgba(var(--cr-rgb-bg-1), 0.55);
 }
 .dye-mix-swatch {
@@ -131,7 +131,7 @@
 }
 .dye-mix-badge {
   flex: none; display: inline-flex; align-items: center; min-height: 20px; padding: 0 var(--cr-sp-2);
-  border:var(--cr-bw-1) solid var(--cr-bd-soft); border-radius:var(--cr-r-xs);
+  border: var(--cr-bd-soft); border-radius:var(--cr-r-xs);
   color: var(--cr-text-dim); font-size: 0.5625rem; letter-spacing:0.1em;
 }
 .dye-mix-badge[data-kind="special"] {
@@ -157,7 +157,59 @@
   .dye-mix-swatch { width: 52px; height: 52px; }
 }
 
+/* 光谱仪：读数与探头共享一条基线，五段栅格与每级 20% 相对应。 */
+#dye-panel #dye-workbench-content { min-height: min-content; height: auto; flex: 1 0 auto; }
+#dye-panel .dye-bench { flex: 1 0 auto; gap: clamp(12px, 3vh, 36px); height: auto; }
+.dye-slots { flex-wrap: wrap; }
+.dye-slot.is-active { color: #70f5cd; border-color: currentColor; box-shadow: inset 0 -2px currentColor; }
+.dye-slot-note { margin-left: auto; color: #a4cbbd; }
+.dye-spectrum {
+  --probe-y: clamp(48px, 8vh, 88px);
+  height: clamp(166px, 32vh, 340px); border-block: var(--cr-bw) solid #70f5cd55;
+  background:
+    repeating-linear-gradient(90deg, #70f5cd55 0 1px, transparent 1px 8px) left bottom / 100% 7px no-repeat,
+    linear-gradient(#70f5cd0c 1px, transparent 1px) center / 100% 16px,
+    linear-gradient(90deg, #70f5cd0c 1px, transparent 1px) center / 16px 100%,
+    radial-gradient(ellipse, #102d26, #041312);
+}
+.dye-spectrum-band { top: calc(var(--probe-y) - 4px); height: 8px; opacity: var(--cr-o-085); }
+.dye-spectrum-band::after { top: 16px; height: 8px; opacity: 1; }
+.dye-spectrum .dye-node {
+  width: min(96px, 10.8%); height: 100%; gap: 0; justify-content: flex-start;
+  padding-top: calc(var(--probe-y) - 12px);
+}
+.dye-spectrum .dye-node-wl {
+  position: absolute; bottom: calc(100% - var(--probe-y) + 22px); white-space: nowrap;
+  font: clamp(9px, 1.1vw, 14px) ui-monospace, monospace; color: #acc9c0; opacity: 1;
+}
+.dye-spectrum .dye-node-dot { width: 22px; height: 22px; flex: none; }
+.dye-spectrum .dye-node-evo {
+  flex: 1; margin: 22px 0; width: clamp(12px, 2vw, 32px); border-radius: 0; background: #c4fff01a;
+  mask-image: repeating-linear-gradient(#000 0 calc(20% - 3px), transparent calc(20% - 3px) 20%);
+}
+.dye-spectrum .dye-node:is(.is-primary, .is-secondary) .dye-node-wl { color: var(--cr-text-hi); font-weight: bold; }
+.dye-spectrum .dye-node:is(.is-primary, .is-secondary) .dye-node-evo {
+  background: color-mix(in srgb, var(--dc) 35%, #061716);
+}
+.dye-bench .dye-mix {
+  width: 100%; padding: 12px 20px; gap: 20px;
+  border-left: var(--cr-bw-2) solid #70f5cd; background: linear-gradient(90deg, #153b32, #0a1c19);
+}
+.dye-mix-swatch { outline: var(--cr-bw) dashed #c5ffeb8c; outline-offset: 4px; }
+.dye-mix-body .dye-mix-name, .dye-mix-evo > b { font-size: var(--cr-fs-t0); }
+.dye-mix-body .dye-mix-fx { white-space: normal; font-size: 13px; }
+.dye-mix-evo > span, .dye-mix-badge { color: #aac6bd; font-size: 12px; }
+@media (max-height: 520px) {
+  #dye-panel .dye-spectrum { --probe-y: 38px; height: 120px; }
+  .dye-spectrum .dye-node-evo { margin: 16px 0 10px; }
+  .dye-bench .dye-mix { padding: 8px 14px; }
+  .dye-bench .dye-mix-swatch { width: 32px; height: 32px; }
+}
 @media (max-width: 600px) {
+  .dye-bench .dye-mix { padding: 10px; gap: 10px; }
+  .dye-spectrum .dye-node-dot { width: 14px; height: 14px; margin-block: 4px; }
+  .dye-spectrum .dye-node-wl { font-size: 8px; }
+  .dye-spectrum .dye-node:nth-child(odd) .dye-node-wl { transform: translateY(-12px); }
   /* 卡片网格在窄屏变成单列：绝不能再给 .relic-grid 固定高度 ——
      12 行被压进 480px 时每行只剩 44px，卡片内容会被裁掉（曾经的实际 bug）。 */
   .relic-grid { height: auto; }
@@ -166,7 +218,7 @@
   .relic-rarity { font-size: 0.5rem; padding: 0 4px; }
   .relic-progress { width: 100%; }
   /* 光谱轴移动端：节点变窄，否则 9 个节点会互相压住 */
-  .dye-spectrum { height: 96px; }
+  .dye-spectrum { height: 156px; }
   .dye-node { width: 38px; }
   .dye-node-wl { font-size: 0.5rem; }
   .dye-node-dot { width: 13px; height: 13px; }
@@ -178,7 +230,6 @@
 
 
 @media (orientation: landscape) and (max-height: 520px) {
-  .dye-spectrum { height: 84px; }
   .dye-node-evo { height: 16px; }
   .dye-slot { min-height: 36px; }
   .dye-mix { min-height: 52px; }

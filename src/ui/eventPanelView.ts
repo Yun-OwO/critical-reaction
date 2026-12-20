@@ -127,6 +127,7 @@ export class EventPanelView {
       pick<HTMLElement>('event-result') ?? this.build('div', 'event-option-result', 'event-result');
     this.foot = pick<HTMLElement>('event-foot') ?? this.build('div', 'event-foot', 'event-foot');
     this.close = pick<HTMLButtonElement>('event-close') ?? this.buildClose();
+    this.result.setAttribute('role', 'status');
 
     // 顺序与 index.html 保持一致；只有「缺节点/顺序被换过」时才真正动 DOM
     // （append 会搬动节点并重启该节点的 CSS 动画，正常路径下不该发生）。
@@ -211,6 +212,7 @@ export class EventPanelView {
     this.resultText = setText(this.result, snapshot.result, this.resultText);
     this.footText = setText(this.foot, snapshot.foot, this.footText);
     this.updateOptions(snapshot.options);
+    this.list.scrollTop = 0;
   }
 
   /**

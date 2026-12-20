@@ -1,37 +1,23 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96">
-  <!--
-    单体（敌人）—— 开放反应位 + 三条未闭合链臂
-
-  视觉语言（规格 R02/R03/R12，全项目统一）：
-    · 简洁几何：只用多边形/正圆，不用有机曲线
-    · 霓虹勾线：2.6–3.4px 粗描边，颜色即身份（2026-10-18 与玩家统一粗勾线：
-      116px 显示尺寸下 ≥2.2 设备像素）
-    · 明显明暗面：受光面与暗面**硬边分割**，禁止渐变
-    · 暗面均匀排线：等距直线排线，不切割外轮廓
-    · 禁止：径向辉光、线性渐变、厚外壳、拟物高光
-
-    结构：正六边形开口本体 + 三条断口短臂 + 中心正圆；硬边两分面。
-  -->
-  <defs>
-    <clipPath id="hex"><path d="M48 12 78 30 78 66 48 84 18 66 18 30Z"/></clipPath>
-    <clipPath id="lowhalf"><path d="M18 48 78 48 78 66 48 84 18 66Z"/></clipPath>
-  </defs>
-
-  <path d="M48 12 78 30 78 66 48 84 18 66 18 30Z" fill="#0f1526" stroke="#67e8f9" stroke-width="3.4" stroke-linejoin="miter" fill-opacity=".5"/>
-  <path d="M18 48 48 12 78 30 78 48Z" fill="#1c4a5c" fill-opacity=".62"/>
-  <g clip-path="url(#lowhalf)" stroke="#123243" stroke-width="2.6">
-    <path d="M14 58H82M14 64H82M14 70H82M14 76H82"/>
-  </g>
-
-  <!-- 三条断口链臂 -->
-  <g stroke="#67e8f9" stroke-width="3.4" stroke-linejoin="miter">
-    <path d="M48 12V2M78 30 92 22M78 66 92 74"/>
-  </g>
-  <g stroke="#8ff0ff" stroke-width="2.6" stroke-opacity=".8">
-    <path d="M48 8V3M82 27 90 22"/>
-  </g>
-
-  <!-- 中心反应位 -->
-  <circle cx="48" cy="48" r="10" fill="#07161e" stroke="#eafbff" stroke-width="3" fill-opacity=".5"/>
-  <path d="M48 38A10 10 0 0 0 38 48 10 10 0 0 0 48 48Z" fill="#67e8f9"/>
+  <title>单体 · 三工位复制台</title>
+  <!-- 三向传送臂的滑轨和锁止器。 -->
+  <path d="M33 42 33 15 41 5H62V31L74 38 71 55 89 63 91 81 76 91 52 78 42 78 23 90 5 79 7 60 26 50 23 38Z" fill="#10151d"/>
+  <path d="M38 33 38 15 44 8H57V41L65 56 85 66 85 79 75 85 52 72 38 73 22 84 11 76V63L34 51Z" fill="#323d50"/>
+  <path d="M34 30V15L42 6H59L53 12H43V27ZM8 61 27 51 28 58 16 65 12 75 8 70ZM64 58 87 65 89 77 81 70 69 68Z" fill="#627389"/>
+  <path d="M48 15V37M15 71 35 60M59 61 82 73" fill="none" stroke="#37deff" stroke-width="3"/>
+  <path d="M35 13 42 5H60L56 11H44L40 19 34 23ZM7 62 18 56 24 61 13 68V77L7 74ZM68 56 87 64 89 74 78 65 67 62Z" fill="#e9eff1"/>
+  <path d="M44 16H56V26H44ZM15 69 25 64 31 73 20 79ZM68 69 78 74 72 82 62 76Z" fill="#37deff"/>
+  <path d="M46 17H54V20H46ZM17 69 25 66 26 69 18 72ZM68 70 75 74 73 77 66 73Z" fill="#b8ffff"/>
+  <!-- 空心环形轨道，三块夹爪夹持空腔。 -->
+  <path d="M21 38 47 22 76 37V62L49 79 21 64Z" fill="#10151d"/>
+  <path d="M22 39 47 25 72 38 62 45 46 37 33 45Z" fill="#627389"/>
+  <path d="M23 38 45 25 54 29 32 42 32 50 24 48ZM57 31 73 39 65 44 53 37Z" fill="#e9eff1"/>
+  <path d="M24 48 32 50V58L46 66V75L24 62Z" fill="#98aaba"/>
+  <path d="M52 68 64 57V47L73 42V61L52 75Z" fill="#323d50"/>
+  <path d="M35 47 47 40 61 47 60 57 48 64 35 57Z" fill="#0c638b"/>
+  <path d="M35 46 47 39 61 46V57L55 60V49L47 45 40 49V57L35 55ZM41 59 48 62 53 58V64L48 67 41 64Z" fill="#37deff"/>
+  <path d="M40 50 48 46 55 50V56L48 61 40 56Z" fill="#10151d"/>
+  <path d="M36 46 47 40 57 45M65 55V46L72 42" fill="none" stroke="#b8ffff" stroke-width="2"/>
+  <path d="M25 52 31 55M25 56 31 59M25 60 31 63" fill="none" stroke="#10151d" stroke-width="2"/>
+  <path d="M68 49 73 46V57L68 60Z" fill="#37deff"/>
 </svg>

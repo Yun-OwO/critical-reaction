@@ -22,7 +22,7 @@
 :root {
   --cr-glass-blur: 26px;
   --cr-glass-saturate: 1.55;
-  --cr-neon-cyan: 103,232,249;
+  --cr-neon-cyan: var(--cr-rgb-accent);
 }
 
 .ui-panel, .event-panel, .report-panel, .upgrade-card {
@@ -441,3 +441,70 @@
   font-variant-numeric: tabular-nums;
   letter-spacing:0.04em;
 }
+
+/* 实验台：返回键与标题共用一条轨道，把纵向空间留给操作区。 */
+#ui-root > .ui-panel {
+  --head: clamp(50px, 9vh, 86px);
+  --gutter: max(4vw, var(--safe-left), var(--safe-right));
+  width: 100%; height: 100%; max-width: none;
+  padding: var(--safe-top) 0 var(--safe-bottom); box-sizing: border-box;
+  color: var(--cr-text-hi); font-family: var(--cr-font-body);
+  background: radial-gradient(ellipse at 85% 0, #14312f, transparent 58%),
+    repeating-linear-gradient(90deg, #84ffe004 0 1px, transparent 1px 4vw), #071516;
+  box-shadow: none;
+}
+#ui-root > .ui-panel::before { content: none; }
+#ui-root .ui-panel > h1 {
+  height: var(--head); padding: 0 var(--gutter); align-items: center; gap: 1em;
+  font: 750 clamp(18px, 1.65vw, 32px) var(--cr-font-body); letter-spacing: .09em;
+  text-shadow: none; color: var(--cr-text-hi); border-left: 0;
+  background: linear-gradient(90deg, #102d2a, #0a1c1b);
+}
+#ui-root .ui-panel > h1::before {
+  color: var(--cr-accent); font-size: .82em; transform: none; letter-spacing: .04em;
+  padding-right: 1em; border-right: var(--cr-bw-1) solid #70f5cd66;
+}
+#ui-root .ui-panel > h1::after {
+  margin: 0; font-size: max(10px, .48em); color: var(--cr-text-dim); transform: none;
+}
+#ui-root .ui-panel-scroll { padding-inline: var(--gutter); }
+#ui-root .ui-panel > .ui-actions {
+  position: absolute; top: var(--safe-top); right: var(--gutter); height: var(--head);
+  display: flex; align-items: center; width: auto; border: none; padding: 0; background: none;
+}
+#ui-root .ui-actions .ui-button {
+  display: flex; gap: 1em; align-items: center; justify-content: center;
+  padding: 0 1.35em; font-size: max(14px, .95rem); min-height: max(40px, 2.6rem);
+}
+#ui-root .ui-actions .ui-button::before {
+  content: ''; width: .46em; height: .46em; border: solid currentColor;
+  border-width: 0 0 2px 2px; transform: rotate(45deg);
+}
+.ui-panel .ui-button {
+  border: var(--cr-bw-1) solid #7cb4a64d; border-radius: var(--cr-r-xs); color: var(--cr-text-md);
+  background: #11312f; font-family: var(--cr-font-body); letter-spacing: .06em;
+  box-shadow: none; transition: background var(--cr-d-press) ease-out, scale var(--cr-d-exit) cubic-bezier(.2,.9,.3,1.5);
+}
+.ui-panel .ui-button::after { content: none; }
+.ui-panel .ui-button:is(:hover,:focus-visible):enabled { color: white; background: #1d4840; border-color: var(--cr-accent); }
+.ui-panel .ui-button.primary:enabled { color: #221804; background: var(--cr-gold); }
+.ui-panel .ui-tabs { display: flex; justify-content: start; gap: 0; border-bottom: var(--cr-bw-1) solid #70f5cd38; }
+.ui-panel .ui-tabs .ui-button {
+  border: none; border-radius: 0; background: transparent; font-size: max(13px, 1rem);
+  min-height: max(38px, 3rem); padding: 0 1.8em;
+}
+.ui-panel .ui-tabs .ui-button.active:enabled {
+  background: linear-gradient(transparent, #70f5cd1a); color: var(--cr-accent);
+  box-shadow: inset 0 -3px var(--cr-accent); font-weight: 750;
+}
+#ui-root button:focus-visible { outline: 2px solid var(--cr-text-hi); outline-offset: -3px; }
+@media (prefers-reduced-motion: no-preference) {
+  .ui-panel button:enabled:active { scale: .96; transition-duration: calc(var(--cr-d-press) / 2); }
+}
+@media (max-width: 600px) {
+  #ui-root .ui-panel > h1::after { display: none; }
+  .ui-panel .ui-tabs .ui-button { padding: 0 .7em; flex: 1 0 auto; }
+}
+#save-warning-overlay #save-warning-panel { width: min(94vw, 580px); height: auto; max-height: 94vh; overflow: auto; }
+#save-warning-panel > p { display: block; padding-inline: 18px; color: var(--cr-text-hi); }
+#save-warning-panel .ui-actions { display: grid; gap: 10px; }

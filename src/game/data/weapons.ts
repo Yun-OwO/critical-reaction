@@ -58,7 +58,6 @@ export const weapons: WeaponData[] = [
     // 基础伤害与射程是**平衡数值**（决定「一刀要几刀」与「贴多近才敢打」），
     // 不是这一把武器的内容：换刀换的是形态玩法，数值口径必须全局可调。
     baseDamage: P.weapon.baseDamageMelee,
-    // 用户 m18021 第 3 条：CD 来自 balance 表（近战 ×0.85 → 0.34s）
     cooldown: P.combat.baseAttackIntervalSec * P.combat.weaponCooldownMultMelee,
     range: P.weapon.rangeMelee,
     description: '近战激光光剑，横扫切割',
@@ -86,7 +85,6 @@ export const weapons: WeaponData[] = [
     name: '反应炮',
     type: 'ranged',
     baseDamage: P.weapon.baseDamageRanged,
-    // 用户 m18021 第 3 条：CD 来自 balance 表（远程 ×1.1 → 0.44s）
     cooldown: P.combat.baseAttackIntervalSec * P.combat.weaponCooldownMultRanged,
     range: P.weapon.rangeRanged,
     description: '快速放热弹，放热',

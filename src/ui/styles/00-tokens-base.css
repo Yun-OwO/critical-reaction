@@ -16,7 +16,7 @@
              --output-file=assets/fonts/cr-title.woff2 */
 @font-face {
   font-family: 'CR Title';
-  src: url('./assets/fonts/cr-title.woff2') format('woff2');
+  src: url('../../../assets/fonts/cr-title.woff2') format('woff2');
   font-weight: 400;
   font-style: normal;
   /* 只用于海报标题：短文本用 block 避免先闪系统字再换字（FOUT 会毁掉「字形即画面」）。
@@ -26,10 +26,8 @@
 /* 安全区（刘海/圆角/手势条）：供 JS 读取，用于把触摸控件钳制在可操作区域内。
    需配合 viewport-fit=cover；非全面屏设备 env() 为 0，行为与原来一致。 */
 :root {
-  /* 系统默认字体：内置 woff2 子集已按用户要求移除（2026-10-16），
-     这里回到项目一直使用的 monospace 泛型族。代价是跨设备字形/字宽
-     不一致（原规格 R21 关注的点）——这是被接受的取舍，不是遗漏。 */
-  --cr-font-body: monospace;
+  /* 操作文字走系统无衬线字体，仪器编号使用等宽字体。 */
+  --cr-font-body: "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
   --cr-font-display: monospace;
   /* ---- 设计令牌（2026-11-09，参照 Stronghold-Protocol 的分层色板）。
      目的：同一屏里不再出现五个近似灰；换主题只改这一处。 ---- */
@@ -40,22 +38,22 @@
      （fallback 只处理「未定义」，不处理「无效」）。表现是：旗标没有文字色、
      部分按钮没有底色、面板层级发灰 —— 排查时极易误判成对比度没调好。
      改色只改这里；不要再写回 var(--cr-*) 形式。 */
-  --cr-bg-0: #0e1524;       /* 页面底 */
-  --cr-bg-1: #0b1420;       /* 面板底 */
-  --cr-bg-2: #06111d;       /* 更深：标题条/操作条 */
-  --cr-bg-glass: rgba(6, 17, 29, .92);
-  --cr-line-1: rgba(103, 232, 249, .18);
-  --cr-line-2: rgba(103, 232, 249, .35);
-  --cr-accent: #67e8f9;     /* 主色（青） */
-  --cr-accent-dim: rgba(103, 232, 249, .6);
+  --cr-bg-0: #071516;       /* 页面底 */
+  --cr-bg-1: #091a1b;       /* 面板底 */
+  --cr-bg-2: #061313;       /* 更深：标题条/操作条 */
+  --cr-bg-glass: rgba(6, 19, 19, .92);
+  --cr-line-1: rgba(112, 245, 205, .18);
+  --cr-line-2: rgba(112, 245, 205, .35);
+  --cr-accent: #70f5cd;     /* 主色（青） */
+  --cr-accent-dim: rgba(112, 245, 205, .6);
   --cr-mint: #6ee7b7;       /* 正向/就绪 */
-  --cr-gold: #fde047;       /* 警告/温度 */
+  --cr-gold: #ffb44e;       /* 警告/温度 */
   --cr-danger: #fb7185;     /* 危险 */
   --cr-violet: #c084fc;     /* 事件/异质 */
-  --cr-text-hi: #e8f4fb;
-  --cr-text-md: #cbd5e1;
-  --cr-text-lo: #9adbec;
-  --cr-text-dim: #64748b;
+  --cr-text-hi: #f1f5e9;
+  --cr-text-md: #c8dbd4;
+  --cr-text-lo: #a3c9c1;
+  --cr-text-dim: #84a29e;
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-right: env(safe-area-inset-right, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
@@ -71,8 +69,8 @@
   --cr-o-015: 0.15; --cr-o-04: 0.4; --cr-o-055: 0.55; --cr-o-07: 0.7; --cr-o-085: 0.85;
   --cr-d-press: 120ms; --cr-d-exit: 180ms; --cr-d-enter: 260ms; --cr-d-page: 420ms; --cr-d-panel: 500ms; --cr-d-long-1: 800ms; --cr-d-toast: 1000ms; --cr-d-long-2: 1200ms; --cr-d-long-3: 1600ms;
   --cr-a-0: 0; --cr-a-8: 0.08; --cr-a-16: 0.16; --cr-a-25: 0.25; --cr-a-40: 0.4; --cr-a-55: 0.55; --cr-a-70: 0.7; --cr-a-85: 0.85; --cr-a-100: 1;
-  --cr-rgb-bg-0: 14, 21, 36; --cr-rgb-bg-1: 11, 20, 32; --cr-rgb-bg-2: 6, 17, 29; --cr-rgb-ink: 3, 8, 14; --cr-rgb-curtain: 7, 21, 34; --cr-rgb-panel-deep: 6, 13, 22; --cr-rgb-accent: 103, 232, 249; --cr-rgb-accent-hi: 130, 235, 255; --cr-rgb-text-hi: 232, 244, 251; --cr-rgb-text-md: 203, 213, 225; --cr-rgb-text-lo: 154, 219, 236; --cr-rgb-text-dim: 100, 116, 139; --cr-rgb-muted: 145, 168, 184; --cr-rgb-mint: 110, 231, 183; --cr-rgb-spring: 92, 255, 177; --cr-rgb-gold: 253, 224, 71; --cr-rgb-danger: 251, 113, 133; --cr-rgb-violet: 192, 132, 252; --cr-rgb-indigo: 167, 139, 250; --cr-rgb-fuchsia: 232, 121, 249; --cr-rgb-white: 255, 255, 255; --cr-rgb-black: 0, 0, 0;
-  --cr-gold: rgb(253, 224, 71); --cr-bg-1: rgb(11, 20, 32); --cr-bg-2: rgb(6, 17, 29); --cr-bg-glass: rgba(6, 17, 29, .92); --cr-accent: rgb(103, 232, 249); --cr-accent-dim: rgba(103, 232, 249, .6); --cr-mint: rgb(110, 231, 183); --cr-danger: rgb(251, 113, 133); --cr-violet: rgb(192, 132, 252); --cr-text-hi: rgb(232, 244, 251); --cr-text-md: rgb(203, 213, 225); --cr-text-lo: rgb(154, 219, 236); --cr-text-dim: rgb(100, 116, 139); --cr-bg-0: rgb(14, 21, 36); --cr-ink: rgb(3, 8, 14); --cr-curtain: #071522; --cr-panel-deep: rgb(6, 13, 22); --cr-accent-hi: rgb(130, 235, 255); --cr-muted: rgb(145, 168, 184); --cr-spring: rgb(92, 255, 177); --cr-indigo: rgb(167, 139, 250); --cr-fuchsia: rgb(232, 121, 249); --cr-white: rgb(255, 255, 255); --cr-black: rgb(0, 0, 0);
+  --cr-rgb-bg-0: 7, 21, 22; --cr-rgb-bg-1: 9, 26, 27; --cr-rgb-bg-2: 6, 19, 19; --cr-rgb-ink: 3, 8, 14; --cr-rgb-curtain: 7, 21, 34; --cr-rgb-panel-deep: 6, 18, 19; --cr-rgb-accent: 112, 245, 205; --cr-rgb-accent-hi: 161, 255, 225; --cr-rgb-text-hi: 241, 245, 233; --cr-rgb-text-md: 200, 219, 212; --cr-rgb-text-lo: 163, 201, 193; --cr-rgb-text-dim: 132, 162, 158; --cr-rgb-muted: 145, 168, 184; --cr-rgb-mint: 110, 231, 183; --cr-rgb-spring: 92, 255, 177; --cr-rgb-gold: 255, 180, 78; --cr-rgb-danger: 251, 113, 133; --cr-rgb-violet: 192, 132, 252; --cr-rgb-indigo: 167, 139, 250; --cr-rgb-fuchsia: 232, 121, 249; --cr-rgb-white: 255, 255, 255; --cr-rgb-black: 0, 0, 0;
+  --cr-gold: rgb(255, 180, 78); --cr-bg-1: rgb(9, 26, 27); --cr-bg-2: rgb(6, 19, 19); --cr-bg-glass: rgba(6, 19, 19, .92); --cr-accent: rgb(112, 245, 205); --cr-accent-dim: rgba(112, 245, 205, .6); --cr-mint: rgb(110, 231, 183); --cr-danger: rgb(251, 113, 133); --cr-violet: rgb(192, 132, 252); --cr-text-hi: rgb(241, 245, 233); --cr-text-md: rgb(200, 219, 212); --cr-text-lo: rgb(163, 201, 193); --cr-text-dim: rgb(132, 162, 158); --cr-bg-0: rgb(7, 21, 22); --cr-ink: rgb(3, 8, 14); --cr-curtain: #071522; --cr-panel-deep: rgb(6, 18, 19); --cr-accent-hi: rgb(161, 255, 225); --cr-muted: rgb(145, 168, 184); --cr-spring: rgb(92, 255, 177); --cr-indigo: rgb(167, 139, 250); --cr-fuchsia: rgb(232, 121, 249); --cr-white: rgb(255, 255, 255); --cr-black: rgb(0, 0, 0);
   --cr-z-behind: -2; --cr-z-under: -1; --cr-z-base: 1; --cr-z-base-2: 2; --cr-z-base-3: 3; --cr-z-base-4: 4; --cr-z-raised: 20; --cr-z-under-overlay: 70; --cr-z-panel: 76; --cr-z-panel-top: 78; --cr-z-overlay: 80; --cr-z-overlay-1: 82; --cr-z-overlay-2: 85; --cr-z-curtain: 88; --cr-z-hud: 100; --cr-z-toast: 250; --cr-z-critical: 300; --cr-z-critical-top: 320;
 }
 /* @ui-tokens:end */
@@ -96,9 +94,18 @@
    系数与 src/config/params.ts 的 ui.fsRoot* 同源，由 tests/fluidScale.test.ts 锁定。 */
 :root { --cr-fs-root: clamp(10px, calc(6px + 0.8333vw), 16px); }
 html { color-scheme: dark; font-size: var(--cr-fs-root, 16px); }
-html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: var(--cr-bg-0); overscroll-behavior: none; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: var(--cr-bg-0); font-family: var(--cr-font-body); }
 #game-root { width: 100%; height: 100%; touch-action: none; }
 #ui-root { position: fixed; inset: 0; pointer-events: none; z-index:var(--cr-z-raised); padding: calc(12px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left)); }
+/* 启动全息投影保留原来的蓝青色谱，不继承工作台的薄荷主题。 */
+#start-overlay, #warp-flash {
+  --cr-font-body: monospace;
+  --cr-rgb-bg-0: 14, 21, 36; --cr-rgb-bg-1: 11, 20, 32; --cr-rgb-bg-2: 6, 17, 29;
+  --cr-bg-0: #0e1524; --cr-bg-1: #0b1420; --cr-bg-2: #06111d;
+  --cr-rgb-accent: 103, 232, 249; --cr-rgb-accent-hi: 130, 235, 255; --cr-accent: #67e8f9;
+  --cr-rgb-text-hi: 232, 244, 251; --cr-rgb-text-lo: 154, 219, 236;
+  font-family: var(--cr-font-body);
+}
 /* 底色统一由下面「启动屏：实验室全息氛围」一节负责（末层为实色 #0E1524），
    这里不要再写 background，避免两处定义打架。 */
 #start-overlay { position: fixed; inset: 0; z-index:var(--cr-z-hud); display: flex; flex-direction: column; align-items: center; justify-content: center; transition:opacity var(--cr-d-panel) ease-out; }

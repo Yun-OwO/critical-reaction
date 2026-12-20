@@ -1,38 +1,17 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 88">
-  <!--
-    房间图标 · 宝藏房（2026-11-29 第三次重绘：五阶明暗梯度）
-    梯度：深底 #2a2208 → 暗面 #4a3a0c → 受光面 #c9a62c → 亮边 #fff3a8 → 亮芯 #fffbe8
-  -->
-  <defs>
-    <clipPath id="rtB"><path d="M10 44 70 44 66 72 14 72Z"/></clipPath>
-  </defs>
-
-  <!-- 盖板（半开） -->
-  <path d="M14 34 40 18 66 34 40 46Z" fill="#2a2208" stroke="#fde047" stroke-width="3" stroke-linejoin="miter" fill-opacity=".92"/>
-  <path d="M14 34 40 18 66 34 40 40Z" fill="#c9a62c" fill-opacity=".8"/>
-  <path d="M40 40 66 34 40 46Z" fill="#171205"/>
-
-  <!-- 箱体 -->
-  <path d="M10 44 70 44 66 72 14 72Z" fill="#2a2208" stroke="#fde047" stroke-width="3.2" stroke-linejoin="miter" fill-opacity=".92"/>
-  <path d="M10 44 40 44 36 72 14 72Z" fill="#4a3a0c" fill-opacity=".9"/>
-  <path d="M10 44 70 44 70 52 10 52Z" fill="#c9a62c" fill-opacity=".8"/>
-  <!-- 暗面排线 -->
-  <g clip-path="url(#rtB)" stroke="#3a3008" stroke-width="1.2">
-    <line x1="10" y1="58" x2="70" y2="58"/>
-    <line x1="10" y1="64" x2="70" y2="64"/>
-    <line x1="10" y1="70" x2="70" y2="70"/>
-  </g>
-  <!-- 明暗交界 -->
-  <path d="M10 52H70" stroke="#e8c840" stroke-width="2.4"/>
-  <!-- 亮边 -->
-  <path d="M12 44H68" stroke="#fff3a8" stroke-width="2.2" stroke-opacity=".8"/>
-
-  <!-- 锁扣 -->
-  <rect x="33" y="52" width="14" height="14" fill="#1a1404" stroke="#fff9d0" stroke-width="2.4" fill-opacity=".9"/>
-  <path d="M33 52 47 52 40 59Z" fill="#e8c840" fill-opacity=".9"/>
-  <rect x="37" y="56" width="6" height="6" fill="#fffbe8"/>
-  <!-- 紫身份点缀（稀有=金紫对） -->
-  <g stroke="#c4b5fd" stroke-width="2.2" stroke-linecap="round">
-    <path d="M14 66h8M58 66h8"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 88" stroke-linejoin="bevel">
+  <title>宝藏 · 样本储量</title>
+  <path d="M6 29 39 11 72 29V38L65 42 72 46V54L65 58 72 62V67L39 79 6 67V62L13 58 6 54V46L13 42 6 38Z" transform="translate(2 5)" fill="#03070a" fill-opacity=".85"/>
+  <path d="M6 29 39 11 72 29V38L65 42 72 46V54L65 58 72 62V67L39 79 6 67V62L13 58 6 54V46L13 42 6 38Z" transform="translate(1 3)" fill="#fde047" fill-opacity=".42"/>
+  <path d="M6 29 39 11 72 29V38L65 42 72 46V54L65 58 72 62V67L39 79 6 67V62L13 58 6 54V46L13 42 6 38Z" fill="#091015" stroke="#fde047" stroke-width="3"/>
+  <path d="M10 30 39 15 68 30 39 45ZM10 45 15 42 39 53 63 42 68 45V50L39 63 10 50Z" fill="#f1f4ee"/>
+  <path d="M39 30H68L39 45ZM39 53 68 45V50L39 63Z" fill="#66808a" fill-opacity=".69"/>
+  <path d="M23 30 39 22 55 30 39 38ZM35 42H43V49H35ZM63 40 72 35V40L66 44Z" fill="#091015"/>
+  <path d="M10 61 15 59 39 69 63 59 68 61V65L39 75 10 65ZM32 30 39 27 46 30 39 33Z" fill="#fde047"/>
+  <path d="M10 30 39 15 56 24 39 19 16 33ZM10 45 15 42 24 46 16 45 10 48Z" fill="#ffffff"/>
+  <path d="M8 21V13H18M70 21V13H60M36 7H42" fill="none" stroke="#fde047" stroke-width="2.4"/>
+  <g stroke="#f4ffff" stroke-width="1.2">
+    <line x1="46" y1="68" x2="47" y2="72"/>
+    <line x1="50" y1="66" x2="51" y2="70"/>
+    <line x1="54" y1="65" x2="55" y2="69"/>
   </g>
 </svg>

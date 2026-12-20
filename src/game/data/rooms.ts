@@ -151,8 +151,8 @@ const LAYER_SPEED_SCALE = P.room.layerSpeedScale;
 const LAYER_WAVE_SCALE = P.room.layerWaveScale;
 
 export const COMBAT_POOL: RoomEnemyDef[] = [
-  { key: 'free-radical', kind: 'chaser',   baseHp: 45, baseSpeed: 68, weight: 1.0 },
-  { key: 'oxidizer',     kind: 'ranged',   baseHp: 55, baseSpeed: 72, weight: 1.0 },
+  { key: 'free-radical', kind: 'chaser',   baseHp: 45, baseSpeed: 82, weight: 1.0 },
+  { key: 'oxidizer',     kind: 'ranged',   baseHp: 55, baseSpeed: 66, weight: 1.0 },
   { key: 'polymer',      kind: 'tank',     baseHp: 80, baseSpeed: 42, weight: 0.8 },
   { key: 'acid-drop',    kind: 'acid',     baseHp: 38, baseSpeed: 64, weight: 0.7 },
   { key: 'reducer',      kind: 'healer',   baseHp: 70, baseSpeed: 54, weight: 0.5 },

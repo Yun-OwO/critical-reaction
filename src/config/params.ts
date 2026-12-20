@@ -45,20 +45,20 @@ export const P = freeze({
   combat: freeze({
     /** 蓄力伤害下限倍率（1 = 不蓄力也满伤害；0.1 = 蓄力收益极大）。 */
     minChargeMult: 0.2,
-    /** 精英敌人掉落的电子数。 */
-    eliteElectrons: 1,
+    /** 精英初始电子下限，不影响掉落。 */
+    eliteElectrons: 4,
     /** 环绕电子的**敌人**最低持有数（玩家另有 orbitCapacity）。 */
     minEnemyElectrons: 3,
     /** 电子对的存活时长（秒）；超时成对消散，避免屏幕上堆满。 */
     electronPairLifetimeSec: 1,
     /** 特殊攻击长按蓄力时长（秒）。 */
-    specialChargeSec: 0.5,
-    /** 旋斩三斩间隔（ms）：0 / 169 / 338。 */
-    spinSlashIntervalMs: 169,
+    specialChargeSec: 0.44,
+    /** 旋斩三斩间隔（ms）：0 / 150 / 300。 */
+    spinSlashIntervalMs: 150,
     /** 单斩扫掠时长（ms）：与间隔同比缩放，避免上一斩刀光未散。 */
-    spinSlashSweepMs: 258,
+    spinSlashSweepMs: 222,
     /** 旋斩无敌窗口（秒）：覆盖前两斩。 */
-    spinSlashIframeSec: 0.1,
+    spinSlashIframeSec: 0.18,
 
     /* ---- 以下来自原 data/balance.ts 的 combat 组（2026-12-11 合并） ---- */
 
@@ -73,10 +73,10 @@ export const P = freeze({
     /** 特殊攻击单次消耗自由电子上限。 */
     specialMaxConsume: 3,
     /** 基础攻击间隔（秒）：所有武器冷却的单一真相源。 */
-    baseAttackIntervalSec: 0.8,
+    baseAttackIntervalSec: 0.7,
     /** 武器攻击 CD 的手感修正：近战更快（贴身缠斗风险高），远程略慢（补偿射程）。 */
     weaponCooldownMultMelee: 0.8,
-    weaponCooldownMultRanged: 1.2,
+    weaponCooldownMultRanged: 1.1,
     /** 基础自由电子上限（商店扩容 +1×2，硬上限 = MAX_FREE_DOTS 6）。 */
     baseFreeElectrons: 5,
     /** 波次等价替换（换怪不换难度）：加权抽中后按此概率换成战力相近的同类敌人。 */
@@ -147,21 +147,23 @@ export const P = freeze({
    */
   dash: freeze({
     /** 一段冲刺初速与放宽后的速度上限（px/s）。 */
-    velocity: 920,
+    velocity: 1060,
     maxVelocity: 1200,
     /** 一段位移持续时间（秒）。 */
-    motionSec: 0.3,
-    /** 二段冲刺（窗口内第二次）：靠更高初速把位移顶到一段的 ~2.4 倍。 */
-    secondVelocity: 2040,
+    motionSec: 0.24,
+    /** 二段仍是长距离突进，缩短加速后下调峰速避免穿场。 */
+    secondVelocity: 1860,
     secondMaxVelocity: 2500,
     /** 二段时长刻意比一段更短：读起来是「窜」不是「滑」。 */
     secondMotionSec: 0.2,
     /** 二段冲刺窗口：在此时限内可再冲一次。 */
-    windowSec: 1,
+    windowSec: 0.72,
     /** 两次冲刺之间的最小间隔（秒）。 */
     nextReadySec: 0.1,
     /** 基础冲刺冷却（再乘负载倍率）。 */
-    cooldownSec: 0.8,
+    cooldownSec: 0.76,
+    /** 放弃二段时，窗口中一半时间计入恢复，仍保留负载和鞋子收益。 */
+    singleRecoveryRate: 0.5,
     /**
      * 起步加速段（秒）：速度从当前值平滑升到峰值，而不是 0 → 峰值一步跳上去。
      * 用户 2026-12-11「让冲刺速度平滑变速，略微减少冲刺的顿挫感」——
@@ -169,7 +171,7 @@ export const P = freeze({
      *
      * 12-12 曾改成 0.05 做实验；用户实机否决整组冲刺改动 → 恢复为 0.5。
      */
-    rampInSec: 0.5,
+    rampInSec: 0.16,
     /**
      * 第一段收尾过渡（秒）：冲刺结束时**不再把速度硬夹回常规上限**（那一下急刹就是顿挫的来源），
      * 而是在此时长内把速度平滑减到常规上限。
@@ -177,7 +179,7 @@ export const P = freeze({
      * 12-12 曾改成 1s（一段滑行）；用户实机否决整组冲刺改动，**恢复为 0.05**。
      * 两段各用自己的收尾时长（打断逻辑仍在：二段按下时同帧清 `dashExitTimer`）。
      */
-    exitBlendSec: 0.05,
+    exitBlendSec: 0.08,
     /** 第二段收尾过渡（秒）：同样保持原来的 0.05。 */
     secondExitBlendSec: 0.05,
     /**
@@ -485,9 +487,9 @@ export const P = freeze({
     /** 武器最高等级（达到后不再可升）。 */
     maxWeaponLevel: 5,
     /** 每级武器等级带来的伤害加成（比例）。 */
-    weaponLevelDamageBonus: 0.05,
+    weaponLevelDamageBonus: 0.07,
     /** 每级武器等级带来的冷却缩减（比例）。 */
-    weaponLevelCooldownBonus: 0.01,
+    weaponLevelCooldownBonus: 0.02,
     /** 染料进化：满红 → 伤害 +35%。 */
     evolutionDamageGain: 0.35,
     /** 染料进化：满绿 → 生命 +25%。 */

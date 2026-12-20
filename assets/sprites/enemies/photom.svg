@@ -1,30 +1,23 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96">
-  <!--
-    玩家·光子（简洁几何纵切）
-    几何：菱形本体 + 中心正圆光核 + 四向短勾线
-    明暗面：沿水平中线硬切，上亮下暗；下缘等距排线
-    霓虹：金黄身份色，2.6–3.4px 粗勾线（2026-10-18 与玩家统一粗勾线：116px 显示尺寸下 ≥2.2 设备像素）
-    勾线换色：外轮廓与四向勾线降到中调黄 #a08a15，亮度预算留给中心光核与内芯。
-  -->
-  <defs>
-    <clipPath id="body"><path d="M48 10 84 48 48 86 12 48Z"/></clipPath>
-    <clipPath id="lower"><path d="M12 48 48 48 84 48 48 86Z"/></clipPath>
-  </defs>
-
-  <path d="M48 10 84 48 48 86 12 48Z" fill="#1a1408" stroke="#a08a15" stroke-width="3.4" stroke-linejoin="miter" fill-opacity=".5"/>
-  <path d="M48 10 84 48 48 48 12 48Z" fill="#4d3d10" fill-opacity=".62"/>
-
-  <g clip-path="url(#lower)" stroke="#3a2f0c" stroke-width="2.6">
-    <path d="M20 58H76M20 64H76M20 70H76M20 76H76"/>
-  </g>
-
-  <!-- 中心光核：正圆 + 内芯 -->
-  <circle cx="48" cy="48" r="13" fill="#0f1420" stroke="#fff3a8" stroke-width="3" fill-opacity=".5"/>
-  <path d="M48 38A10 10 0 0 0 38 48 10 10 0 0 0 58 48Z" fill="#fde047"/>
-  <circle cx="48" cy="48" r="3" fill="#fffbe8"/>
-
-  <!-- 四向勾线（无壳体的定位语汇） -->
-  <g stroke="#a08a15" stroke-width="3" stroke-opacity=".85">
-    <path d="M48 2v6M48 88v6M2 48h6M88 48h6"/>
-  </g>
+  <title>光子 · 偏轴狙击光栅</title>
+  <!-- 长准直轨与不等长的抗扰平衡片。 -->
+  <path d="M39 13 47 4H58L62 30 85 18 75 43 62 53 69 66 58 65 56 88 48 93 41 82 40 58 24 64 6 50 10 36 33 41Z" fill="#10151d"/>
+  <path d="M43 16 48 8H55L58 37 79 26 72 40 58 51 62 61 54 60V83L48 89 45 79 42 53 24 59 9 49 13 40 35 45Z" fill="#323d50"/>
+  <path d="M39 20 47 6H55L50 21 50 36 41 40ZM9 48 13 38 31 41 37 48 24 53ZM64 34 82 22 71 37 63 40Z" fill="#e9eff1"/>
+  <path d="M9 48 24 53 37 48 34 55 24 60ZM50 20 55 8 58 35 50 36Z" fill="#98aaba"/>
+  <path d="M42 61 47 65 48 89 43 82ZM56 67 53 79 53 61Z" fill="#627389"/>
+  <path d="M47 13H50V35H45ZM20 54 32 49 27 55 22 57ZM74 38 66 44 72 36 80 29Z" fill="#ffce22"/>
+  <path d="M12 43 19 49M17 42 22 47M22 43 26 46" fill="none" stroke="#10151d" stroke-width="2"/>
+  <!-- 横向切开的光栅机匣与贯通激光；光轴下断开。 -->
+  <path d="M27 37 39 29H58L69 36 66 56 57 68H36L26 56Z" fill="#10151d"/>
+  <path d="M28 38 39 30H55L64 36H43L35 43 27 44Z" fill="#e9eff1"/>
+  <path d="M27 50 34 54 43 60H58L66 52 57 65H38L27 56Z" fill="#627389"/>
+  <path d="M34 43 43 37H61L66 44 60 56 43 59 34 53Z" fill="#323d50"/>
+  <path d="M35 45 45 38H57L64 46 55 57 42 55Z" fill="#935611"/>
+  <path d="M35 43H60L65 48 58 53H39Z" fill="#ffce22"/>
+  <path d="M39 46H61L56 50H42Z" fill="#10151d"/>
+  <path d="M47 35H53V70H47ZM47 73H52V84L49 89V81H47Z" fill="#ffce22"/>
+  <path d="M4 48 48 46 49 38 51 46 92 48 51 49 49 80 48 50Z" fill="#fff9c5"/>
+  <path d="M39 47H61V49H39Z" fill="#ffffff"/>
+  <path d="M6 43V53M88 43V53" fill="none" stroke="#ffce22" stroke-width="2"/>
 </svg>

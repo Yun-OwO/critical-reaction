@@ -1,3 +1,4 @@
+import { deckKey } from '../visual/isoDeck';
 import Phaser from 'phaser';
 import { dyes } from '../data/dyes';
 import { equipDye, profileState } from '../state/ProfileState';
@@ -449,15 +450,11 @@ export class LobbyScene extends Phaser.Scene {
   }
 
   private drawIsometricGrid(): void {
-    const g = this.add.graphics().setAlpha(0.46);
-    // 每条边原来被相邻两个菱形各描一次，等效不透明度是 1-(1-0.7)² = 0.91；
-    // 现在每条边只描一次，把 alpha 补到 0.91 才能与旧画面一致。
-    g.lineStyle(1.5, 0x245778, 0.91);
-
-    // 「每个菱形各发一条路径」= 961 次 strokePath / 3844 条线段（真机上这是
-    // 大厅最大的每帧几何提交量，见 docs/升级实施记录/雾体积化与玩家纹理-15.md §十四）。
-    // 2:1 菱形的四条边全部落在两组斜率 ±0.5 的直线上，于是整张网格只需
-    // 2·(tileN+2) = 64 条线段、一条路径即可逐像素等价地画完。
+    // 从晶格交点起铺，薄描线只负责勾出实验室内区。
+    this.add.tileSprite(this.cx, this.cy, this.worldWidth, this.worldHeight, deckKey(this.textures))
+      .setAlpha(0.76);
+    const g = this.add.graphics();
+    g.lineStyle(1, 0x4287a4, 0.17);
     const segments = isometricLatticeSegments(this.cx, this.cy, this.halfTileW, this.halfTileH, this.tileN);
     g.beginPath();
     for (const s of segments) {

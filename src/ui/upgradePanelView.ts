@@ -249,6 +249,7 @@ export class UpgradePanelView {
     // （index.html 里这两条规则都写了），一旦退场收口被 epoch 守卫跳过，卡片就再也点不动。
     // 打开面板时属于「全新一轮选择」，无条件清掉这两个类。
     this.setSelection(null);
+    this.container.scrollTop = 0;
   }
 
   /** 标题/副标题：学派名 + 学派图标 + 学派色，副标题整句由调用方拼好。 */

@@ -1,10 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <!-- 半透明格栅地砖：iso 菱形轮廓 + 内部网格线。
-       玩家读作"网格 = 可通行"，与棱柱的立体/斜纹（不可通行）形成密度对比。 -->
-  <path d="M32 10 L56 32 L32 54 L8 32 Z" fill="#17212c" fill-opacity=".28" stroke="#46586c" stroke-width="1.4" stroke-opacity=".55"/>
-  <g stroke="#46586c" stroke-width="1" stroke-opacity=".38">
-    <path d="M20 22 L44 22 M20 32 L44 32 M20 42 L44 42" fill="none"/>
-    <path d="M26 16 L26 48 M32 13 L32 51 M38 16 L38 48" fill="none"/>
-  </g>
-  <path d="M32 22 L43 32 L32 42 L21 32 Z" fill="none" stroke="#46586c" stroke-width="1" stroke-opacity=".3"/>
+  <!-- Split safety cover. Bright edges stay on the upper surface. -->
+  <path fill="#070b11" d="M2 32 27 9H37L62 32V38L36 56H28L2 38Z"/>
+  <path fill="#39414c" d="M2 31 27 9H37L62 31 35 50H29Z"/>
+  <path fill="#78858e" d="M3 31 27 10H36L43 16 15 39Z"/>
+  <path fill="#10151d" d="M9 31 32 13 55 31 32 47Z"/>
+  <path fill="#bdcbd0" d="M10 31 32 14 43 23 38 27 32 22 17 35Z"/>
+  <path fill="#252f39" d="M31 25 46 36 33 45 18 35Z"/>
+  <path fill="none" stroke="#b4cbd0" stroke-width="1.5" d="M3 31 28 10H36M41 15 59 31 48 39M26 51 30 54H35L44 48"/>
+  <path stroke="#67ecfd" stroke-width="2.4" d="M23 35 32 28M35 26 41 21"/>
+  <path stroke="#89959e" stroke-width="2" d="M32 39V44M37 35V40M42 31V36"/>
 </svg>
