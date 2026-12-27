@@ -74,7 +74,7 @@ jobs:
       - name: 打包 Debug 与 Release APK
         run: |
           # 国内镜像在 GitHub Runner 上不可达，CI 内切回官方 Gradle 发行源
-          perl -pi -e 's{mirrors\.tencent\.com/gradle}{services.gradle.org}' android/gradle/wrapper/gradle-wrapper.properties
+          perl -pi -e 's{mirrors\.tencent\.com/gradle}{services.gradle.org/distributions}' android/gradle/wrapper/gradle-wrapper.properties
           cd android
           chmod +x gradlew
           ./gradlew assembleDebug assembleRelease --no-daemon --stacktrace
