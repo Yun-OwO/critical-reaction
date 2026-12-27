@@ -470,12 +470,17 @@
 @media (prefers-reduced-motion: no-preference) {
   .wp-preview .wp-hologram { animation: wp-levitate calc(2 * var(--cr-d-long-3)) ease-in-out 3; }
   .wp-preview .wp-winding { animation: wp-induction var(--cr-d-long-3) linear 6; }
+  .wp-preview .wp-aura { animation: wp-breathe var(--cr-d-long-3) ease-in-out 6 alternate; }
+  .wp-preview .wp-rim { animation: wp-glow var(--cr-d-long-3) ease-in-out 6; }
   .wp-preview .wp-corona { animation: wp-glow var(--cr-d-long-3) ease-in-out 6; }
+  .wp-preview .wp-node { animation: wp-node var(--cr-d-long-3) ease-in-out 6 alternate; }
   .wp-preview .wp-current { animation: wp-flow var(--cr-d-long-3) ease-in-out 6; }
   .wp-preview .wp-pulse { animation: wp-ignite var(--cr-d-panel) ease-out both; }
   @keyframes wp-levitate { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
   @keyframes wp-induction { to { stroke-dashoffset: -100; } }
+  @keyframes wp-breathe { from { opacity: var(--cr-o-055); } to { opacity: 1; } }
   @keyframes wp-glow { 0%, 100% { opacity: 1; } 56% { opacity: var(--cr-o-055); } }
+  @keyframes wp-node { from { opacity: var(--cr-o-07); } to { opacity: 1; } }
   @keyframes wp-flow { 0% { stroke-dashoffset: 9; } 78%, 100% { stroke-dashoffset: -100; } }
   @keyframes wp-ignite { from { stroke-dashoffset: 15; } to { stroke-dashoffset: -100; } }
 }

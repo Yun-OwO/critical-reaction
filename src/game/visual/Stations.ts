@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { FIELD_TEXTURE_SCALE } from './fieldScale';
 import { iconTextureKey } from './IconBaker';
 import { FONT_STACK } from './fontStack';
 import { currentViewportMetrics, designPxForCssPx, isTouchDevice, minReadableCssPx } from '../ui/uiScale';
@@ -446,6 +447,11 @@ export function createStation(
   spec: StationSpec,
   animate: {
     breathe(target: Phaser.GameObjects.GameObject, o: Record<string, number>): unknown;
+    interpolate(
+      target: object | object[],
+      tracks: Readonly<Record<string, readonly number[]>>,
+      options?: { durationMs?: number; delayMs?: number; ease?: string },
+    ): unknown;
     float?(target: Phaser.GameObjects.GameObject, o: Record<string, number>): unknown;
   } | null = null,
 ): StationView {
@@ -1099,11 +1105,12 @@ export function createStation(
   // ── 4) 图标：画在屏幕面上（不悬空）────────────────────────────────────
   const iconY = focal.glowY;
   const icon = spec.customIcon
-    ? spec.customIcon(scene, x, iconY, iconSize, tone.main)
+    ? spec.customIcon(scene, x, iconY, iconSize * FIELD_TEXTURE_SCALE, tone.main)
     : scene.add.image(x, iconY, iconTextureKey(spec.icon ?? 'core'))
       .setTint(tone.main)
-      .setDisplaySize(iconSize, iconSize)
+      .setDisplaySize(iconSize * FIELD_TEXTURE_SCALE, iconSize * FIELD_TEXTURE_SCALE)
       .setDepth(8);
+  const iconBaseScale = 'scaleX' in icon ? Number((icon as Phaser.GameObjects.Image).scaleX) : FIELD_TEXTURE_SCALE;
   if ('setDepth' in icon) (icon as Phaser.GameObjects.Image).setDepth(8);
 
   // ── 5) 指示灯：机身顶面右前角一颗菱形灯 + 光晕 ─────────────────────────
@@ -1229,6 +1236,13 @@ export function createStation(
             : { x, y: groundY - 2, width: geo.plinthHalfW * 1.24, height: geo.plinthHalfH * 1.24 };
 
   if (animate) {
+    // 世界物件的轮廓保持清晰；只让中心识别件轻微漂移/摆角。
+    // 使用 Phaser Catmull-Rom 属性插值，60Hz 渲染时连续采样，不增加贴图帧数。
+    animate.interpolate(icon, {
+      x: [x, x + 1.2, x, x - 1.2, x],
+      y: [iconY, iconY - 2.2, iconY, iconY + 1.2, iconY],
+      angle: [0, 1.6, 0, -1.2, 0],
+    }, { durationMs: 2100 });
     animate.breathe(pad, { alphaFrom: 0.06, alphaTo: 0.16, durationMs: 1600 });
     animate.breathe(lampGlow, { alphaFrom: 0.1, alphaTo: 0.26, durationMs: 900 });
     animate.breathe(lamp, { alphaFrom: 0.55, alphaTo: 1, durationMs: 900 });
@@ -1296,7 +1310,7 @@ export function createStation(
       glow.setFillStyle(tone.main, near ? 0.18 : 0.1);
       if ('setScale' in icon) {
         const img = icon as Phaser.GameObjects.Image;
-        img.setScale((img.width > 0 ? iconSize / img.width : 1) * (near ? 1.05 : 1));
+        img.setScale(iconBaseScale * (near ? 1.05 : 1));
       }
     },
   };

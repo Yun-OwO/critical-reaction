@@ -4,9 +4,11 @@ import Phaser from 'phaser';
 import { emit } from '../events/EventBus';
 import { getReaction } from '../data/reactions';
 import { getWeapon, resolveWeaponModifiers } from '../data/weapons';
+import { beamOptics, drawFocus, drawShell, drawSweep, fieldLight } from '../visual/weaponField';
 import { getWeaponForm, getWeaponLevel } from '../state/ProfileState';
 import { getGear, pickGearDrop, aggregateGearEffects, wornGearFromLoadout, wornGearIds, wearFromCarried, unwearToCarried, emptyWornGear, hasCarriedGearRoom, GEAR_RARITY_META, GEAR_SLOTS, GEAR_SLOT_META, CARRIED_GEAR_CAPACITY } from '../data/gear';
 import type { GearSlot, RunGearItem } from '../data/gear';
+import { moveGearField, spawnGearField, type GearField } from '../visual/gearDropField';
 import { COMBAT_POOL, EXTRACTION_DEFS, ROOM_ICON_SIZE, ROOM_THEMES, buildComposition, generateRoomDoors, generateStartRoom, makeCombatWaves, getLayerName, getLayerProgress, getLayerHpScale, getLayerSpeedScale, createFinalBossRoom, pickExtraction, settleExtractionSamples } from '../data/rooms';
 import type { EnemyKind, ExtractionDef, ExtractionKind, InstrumentOffer, RoomDef, RoomEnemyDef, RoomReward, RoomType } from '../data/rooms';
 import { availableEvents, optionAvailable, rollEvent, type EventContext, type EventDef, type EventOption, type EventOutcome } from '../data/events';
@@ -29,7 +31,8 @@ import { ReportPanelView, type ReportGearView } from '../../ui/reportPanelView';
 import { UpgradePanelView, type UpgradeCardView } from '../../ui/upgradePanelView';
 import { curtainDown } from '../../ui/sceneCurtain';
 import { releaseRenderGate } from '../../ui/renderGate';
-import { HexHalo, DEFAULT_HEX_HALO, DEFAULT_PLAYER_HEX_HALO } from '../visual/HexHalo';
+import { PLAYER_FIELD, createPlayerShadow, playerFootprint } from '../visual/playerField';
+import { FIELD_TEXTURE_SCALE } from '../visual/fieldScale';
 import { LightPool, PLAYER_LIGHT_POOL, createLightPoolTexture } from '../visual/LightPool';
 import { createBoonBeamTexture } from '../visual/lightBeam';
 
@@ -123,7 +126,7 @@ import { castRampVolume, resolveSfxCue, type SfxCueId } from '../audio/SfxCues';
 import { BgmManager } from '../utils/BgmManager';
 import { SfxLimiter } from '../utils/SfxLimiter';
 import { FxPool, FX_TEX } from '../utils/Fx';
-import { FxKit, type AfterimageSource } from '../fx/kit';
+import { FxKit, beamContactPoint, type AfterimageSource } from '../fx/kit';
 import { toFxPoint } from '../fx/kit/point';
 import { ArcBatch } from '../fx/ArcBatch';
 import { DeathResidue } from '../fx/DeathResidue';
@@ -133,6 +136,8 @@ import { ShapeBatch } from '../fx/ShapeBatch';
 import { iconTextureKey } from '../visual/IconBaker';
 import { createStation } from '../visual/Stations';
 import type { StationView } from '../visual/Stations';
+import { createTransferPortal } from '../visual/TransferPortal';
+import { bakeTerrainLayer } from '../visual/MapStructures';
 import { planIdleSway } from '../fx/presentation';
 import { LoadMonitor } from '../utils/Quality';
 import { BoonSpawnScheduler } from '../utils/BoonSpawnScheduler';
@@ -230,8 +235,7 @@ const INSTRUMENT_ICON_COLOR: Partial<Record<IconName, number>> = {
 
 /**
  * 玩家弹体（B2-2b 数据化）：纯数据记录，无显示对象——由 shotBatch（ShapeBatch）
- * 在 updateProjectiles 里逐帧 SDF 绘制。光晕/脉冲的有效透明度按旧版
- * 「fillAlpha × alpha 属性」的乘积语义复刻（见 updateProjectiles 内的算式）。
+ * 在 updateProjectiles 里逐帧 SDF 绘制。每发占五个槽位，尾轨与速度同轴。
  */
 interface RuntimeProjectile {
   x: number;
@@ -243,23 +247,10 @@ interface RuntimeProjectile {
   target?: RuntimeEnemy | null;
   bossTarget?: boolean;
   boost?: number;
-  /** B2-2b 视觉参数 */
-  /** 中层光晕色（= 模式色）。 */
+  /** 头部信号环颜色。 */
   color: number;
-  /** 外层大光晕半径；0 = 无。 */
-  glow2R: number;
-  /** 外层光晕描边宽；0 = 无。 */
-  glow2StrokeW: number;
-  /** 中层光晕半径。 */
-  glowR: number;
   /** 主体半径。 */
   r: number;
-  /** 主体填充色（主武器黄 / 多重紫）。 */
-  bodyColor: number;
-  /** 主体描边宽。 */
-  strokeW: number;
-  /** 主体描边色。 */
-  strokeColor: number;
 }
 
 /**
@@ -537,7 +528,7 @@ export class GameScene extends Phaser.Scene {
    * 等玩家物理体就绪后再由 setupTerrainCollision() 补挂。
    */
   private terrainObstacles: Phaser.Physics.Arcade.StaticGroup | null = null;
-  private readonly playerBaseScale = 92 / 128;
+  private readonly playerBaseScale = PLAYER_FIELD.battle / PLAYER_FIELD.source * PLAYER_FIELD.spriteScale;
   private attackRecoil = 0;
   private boundaryGraphics!: Phaser.GameObjects.Graphics;
   private boundaryWarning!: Phaser.GameObjects.Arc;
@@ -581,7 +572,7 @@ export class GameScene extends Phaser.Scene {
     color: number;
     outer: Phaser.GameObjects.Arc;
     inner: Phaser.GameObjects.Arc;
-    /** 蓄力期间显示的武器本体（剑刃/炮管）。 */
+    /** 蓄力期间的聚焦轨迹，不生成武器本体。 */
     weapon: Phaser.GameObjects.Container;
     /** 武器尖端/炮口的充能光团（蓄力动画用）。 */
     tipGlow: Phaser.GameObjects.Arc;
@@ -806,16 +797,10 @@ export class GameScene extends Phaser.Scene {
   private static readonly MAX_PRESSURE_BONUS = 2.2;
   /** 单次交互的电子请求上限（失控取消之外的软保险，防极端构筑瞬杀）。 */
   private static readonly MAX_ELECTRON_REQUEST = 8;
-  private playerShadowOuter!: Phaser.GameObjects.Ellipse;
-  private playerShadowMid!: Phaser.GameObjects.Ellipse;
-  private playerShadowInner!: Phaser.GameObjects.Ellipse;
-  private playerGlow!: MemberSprite;
-  private playerHexHalo!: HexHalo;
-  /** 跟随模式色的地面局部补光（ADD 近似）。 */
+  private playerShadow!: Phaser.GameObjects.Image;
+  /** 地面反射跟随氢核，不跟随电子状态。 */
   private playerLightPool!: LightPool;
   private worldPostFx!: WorldPostFx;
-  private playerGlowOuter!: MemberSprite;
-  private playerInnerGlow!: MemberSprite;
   private waveIndex = 0;
   private waveTimer = 0;
   private waveSpawnCooldown = 0;
@@ -823,7 +808,7 @@ export class GameScene extends Phaser.Scene {
 
 
   /** 地面装备掉落：稀有度光柱 + 磁吸拾取（搜打撤的「搜」可视化核心）。 */
-  private gearDrops: { beam: Phaser.GameObjects.Ellipse; halo: Phaser.GameObjects.Arc; icon: Phaser.GameObjects.Image | Phaser.GameObjects.Rectangle; def: import('../data/gear').GearDef; x: number; y: number; deniedAt?: number }[] = [];
+  private gearDrops: GearField[] = [];
 
   /**
    * 结算战报面板（撤离成功 / 死亡丢失）：搜打撤的核心反馈，
@@ -1542,60 +1527,23 @@ export class GameScene extends Phaser.Scene {
       .setStrokeStyle(8, 0x06b6d4, 0.12)
       .setAngle(-12)
       .setBlendMode(Phaser.BlendModes.ADD);
-    this.player = this.add.image(this.diamondCx, this.diamondCy, 'hydrogen-core').setDisplaySize(92, 92);
+    this.player = this.add.image(this.diamondCx, this.diamondCy, 'hydrogen-core')
+      .setDisplaySize(PLAYER_FIELD.battle * PLAYER_FIELD.spriteScale, PLAYER_FIELD.battle * PLAYER_FIELD.spriteScale);
     animateField(this.player);
-    // 主体用**普通混合**而不是 ADD（计划 §4.3：实体感是第一支柱）。
-    // ADD 会让整张贴图变成纯发光线条——暗面、轮廓、内部结构全部被加白吃掉，
-    // 玩家看起来是个会飞的荧光符号，而不是一个有体积的核心。
-    // 发光交给独立光晕层（playerGlow/playerGlowOuter/playerInnerGlow + Bloom），
-    // 那些层保持 ADD：发光是辅助，不是主体本身。
+    // 光芯与两层柔光已随轨道一起烘焙，禁止再叠模式色的轮廓。
     this.player.setBlendMode(Phaser.BlendModes.NORMAL);
-    // 接地阴影走 MULTIPLY（T07 / AoBaker.contactShadow）。
-    //
-    // 真实缺陷：原先这三层用 ADD + 深色（0x003355 等）。ADD 只会**加亮**像素，
-    // 所以它们从来不是阴影，而是三圈极淡的青色辉光贴在脚下——既不压暗地面，
-    // 又在主体下方制造了不需要的加法色雾，正是「主体亮背景暗」被破坏的来源之一。
-    // MULTIPLY 下颜色趋近黑，alpha 才等于遮蔽比例。
-    const shadowAlpha = getVisualProfile().shadowAlpha;
-    const cs = contactShadow(0, 92, {
-      radius: 16,
-      strength: 0.28,
-      contactAlpha: shadowAlpha
-    });
-    const shade = 0x000000;
-    this.playerShadowOuter = this.add.ellipse(
-      this.player.x, this.player.y + cs.outer.offsetY,
-      cs.outer.displayWidth, cs.outer.displayHeight, shade, cs.outer.alpha
-    ).setBlendMode(Phaser.BlendModes.MULTIPLY).setDepth(-1);
-    this.playerShadowMid = this.add.ellipse(
-      this.player.x, this.player.y + cs.inner.offsetY,
-      cs.inner.displayWidth * 1.18, cs.inner.displayHeight * 1.25, shade, cs.inner.alpha * 0.55
-    ).setBlendMode(Phaser.BlendModes.MULTIPLY).setDepth(-1);
-    this.playerShadowInner = this.add.ellipse(
-      this.player.x, this.player.y + cs.inner.offsetY,
-      cs.inner.displayWidth, cs.inner.displayHeight, shade, cs.inner.alpha
-    ).setBlendMode(Phaser.BlendModes.MULTIPLY).setDepth(-1);
-    // 真实 Glow 滤镜（WebGL + 中高质量档）：在既有硬边 ADD 光晕之上再叠一层柔和外发光
-    this.playerFilterGlow = this.attachGlow(this.player);
-    // 光晕三件套（M3a）改在 WorldLayer 就绪后以成员位创建（见 createOrbitSystem 下方），
-    // 此处不再各占一个 ADD Arc。
-
-    // 六边形光晕（Hades 光影母题）：正圆内核 + 棱角外圈，
-    // 同时覆盖 R01 的「正圆 + 棱角分明」。纯几何 + ADD，无光照计算。
-    this.playerHexHalo = new HexHalo(this, this.player.x, this.player.y, DEFAULT_PLAYER_HEX_HALO);
+    this.playerShadow = createPlayerShadow(this, this.player, PLAYER_FIELD.battle).setDepth(96.4);
     const poolKey = createLightPoolTexture(this);
     this.playerLightPool = new LightPool(this, poolKey, this.player.x, this.player.y + 36, {
       ...PLAYER_LIGHT_POOL,
-      color: this.orbitColor,
+      color: PLAYER_FIELD.cyan,
       intensity: playerGlow(PLAYER_LIGHT_POOL.intensity)
     });
 
     this.physics.add.existing(this.player);
     this.playerBody = this.player.body as Phaser.Physics.Arcade.Body;
-    // 2.5D 脚底碰撞盒：玩家视觉 92x92，物理体只取脚底区域（56x28，位于图像下部），
-    // 与棱柱底座碰撞时符合直觉（身体可被树冠/上部遮挡，脚底才是碰撞面）
-    this.playerBody.setSize(56, 28);
-    this.playerBody.setOffset((92 - 56) / 2, 92 - 28);
+    const foot = playerFootprint(false);
+    this.playerBody.setSize(foot.width, foot.height).setOffset(foot.x, foot.y);
     this.playerBody.setCollideWorldBounds(true);
     this.playerBody.setDrag(P.player.stopDrag, P.player.stopDrag);
     // 地形棱柱碰撞：障碍组在 createAtmosphere() 里已生成，但当时玩家物理体还不存在，
@@ -1685,7 +1633,7 @@ export class GameScene extends Phaser.Scene {
     }
     this.scene.launch('UIScene');
     this.cameras.main.fadeIn(1200, 10, 14, 26);
-    this.worldPostFx = new WorldPostFx(this, () => this.updateLighting(0));
+    this.worldPostFx = new WorldPostFx(this, () => this.updateLighting());
   }
 
   public update(_: number, delta: number): void {
@@ -2045,7 +1993,7 @@ export class GameScene extends Phaser.Scene {
       this.heatShakeTimer = 0;
     }
     this.updateOrbitSystem(dt);
-    this.updateLighting(dt);
+    this.updateLighting();
     this.updateStationDepth();
     this.cullOffscreen();
   }
@@ -2101,12 +2049,7 @@ export class GameScene extends Phaser.Scene {
     this.cullables.push({ obj, factor, pad });
   }
 
-  /**
-   * 逐帧视觉层更新。
-   *
-   * @param delta 帧间隔（**秒**，与场景主循环的 dt 一致）
-   */
-  private updateLighting(delta: number): void {
+  private updateLighting(): void {
     const profile = getVisualProfile();
     const settings = getSettings();
     const heat = Phaser.Math.Clamp((gameState.temperature - 20) / 80, 0, 1);
@@ -2124,33 +2067,14 @@ export class GameScene extends Phaser.Scene {
     const sa = shadowOn ? profile.shadowAlpha : 0;
     // 阴影偏移与 alpha 沿用 AoBaker 的接地模型，保证创建时与逐帧更新一致
     // （此前两处各写一套常量，是这类「看起来没对齐」的典型来源）。
-    const csNow = contactShadow(0, 92, { radius: 16, strength: 0.28, contactAlpha: sa });
-    // 渲染重构 M1：玩家深度栈整体**固定**（阴影 96.4 → 光晕 97.4/98.4/98.6 →
-    // 主体 100）。敌人的世界带是固定深度（back 99.4 / front 100.5），无法与
-    // 「100+q」动态深度交错；固定后由 WorldLayer 按玩家 y 把敌人分进两侧，
-    // 相对遮挡关系（阴影<光晕<玩家）与旧的动态公式在共屏范围内完全一致。
-    const sd = 96.4;
-    this.playerShadowOuter.setPosition(this.player.x, this.player.y + csNow.outer.offsetY).setAlpha(csNow.outer.alpha).setDepth(sd);
-    this.playerShadowMid.setPosition(this.player.x, this.player.y + csNow.inner.offsetY).setAlpha(csNow.inner.alpha * 0.55).setDepth(sd);
-    this.playerShadowInner.setPosition(this.player.x, this.player.y + csNow.inner.offsetY).setAlpha(csNow.inner.alpha).setDepth(sd);
-    this.playerGlow.setPosition(this.player.x, this.player.y).setTint(this.orbitColor).setAlpha(playerGlow(0.12));
-    // 六边形光晕跟随玩家，并跟随状态色（氧化/还原/染色）
-    this.playerHexHalo.setPosition(this.player.x, this.player.y);
-    this.playerHexHalo.setColor(this.orbitColor);
-    this.playerHexHalo.setAlphaScale(settings.effectsEnabled && settings.ambientEnabled ? profile.glowAlpha : 0);
-    // 注意单位：本方法收的是秒，而 HexHalo 内部按毫秒做呼吸/旋转周期
-    this.playerHexHalo.update(delta * 1000);
+    const csNow = contactShadow(0, PLAYER_FIELD.battle, { radius: 16, strength: 0.28, contactAlpha: sa });
+    this.playerShadow.setPosition(this.player.x, this.player.y + csNow.outer.offsetY).setAlpha(csNow.inner.alpha);
     // 地面光池：主光源跟随玩家，强度按画质档与玩家设置收敛
-    this.playerLightPool.setPosition(this.player.x, this.player.y + 36);
-    this.playerLightPool.setColor(this.orbitColor);
+    this.playerLightPool.setPosition(this.player.x, this.player.y + csNow.outer.offsetY);
     this.playerLightPool.setIntensityScale(profile.glowAlpha * (settings.ambientEnabled ? 1 : 0));
-    this.playerInnerGlow.setPosition(this.player.x, this.player.y).setTint(this.orbitColor).setAlpha(playerGlow(0.18));
-    this.playerGlowOuter.setPosition(this.player.x, this.player.y).setTint(this.orbitColor).setAlpha(playerGlow(0.06));
     this.player.setDepth(100);
     // 敌人分带锚点（PRE_RENDER flush 前的最新玩家位置）
     this.world?.setSplitAnchorY(this.player.y);
-    // Glow 滤镜颜色随状态色（氧化/还原/染色）实时同步
-    if (this.playerFilterGlow) this.playerFilterGlow.color = this.orbitColor;
   }
 
   private apply2p5D(view: Phaser.GameObjects.GameObject & { setPosition: (x: number, y: number) => unknown; setDepth: (depth: number) => unknown; setScale: (scale: number) => unknown }, x: number, z: number, layer: number, baseScale = 1): void {
@@ -2214,7 +2138,6 @@ export class GameScene extends Phaser.Scene {
   private baseZoom = 1;
 
   /** 玩家核心的 Phaser 4 Filter 辉光（WebGL + 中高质量档才启用，否则为 null）。 */
-  private playerFilterGlow: Phaser.Filters.Glow | null = null;
   /** 氧化态/还原态修正（§2.1）：每帧由电子账目推导，供伤害/移速/冷却/护盾/过载消费。 */
   private electronState: ElectronState = describeElectronState(1, 1, 0, 2);
   /** 反应催化：里程碑永久加成与已领进度（每局重置） */
@@ -2351,11 +2274,6 @@ export class GameScene extends Phaser.Scene {
    * 成本明显高于 ADD 混合的假光晕。因此只给「玩家核心 / Boss / 精英怪」这类
    * 需要质感的关键对象启用，且仅在 WebGL 与中高质量档下生效。
    */
-  private attachGlow(target: Phaser.GameObjects.Image): Phaser.Filters.Glow | null {
-    return this.attachGlowFor(target, this.orbitColor, 3.5);
-  }
-
-  /** 同上，但可指定颜色与强度（Boss / 精英怪使用自身主题色）。 */
   private attachGlowFor(target: Phaser.GameObjects.Image, color: number, strength: number): Phaser.Filters.Glow | null {
     const rendererType = (this.sys.game.renderer as { type?: number } | undefined)?.type;
     if (rendererType !== Phaser.WEBGL) return null;
@@ -2505,12 +2423,13 @@ export class GameScene extends Phaser.Scene {
   }
 
   private drawGrid(): void {
+    // 地板是环境衬层：按 P.world.deck 压透明度，淡化其存在感，不与角色/敌人抢注意力。
     const gridTile = this.add.tileSprite(this.diamondCx, this.diamondCy, this.worldWidth, this.worldHeight, deckKey(this.textures))
-      .setAlpha(0.72);
-    // 网格呼吸：6.5s 极缓明暗振荡，实验室「通电」感（不新增绘制调用）
+      .setAlpha(P.world.deck.battleAlpha);
+    // 网格呼吸：极缓明暗振荡，实验室「通电」感仍在，但地板本身不显形。
     this.tweens.add({
-      targets: gridTile, alpha: { from: 0.64, to: 0.8 },
-      duration: 6500, yoyo: true, repeat: -1, ease: 'Sine.inOut'
+      targets: gridTile, alpha: { from: P.world.deck.battleBreathMin, to: P.world.deck.battleBreathMax },
+      duration: P.world.deck.breathMs, yoyo: true, repeat: -1, ease: 'Sine.inOut'
     });
     // 交点辉光已移除：原来是 8 个 ADD 圆 + scale 0.8→1.6 的无限 tween。
     // 用户 m03170 明确「不保留单纯圆形环的缩放、平移类特效」，而且这 8 个
@@ -2575,18 +2494,6 @@ export class GameScene extends Phaser.Scene {
       { key: 'enemyFront', depth: 100.5, blend: Phaser.BlendModes.NORMAL, capacity: 48 },
       { key: 'enemyView', depth: 0, blend: Phaser.BlendModes.NORMAL, capacity: 48, splitBack: 'enemyBack', splitFront: 'enemyFront' }
     ]);
-    // 玩家光晕三件套（M3a）：3 个 ADD Arc → enemyFx 带成员（加法可交换，与敌人
-    // aura/glow 同带无顺序问题）。wl-disc 白盘 × tint 等价原 fill 圆，半径按
-    // r30 内容换算。depth 是带内排序键（ADD 下无视觉意义，仅保持语义）。
-    const glowDisc = (r: number, alpha: number, depth: number): MemberSprite =>
-      this.world!.spawn('enemyFx', WL_TEX.disc, this.player.x, this.player.y)
-        .setDisplaySize(DISC_FRAME_PX * r / DISC_CONTENT_R, DISC_FRAME_PX * r / DISC_CONTENT_R)
-        .setTint(this.orbitColor)
-        .setAlpha(alpha)
-        .setDepth(depth);
-    this.playerGlowOuter = glowDisc(80, playerGlow(0.06), 97.4);
-    this.playerInnerGlow = glowDisc(32, playerGlow(0.18), 98.6);
-    this.playerGlow = glowDisc(56, playerGlow(0.12), 98.4);
 
     for (let i = 0; i < GameScene.ORBIT_ELECTRON_SLOTS; i += 1) {
       const glow = this.dataCircle(18, this.orbitColor, profile.glowAlpha * 0.35)
@@ -4097,15 +4004,14 @@ export class GameScene extends Phaser.Scene {
     targets.forEach((target, i) => {
       const pos = this.clampToPlayArea(this.diamondCx + (i - (n - 1) / 2) * 330, baseY, 0.82);
       const theme = ROOM_THEMES[target.type];
-      const station = createStation(this, {
+      const station = createTransferPortal(this, {
         x: pos.x,
         y: pos.y,
         title: theme.banner,
         color: theme.boundary,
-        shape: 'gate',
-        width: 132,
-        height: 188,
-        iconSize: ROOM_ICON_SIZE * 0.7,
+        width: GATE_W,
+        height: GATE_H,
+        iconSize: ROOM_ICON_SIZE * 0.62,
         // 门必须能走进去：它不是障碍，是通道。
         blocking: false,
         // 房型图标是自带配色的角色级 SVG（2026-11-29 第三轮：五阶明暗梯度），
@@ -4601,7 +4507,10 @@ export class GameScene extends Phaser.Scene {
       width: 104,
       height: 88,
       iconSize: 26,
-      icon: 'lock',
+      // 专用宝箱识别纹理带关键帧信号流；线宽 ≥2.2，按小尺寸投屏仍有轮廓重量。
+      customIcon: (scene, ix, iy, size) => animateField(scene.add.image(ix, iy, 'map-chest'))
+        .setDisplaySize(size * 1.15, size * 1.15)
+        .setAlpha(1),
     }, this.fxKit?.motif ?? null);
     this.roomProps.push(...station.objects);
     this.registerStation(station);
@@ -4635,7 +4544,7 @@ export class GameScene extends Phaser.Scene {
     // 不再用三个同心圆 —— 纯圆与其余实体的勾线几何语言不一致，看不出「这是可交互物」。
     const glow = this.add.image(pos.x, pos.y, 'boon-pickup')
       .setOrigin(0.5)
-      .setDisplaySize(96, 96)
+      .setDisplaySize(96 * FIELD_TEXTURE_SCALE, 96 * FIELD_TEXTURE_SCALE)
       .setTint(school.primary)
       .setDepth(10);
     animateField(glow);
@@ -4829,31 +4738,9 @@ export class GameScene extends Phaser.Scene {
     const def = getGear(id);
     if (!def) return;
     const pos = this.clampToPlayArea(x, y);
-    const rarityColor = GEAR_RARITY_META[def.rarity].color;
-    const rarityHex = parseInt(rarityColor.slice(1), 16);
-    // 稀有度光柱：自地面向上的竖直光带（搜打撤远距离可见性的标准信号）
-    const beam = this.add.ellipse(pos.x, pos.y, 26, 240, rarityHex, 0.16)
-      .setOrigin(0.5, 1)
-      .setBlendMode(Phaser.BlendModes.ADD)
-      .setDepth(7);
-    this.tweens.add({ targets: beam, alpha: { from: 0.08, to: 0.22 }, scaleX: { from: 0.85, to: 1.12 }, duration: 900 + this.fxRng.float() * 400, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
-    const halo = this.add.arc(pos.x, pos.y, 26, rarityHex, 0.25)
-      .setStrokeStyle(2.5, rarityHex, 0.9)
-      .setBlendMode(Phaser.BlendModes.ADD)
-      .setDepth(7);
-    this.tweens.add({ targets: halo, scale: { from: 2.4, to: 1 }, alpha: { from: 0, to: 1 }, duration: 320, ease: 'Cubic.out' });
-    // 图标用**烘焙纹理**（icon:<slot>，与祝福芯片/房间图标同一套勾线几何语言），
-    // 不再 add.text(def.icon)——那是槽位技术键名，印出来是英文单词（R21 违例）。
-    // 稀有度既由光柱/光环承载，图标本体染稀有度色加强读数。
-    const iconKey = iconTextureKey(def.icon);
-    const icon = this.textures.exists(iconKey)
-      ? this.add.image(pos.x, pos.y - 30, iconKey)
-          .setDisplaySize(26, 26)
-          .setTint(rarityHex)
-          .setDepth(8)
-      // 烘焙层缺失时的兜底：实心方块占位（至少指示「这里有东西」）
-      : this.add.rectangle(pos.x, pos.y - 30, 18, 18, rarityHex, 0.9).setDepth(8);
-    this.gearDrops.push({ beam, halo, icon, def, x: pos.x, y: pos.y });
+    const drop = spawnGearField(this, def, pos.x, pos.y, 900 + this.fxRng.float() * 400);
+    moveGearField(drop, this.time.now);
+    this.gearDrops.push(drop);
     this.playSfx('toggle');
   }
 
@@ -4867,11 +4754,7 @@ export class GameScene extends Phaser.Scene {
         drop.x += Math.cos(ang) * pull * delta;
         drop.y += Math.sin(ang) * pull * delta;
       }
-      // 图标浮动（程序化，避免补间与磁吸位移互相覆盖）
-      const bob = Math.sin(this.time.now * 0.004) * 6;
-      drop.beam.setPosition(drop.x, drop.y);
-      drop.halo.setPosition(drop.x, drop.y);
-      drop.icon.setPosition(drop.x, drop.y - 30 - bob);
+      moveGearField(drop, this.time.now);
       if (dist >= 52) return true;
       if (!this.gainGearLoot(drop.def.id, drop.x, drop.y)) {
         this.announceGearDropDenied(drop, this.time.now);
@@ -5532,33 +5415,14 @@ export class GameScene extends Phaser.Scene {
         .setStrokeStyle(2, 0xffffff, 0.55)
         .setBlendMode(Phaser.BlendModes.ADD)
         .setDepth(110);
-      // 蓄力期间显示武器本体（光剑/炮管）+ 尖端充能光团
+      // 两条聚焦线汇到瞄准点；近战标记扫掠半径，远程标记射线方向。
       const weaponDef = getWeapon(gameState.currentWeapon);
       const isMelee = weaponDef.type === 'melee';
       const tipOffset = isMelee ? weaponDef.range : 118;
       const weapon = this.add.container(this.player.x, this.player.y).setDepth(112);
-      if (isMelee) {
-        const drawBlade = (g: Phaser.GameObjects.Graphics, len: number, w: number, c: number, a: number): void => {
-          g.fillStyle(c, a);
-          g.fillRoundedRect(-2, -w / 2, len + 2, w, w / 2);
-          g.fillCircle(0, 0, w / 2);
-          g.fillCircle(len, 0, w / 2);
-        };
-        const glowOuter = this.add.graphics();
-        drawBlade(glowOuter, weaponDef.range - 6, 20, color, 0.3);
-        const glowMid = this.add.graphics();
-        drawBlade(glowMid, weaponDef.range - 2, 10, color, 0.7);
-        const core = this.add.graphics();
-        drawBlade(core, weaponDef.range, 4, 0xffffff, 1);
-        weapon.add([glowOuter, glowMid, core]);
-      } else {
-        const barrel = this.add.graphics();
-        barrel.fillStyle(color, 0.85);
-        barrel.fillRoundedRect(0, -14, 118, 28, 14);
-        barrel.fillStyle(0xffffff, 0.9);
-        barrel.fillRoundedRect(86, -9, 34, 18, 9);
-        weapon.add(barrel);
-      }
+      const guides = this.add.graphics().setBlendMode(Phaser.BlendModes.ADD);
+      drawFocus(guides, tipOffset, isMelee, color);
+      weapon.add(guides);
       const tipGlow = this.add.circle(tipOffset, 0, 6, color, 0.8)
         .setBlendMode(Phaser.BlendModes.ADD).setDepth(113);
       const tipCore = this.add.circle(tipOffset, 0, 3, 0xffffff, 1)
@@ -5576,18 +5440,18 @@ export class GameScene extends Phaser.Scene {
     const p = Phaser.Math.Clamp(progress, 0, 1);
     fx.outer.setPosition(this.player.x, this.player.y)
       .setRadius(44 + p * 28)
-      .setStrokeStyle(4 + p * 4, fx.color, 0.25 + p * 0.55)
+      .setStrokeStyle(1.4 + p * 1.4, fieldLight.cyan, 0.25 + p * 0.55)
       .setAlpha(0.6 + 0.4 * Math.abs(Math.sin(this.time.now * 0.02)));
     fx.inner.setPosition(this.player.x, this.player.y)
       .setRadius(40 + p * 20)
-      .setStrokeStyle(2 + p * 3, 0xffffff, 0.3 + p * 0.55);
-    // 蓄力动画：武器自动瞄准最近敌人（与实际发射方向一致），随充能放大 + 抖动，尖端能量团膨胀
+      .setStrokeStyle(1 + p, fieldLight.violet, 0.3 + p * 0.55);
+    // 充能时收窄双轨，维持瞄准方向。
     const baseAngle = this.computeAimAngle(this.player.x, this.player.y);
     fx.weapon.setPosition(this.player.x, this.player.y)
-      .setRotation(baseAngle + Math.sin(this.time.now * 0.022) * 0.1)
-      .setScale(0.45 + p * 0.65);
-    fx.tipGlow.setScale(1 + p * 2.4).setAlpha(0.5 + p * 0.5);
-    fx.tipCore.setScale(1 + p * 2);
+      .setRotation(baseAngle)
+      .setScale(0.65 + p * 0.35, 1.4 - p * .5);
+    fx.tipGlow.setScale(1 + p * .9).setAlpha(0.35 + p * 0.3);
+    fx.tipCore.setScale(1 + p * .45);
     // 充能进度：持久化圆随进度膨胀
     fx.fill.setPosition(this.player.x, this.player.y)
       .setRadius(6 + p * 30)
@@ -5606,22 +5470,21 @@ export class GameScene extends Phaser.Scene {
       this.playSfx('charge');
     }
     const pulse = Math.sin(this.time.now * 0.012) * 0.5 + 0.5;
-    fx.outer.setAlpha(0.7 + pulse * 0.3)
-      .setStrokeStyle(8, fx.color, 0.7 + pulse * 0.3);
+    fx.outer.setAlpha(0.7 + pulse * 0.3);
     fx.inner.setAlpha(0.5 + pulse * 0.5);
     const baseAngle = this.computeAimAngle(this.player.x, this.player.y);
     fx.weapon.setPosition(this.player.x, this.player.y)
-      .setRotation(baseAngle + Math.sin(this.time.now * 0.03) * 0.06)
-      .setScale(1.05 + pulse * 0.1);
-    fx.tipGlow.setScale(3 + pulse * 1.2).setAlpha(0.7 + pulse * 0.3);
-    fx.tipCore.setScale(2.5 + pulse * 0.8);
+      .setRotation(baseAngle)
+      .setScale(1, .9 + pulse * .15);
+    fx.tipGlow.setScale(1.9 + pulse * .65).setAlpha(0.5 + pulse * 0.25);
+    fx.tipCore.setScale(1.45 + pulse * .35);
     fx.fill.setPosition(this.player.x, this.player.y)
       .setRadius(36 + pulse * 4).setAlpha(0.15 + pulse * 0.12);
     // 蓄力满的信号：环与尖端从武器色转成完成色（青绿）+ 白芯闪烁。
     // 原来这里写一条「蓄力完成 · 释放」飘字，现在只靠颜色与脉冲表达。
     const ready = gameState.freeElectrons > 0 ? 0x5cffb1 : 0xd8f4ff;
-    fx.outer.setStrokeStyle(9 + pulse * 3, ready, 0.85 + pulse * 0.15);
-    fx.inner.setStrokeStyle(4, 0xffffff, 0.6 + pulse * 0.4);
+    fx.outer.setStrokeStyle(2.8 + pulse * 1.5, ready, 0.85 + pulse * 0.15);
+    fx.inner.setStrokeStyle(1.6, fieldLight.white, 0.6 + pulse * 0.4);
     fx.tipCore.setFillStyle(ready, 1);
   }
 
@@ -5631,7 +5494,8 @@ export class GameScene extends Phaser.Scene {
     this.specialChargeFx = null;
     if (fx) {
       if (burst) {
-        const flash = this.ephemeralFx(this.add.circle(fx.outer.x, fx.outer.y, fx.outer.radius, fx.color, 0.5)
+        const flash = this.ephemeralFx(this.add.circle(fx.outer.x, fx.outer.y, fx.outer.radius, fieldLight.blue, 0.1)
+          .setStrokeStyle(2, fieldLight.cyan, .75)
           .setBlendMode(Phaser.BlendModes.ADD).setDepth(110), 240 + 200);
         this.tweens.add({
           targets: flash,
@@ -5642,7 +5506,8 @@ export class GameScene extends Phaser.Scene {
         });
         this.playTone(920, 0.09, 'sine', 0.05);
       }
-      [fx.outer, fx.inner, fx.weapon, fx.tipGlow, fx.tipCore, fx.fill].forEach((o) => {
+      // 尖端是轨迹容器的子节点，由容器统一淡出和销毁。
+      [fx.outer, fx.inner, fx.weapon, fx.fill].forEach((o) => {
         this.ephemeralFx(o, 150 + 200);
         this.tweens.add({
           targets: o,
@@ -5737,8 +5602,7 @@ export class GameScene extends Phaser.Scene {
         vy: Math.sin(extraAngle) * speed,
         target,
         bossTarget: false,
-        color: 0xa78bfa, glow2R: 12, glow2StrokeW: 2, glowR: 8,
-        r: 4, bodyColor: 0xa78bfa, strokeW: 2, strokeColor: 0xffffff
+        color: 0xa78bfa, r: 4
       });
     }
   }
@@ -5848,107 +5712,32 @@ export class GameScene extends Phaser.Scene {
       }
     }
 
-    // 光剑视觉：多层剑刃绕玩家横扫（激光切割效果）
-    const container = this.add.container(px, py).setDepth(100).setBlendMode(Phaser.BlendModes.ADD);
-    const drawBlade = (g: Phaser.GameObjects.Graphics, len: number, w: number, c: number, a: number): void => {
-      g.fillStyle(c, a);
-      g.fillRoundedRect(-2, -w / 2, len + 2, w, w / 2);
-      g.fillCircle(0, 0, w / 2);
-      g.fillCircle(len, 0, w / 2);
-    };
-    const glowOuter = this.add.graphics();
-    drawBlade(glowOuter, bladeLen - 6, 22, color, 0.3);
-    const glowMid = this.add.graphics();
-    drawBlade(glowMid, bladeLen - 2, 11, color, 0.7);
-    const core = this.add.graphics();
-    drawBlade(core, bladeLen, 5, 0xffffff, 1);
-    const tipGlow = this.add.circle(bladeLen, 0, 11, color, 0.8);
-    const tipCore = this.add.circle(bladeLen, 0, 4.5, 0xffffff, 1);
-    container.add([glowOuter, glowMid, core, tipGlow, tipCore]);
-    container.rotation = angle - sweepHalf;
-
-    // 激光嗡鸣颤动
-    this.tweens.add({
-      targets: [core, tipCore],
-      scaleX: { from: 0.96, to: 1.04 },
-      scaleY: { from: 0.9, to: 1.1 },
-      alpha: { from: 0.92, to: 1 },
-      duration: 55,
-      yoyo: true,
-      repeat: 3
-    });
-    this.tweens.add({ targets: [tipGlow, glowMid], scale: { from: 0.9, to: 1.15 }, alpha: { from: 0.7, to: 1 }, duration: 70, yoyo: true, repeat: 2 });
-
-    // 横扫动画（减慢速度：从 150ms 延长至 240ms）
-    this.tweens.add({
-      targets: container,
-      rotation: angle + sweepHalf,
-      duration: 240,
-      ease: 'Sine.out'
-    });
-    this.tweens.add({ targets: container, alpha: 0, duration: 210, delay: 90 });
-    this.time.delayedCall(310, () => container.destroy());
-
-    // 光剑拖尾：横扫过程中每隔 20ms 在当前位置生成残影
-    let lastTrailAngle = angle - sweepHalf;
-    const trailTimer = this.time.addEvent({
-      delay: 20,
-      repeat: 10,
-      callback: () => {
-        const curRot = container.rotation;
-        const trail = this.ephemeralFx(this.add.graphics().setDepth(99).setBlendMode(Phaser.BlendModes.ADD), 280 + 200);
-        const segLen = bladeLen;
-        trail.lineStyle(3, color, 0.45);
-        trail.beginPath();
-        trail.moveTo(px + Math.cos(lastTrailAngle) * 18, py + Math.sin(lastTrailAngle) * 18);
-        trail.lineTo(px + Math.cos(lastTrailAngle) * segLen, py + Math.sin(lastTrailAngle) * segLen);
-        trail.strokePath();
-        trail.lineStyle(6, color, 0.18);
-        trail.beginPath();
-        trail.moveTo(px + Math.cos(lastTrailAngle) * 14, py + Math.sin(lastTrailAngle) * 14);
-        trail.lineTo(px + Math.cos(lastTrailAngle) * (segLen - 4), py + Math.sin(lastTrailAngle) * (segLen - 4));
-        trail.strokePath();
-        this.tweens.add({
-          targets: trail,
-          alpha: 0,
-          duration: 280,
-          onComplete: () => trail.destroy()
-        });
-        lastTrailAngle = curRot;
-      }
-    });
-    this.time.delayedCall(300, () => trailTimer.remove());
-
+    this.sweepField(px, py, angle, sweepHalf, bladeLen, 240, color);
     this.playSfx('swing');
   }
 
-  /** 切割亮线：白芯 + 彩色辉光两层光痕粒子，squash 成细长条并旋转到垂直于挥砍的方向。
-   *  注意 rot 的语义：粒子 squash 后长轴是**局部 +Y**（竖直），屏幕方向 = 90° + rot，
-   *  所以要让长轴落在 perp 上就得写 `rot = angle`（而非 perp，那样会再转 90° 变成顺着刀刃）。
-   *  该约定已用 0°/45°/90°/-45° 四根标尺截图实测确认。
-   *  这是「挥砍方向」的唯一定位线索，必须锐利。
-   *  （原先还在切割线两侧各发一团逸散光雾；整套雾气系统按用户要求移除后，这里只剩光痕。） */
-  private impactHitAt(x: number, y: number, angle: number, color: number): void {
-    const core = this.fx.opts();
-    core.tint = 0xffffff;
-    core.rot = angle;
-    core.sx = 0.125;             // 24px 纹理 × s0=3 ≈ 72 长，squash 后约 9 宽
-    core.s0 = 3;
-    core.s1 = 3.5;
-    core.a0 = 1;
-    core.a1 = 0;
-    core.life = 0.15;
-    this.fx.particle(FX_TEX.glow, x, y, core);
-    const halo = this.fx.opts();
-    halo.tint = color;
-    halo.rot = angle;
-    halo.sx = 0.24;
-    halo.s0 = 2.7;
-    halo.s1 = 3.2;
-    halo.a0 = 0.7;
-    halo.a1 = 0;
-    halo.life = 0.15;
-    this.fx.particle(FX_TEX.glow, x, y, halo);
+  /** 一斩仅持有一张局部绘图表面；用展开的相位避免经过 ±π 时出现反向满屏扇形。 */
+  private sweepField(x: number, y: number, aim: number, half: number, reach: number, ms: number, signal: number): void {
+    const field = this.add.graphics().setDepth(100).setBlendMode(Phaser.BlendModes.ADD);
+    field.x = x;
+    field.y = y;
+    field.rotation = aim - half;
+    const phase = { t: 0 };
+    this.tweens.add({
+      targets: phase, t: 1, duration: ms, ease: 'Sine.out',
+      onUpdate: () => {
+        if (field.active) drawSweep(field, reach, half * 2, phase.t, signal, half === Math.PI);
+      }
+    });
+    this.tweens.add({ targets: field, alpha: 0, delay: ms * .55, duration: ms * .7, onComplete: () => field.destroy() });
+    this.time.delayedCall(ms * 1.25 + 80, () => { if (field.active) field.destroy(); });
+  }
+
+  /** 近战命中打击反馈：原切割亮线（白芯+彩晕）完整保留在 WeaponHitFx.slash 内，
+   *  并叠加十字星芒、白热核、前向火花扇与冲击环（纯表现走共享 FxPool，不动伤害/击退/顿帧）。
+   *  `heavy` 仅由旋斩等特殊近战传入 true，普攻保持默认轻重档。 */
+  private impactHitAt(x: number, y: number, angle: number, color: number, heavy = false): void {
+    this.fxKit?.weaponHit?.slash(x, y, angle, color, heavy);
   }
 
   private rangedAttack(baseDamage: number, target: { x: number; y: number; enemy?: RuntimeEnemy; boss?: boolean } | undefined, boost = 0): void {
@@ -5969,8 +5758,7 @@ export class GameScene extends Phaser.Scene {
       bossTarget: !!target?.boss,
       primary: true,
       boost: boost || undefined,
-      color, glow2R: 18, glow2StrokeW: 2.5, glowR: 12,
-      r: 5, bodyColor: 0xfde047, strokeW: 3, strokeColor: 0xffffff
+      color, r: 5
     });
 
     // 开火瞬间的「一口气」：枪口焰 + 定向喷溅 + 冲击环 + 尘埃，四层都在同一帧起势，
@@ -5995,10 +5783,10 @@ export class GameScene extends Phaser.Scene {
     const parts = this.fxKit?.particles;
     if (!glint || !parts) return;
     glint.pop(x, y, 0xffffff, 24, 'G1', { alpha: 0.92, durationMs: 90, scaleTo: 1.7, depth: 9, ease: 'Expo.out' });
-    glint.pop(x, y, color, 30, 'G1', { alpha: 0.5, durationMs: 150, scaleTo: 2.4, depth: 8, ease: 'Expo.out' });
+    glint.pop(x, y, fieldLight.blue, 30, 'G1', { alpha: 0.5, durationMs: 150, scaleTo: 2.4, depth: 8, ease: 'Expo.out' });
     glint.ring(x, y, 5, 34, color, { durationMs: 160, alpha: 0.6, lineWidth: 2, depth: 8 });
-    parts.debrisCone(x, y, angle, 0.42, 10, color, { size: 74, speed: 4.4, life: 0.18 });
-    parts.dust(x - Math.cos(angle) * 6, y - Math.sin(angle) * 6, 4, color, { size: 54, speed: 0.7, life: 0.45 });
+    parts.debrisCone(x, y, angle, 0.42, 10, fieldLight.cyan, { size: 74, speed: 4.4, life: 0.18 });
+    parts.dust(x - Math.cos(angle) * 6, y - Math.sin(angle) * 6, 4, fieldLight.violet, { size: 54, speed: 0.7, life: 0.45 });
   }
 
   /** 炮特殊攻击：持续激光束，由细到粗（最宽约 50px），持续伤害并短距击退敌人。
@@ -6024,26 +5812,15 @@ export class GameScene extends Phaser.Scene {
     let dx = Math.cos(angle);
     let dy = Math.sin(angle);
 
-    // 多层激光视觉：外发光 / 中段 / 白核（宽度随时间增长）
+    // 主光束与两条聚焦轨绑定到同一个跟随容器。
     const container = this.add.container(this.player.x, this.player.y)
       .setDepth(100).setBlendMode(Phaser.BlendModes.ADD);
-    const mkRect = (height: number, fill: number, alpha: number): Phaser.GameObjects.Rectangle =>
-      this.add.rectangle(0, 0, beamLen, height, fill, alpha).setOrigin(0, 0.5);
-    const glowOuter = mkRect(30, color, 0.28);
-    const glowMid = mkRect(16, color, 0.6);
-    const core = mkRect(5, 0xffffff, 0.95);
-    container.add([glowOuter, glowMid, core]);
+    const grow = beamOptics(this, container, beamLen, color);
     container.setRotation(angle);
 
-    // 激光由细到粗：外 6→50px，中 4→28px，核 2→8px（smoothstep）；电子强化按颗加宽
+    // 外轨跟随命中宽度，电子强化按颗加宽。
     const beamWidthMult = (1 + 0.12 * electronBoost) * this.boonSpecialAoeMult * this.weaponMods.aoeMult;
-    const grow = (p: number): void => {
-      const e = p * p * (3 - 2 * p);
-      glowOuter.setDisplaySize(beamLen, (6 + 44 * e) * beamWidthMult);
-      glowMid.setDisplaySize(beamLen, (4 + 24 * e) * beamWidthMult);
-      core.setDisplaySize(beamLen, (2 + 6 * e) * beamWidthMult);
-    };
-    grow(0);
+    grow(0, beamWidthMult);
 
     // 光束跟随玩家移动
     const followEvent = this.time.addEvent({
@@ -6062,7 +5839,7 @@ export class GameScene extends Phaser.Scene {
       callback: () => {
         tickCount += 1;
         const p = Math.min(1, tickCount / totalTicks);
-        grow(p);
+        grow(p, beamWidthMult);
         // 祝福「分子间力」：激光自动追踪最近敌人
         if (this.hasBoon('cat-sp-homing')) {
           let best: RuntimeEnemy | null = null;
@@ -6128,6 +5905,8 @@ export class GameScene extends Phaser.Scene {
           if (nearestEnemy) {
             this.damageEnemy(nearestEnemy, 1);
             this.damageImpact(nearestEnemy.view.x, nearestEnemy.view.y - 26, 1, theme);
+            const contact = beamContactPoint(this.player.x, this.player.y, dx, dy, beamLen, nearestEnemy.view.x, nearestEnemy.view.y);
+            this.fxKit?.weaponHit?.beam(contact.x, contact.y, angle, color);
           } else if (this.boss?.view.visible) {
             const rx = this.boss.view.x - this.player.x;
             const ry = this.boss.view.y - this.player.y;
@@ -6137,6 +5916,7 @@ export class GameScene extends Phaser.Scene {
             if (Phaser.Math.Distance.Between(this.boss.view.x, this.boss.view.y, projX, projY) < (60 + 30 * p) * this.boonSpecialAoeMult) {
               hit = true;
               this.hitBoss(1, this.boss.view.x, this.boss.view.y);
+              this.fxKit?.weaponHit?.beam(projX, projY, angle, color);
               // 特殊强化：整段光束对 Boss 一次性额外夺取
               if (oxidizedBoost && !bossStealDone) {
                 bossStealDone = true;
@@ -6250,7 +6030,7 @@ export class GameScene extends Phaser.Scene {
           if (isFirstSlash && enemy.enteredCombat) this.onSpecialHit(enemy, enemy.view.x, enemy.view.y);
           // 特殊强化：首斩命中额外夺取电子
           if (isFirstSlash && oxidizedBoost) this.stealElectrons(enemy, electronBoost, '#67E8F9');
-          this.impactHitAt(enemy.view.x, enemy.view.y, angleTo, color);
+          this.impactHitAt(enemy.view.x, enemy.view.y, angleTo, color, true);
           hitCount += 1;
         }
         if (this.boss?.view.visible) {
@@ -6259,7 +6039,7 @@ export class GameScene extends Phaser.Scene {
             this.hitBoss(baseDmg, this.boss.view.x, this.boss.view.y);
             // 特殊强化：首斩对 Boss 一次性额外夺取
             if (isFirstSlash && oxidizedBoost) this.stealBossElectrons(this.boss, electronBoost);
-            this.impactHitAt(this.boss.view.x, this.boss.view.y, Phaser.Math.Angle.Between(px, py, this.boss.view.x, this.boss.view.y), color);
+            this.impactHitAt(this.boss.view.x, this.boss.view.y, Phaser.Math.Angle.Between(px, py, this.boss.view.x, this.boss.view.y), color, true);
             hitCount += 1;
           }
         }
@@ -6303,81 +6083,7 @@ export class GameScene extends Phaser.Scene {
           }
         }
 
-        // ---- 视觉：光剑从 aimAngle-180° 横扫到 aimAngle+180°（360°）----
-        const container = this.add.container(px, py).setDepth(100).setBlendMode(Phaser.BlendModes.ADD);
-        const drawBlade = (g: Phaser.GameObjects.Graphics, len: number, w: number, c: number, a: number): void => {
-          g.fillStyle(c, a);
-          g.fillRoundedRect(-2, -w / 2, len + 2, w, w / 2);
-          g.fillCircle(0, 0, w / 2);
-          g.fillCircle(len, 0, w / 2);
-        };
-        const glowOuter = this.add.graphics();
-        drawBlade(glowOuter, bladeLen - 6, 22, color, 0.3);
-        const glowMid = this.add.graphics();
-        drawBlade(glowMid, bladeLen - 2, 11, color, 0.7);
-        const core = this.add.graphics();
-        drawBlade(core, bladeLen, 5, 0xffffff, 1);
-        const tipGlow = this.add.circle(bladeLen, 0, 11, color, 0.8);
-        const tipCore = this.add.circle(bladeLen, 0, 4.5, 0xffffff, 1);
-        container.add([glowOuter, glowMid, core, tipGlow, tipCore]);
-        container.rotation = aimAngle - sweepHalf;
-        this.tweens.add({ targets: container, rotation: aimAngle + sweepHalf, duration: perSlashMs, ease: 'Sine.out' });
-        this.tweens.add({ targets: container, alpha: 0, duration: 200, delay: perSlashMs - 160 });
-        this.time.delayedCall(perSlashMs + 80, () => container.destroy());
-
-        // ---- 旋风斩刀光残影：每帧绘制上一段到当前段的扇形，连成一片扫掠光带 ----
-        let lastAngle = aimAngle - sweepHalf;
-        const trailEvent = this.time.addEvent({
-          delay: 24,
-          repeat: Math.ceil(perSlashMs / 24),
-          callback: () => {
-            const cur = container.rotation;
-            const a0 = Math.min(lastAngle, cur);
-            const a1 = Math.max(lastAngle, cur);
-            if (a1 - a0 > 0.005) {
-              // 刀光扇形：内部填充 + 外缘亮线，缓慢淡出形成连续拖尾
-              const seg = this.ephemeralFx(this.add.graphics().setDepth(99).setBlendMode(Phaser.BlendModes.ADD), 280 + 200);
-              seg.fillStyle(color, 0.18);
-              seg.beginPath();
-              seg.moveTo(px, py);
-              seg.arc(px, py, bladeLen, a0, a1, false);
-              seg.closePath();
-              seg.fillPath();
-              seg.lineStyle(6, color, 0.4);
-              seg.beginPath();
-              seg.arc(px, py, bladeLen - 3, a0, a1, false);
-              seg.strokePath();
-              seg.lineStyle(3, 0xffffff, 0.28);
-              seg.beginPath();
-              seg.arc(px, py, bladeLen - 6, a0, a1, false);
-              seg.strokePath();
-              this.tweens.add({ targets: seg, alpha: 0, duration: 280, onComplete: () => seg.destroy() });
-            }
-            lastAngle = cur;
-            // 少量火焰余烬
-            const tipX = px + Math.cos(cur) * (bladeLen - 6);
-            const tipY = py + Math.sin(cur) * (bladeLen - 6);
-            const fire = this.ephemeralFx(this.add.circle(
-              tipX + Phaser.Math.FloatBetween(-6, 6),
-              tipY + Phaser.Math.FloatBetween(-6, 6),
-              Phaser.Math.FloatBetween(4, 8),
-              Phaser.Math.FloatBetween(0, 1) > 0.5 ? 0xfde047 : color,
-              0.5
-            ).setBlendMode(Phaser.BlendModes.ADD).setDepth(100), 240 + 200);
-            const scatter = cur + Phaser.Math.FloatBetween(-0.8, 0.8);
-            this.tweens.add({
-              targets: fire,
-              x: tipX + Math.cos(scatter) * Phaser.Math.FloatBetween(8, 22),
-              y: tipY + Math.sin(scatter) * Phaser.Math.FloatBetween(8, 22),
-              scale: { from: 0.4, to: 1.7 },
-              alpha: 0,
-              duration: this.fxRng.between(140, 240),
-              onComplete: () => fire.destroy()
-            });
-          }
-        });
-        this.time.delayedCall(perSlashMs + 60, () => trailEvent.remove());
-
+        this.sweepField(px, py, aimAngle, sweepHalf, bladeLen, perSlashMs, color);
         this.playSfx('swing');
       });
     };
@@ -6431,6 +6137,13 @@ export class GameScene extends Phaser.Scene {
         } else {
           this.registerHit(target, projectile.vx, projectile.vy);
         }
+        this.fxKit?.weaponHit?.bullet(
+          view.x,
+          view.y,
+          Math.atan2(projectile.vy, projectile.vx),
+          projectile.color,
+          projectile.primary ? P.fx.weaponHit.bullet.primaryIntensity : P.fx.weaponHit.bullet.secondaryIntensity
+        );
         if (projectile.primary) this.confirmStrike('light');
         return false;
       }
@@ -6440,6 +6153,13 @@ export class GameScene extends Phaser.Scene {
           view.x,
           view.y
         );
+        this.fxKit?.weaponHit?.bullet(
+          view.x,
+          view.y,
+          Math.atan2(projectile.vy, projectile.vx),
+          projectile.color,
+          projectile.primary ? P.fx.weaponHit.bullet.primaryIntensity : P.fx.weaponHit.bullet.secondaryIntensity
+        );
         if (projectile.primary) this.confirmStrike('light');
         return false;
       }
@@ -6448,21 +6168,7 @@ export class GameScene extends Phaser.Scene {
       }
       view.x += projectile.vx * delta;
       view.y += projectile.vy * delta;
-      // SDF 绘制（B2-2b）：有效透明度复刻旧「fillAlpha × alpha 属性」乘积语义
-      if (this.shotBatch) {
-        const b = this.shotBatch;
-        const now = this.time.now;
-        const pulse = 0.5 + 0.4 * Math.sin(now * 0.04);
-        const g2Scale = 1 + 0.15 * Math.sin(now * 0.05);
-        const glow2Alpha = pulse * 0.2;
-        b.disc(view.x, view.y, projectile.glow2R * g2Scale, projectile.color, 0.12 * glow2Alpha);
-        if (projectile.glow2StrokeW > 0) {
-          b.ring(view.x, view.y, projectile.glow2R * g2Scale, projectile.glow2StrokeW, projectile.color, 0.6 * glow2Alpha);
-        }
-        b.disc(view.x, view.y, projectile.glowR, projectile.color, 0.25 * entityGlow(0.15 + 0.1 * Math.sin(now * 0.02)));
-        b.disc(view.x, view.y, projectile.r, projectile.bodyColor, 1);
-        b.ring(view.x, view.y, projectile.r, projectile.strokeW, projectile.strokeColor, 1);
-      }
+      if (this.shotBatch) drawShell(this.shotBatch, projectile, this.fxClock());
       return true;
     });
   }
@@ -7759,7 +7465,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private applyModeTint(): void {
-    this.player.setTint(gameState.mode === 'oxidized' ? 0xffb08a : 0xfff7c2);
+    this.player.clearTint();
   }
 
   private playerDeath(): void {
@@ -9002,7 +8708,26 @@ export class GameScene extends Phaser.Scene {
     // 发光层（通道内的光带/口部辉光）继续走 ADD，只负责「亮」。
     this.extractGlow = this.add.graphics().setDepth(5).setBlendMode(Phaser.BlendModes.ADD);
     this.paintExtractionBeacon(def.color);
-    this.roomProps.push(this.extractBeacon, this.extractGlow);
+    // 门芯扫描栅：粗白色切面线沿竖向往复穿过通道，避免撤离装置只靠呼吸光显得静止。
+    // 只动画 Graphics 的 y/alpha，不再创建高帧率位图，Catmull-Rom 保证路径顺滑。
+    const extractionScan = this.add.graphics().setDepth(6).setBlendMode(Phaser.BlendModes.ADD);
+    extractionScan.lineStyle(4, 0xe5fbff, 0.9);
+    extractionScan.beginPath();
+    // Graphics 路径使用相对 y（x 保留世界坐标），由 tween 的 y 轨道决定门芯位置。
+    extractionScan.moveTo(pos.x - 44, 14);
+    extractionScan.lineTo(pos.x - 22, 2);
+    extractionScan.lineTo(pos.x + 22, 2);
+    extractionScan.lineTo(pos.x + 44, 14);
+    extractionScan.moveTo(pos.x - 35, 26);
+    extractionScan.lineTo(pos.x - 18, 19);
+    extractionScan.lineTo(pos.x + 18, 19);
+    extractionScan.lineTo(pos.x + 35, 26);
+    extractionScan.strokePath();
+    this.fxKit?.motif.interpolate(extractionScan, {
+      y: [pos.y + 8, pos.y - 20, pos.y - 52, pos.y - 78, pos.y + 8],
+      alpha: [0.32, 0.9, 0.42, 0.86, 0.32],
+    }, { durationMs: 1700 });
+    this.roomProps.push(this.extractBeacon, this.extractGlow, extractionScan);
     // 呼吸只作用在发光层：实体层跟着一起变亮变暗会读成「整根柱子在闪」。
     this.tweens.add({
       targets: this.extractGlow,
@@ -9121,6 +8846,24 @@ export class GameScene extends Phaser.Scene {
       [x - archW * 0.2, archBottom],
       [x - archW / 2, archBottom]
     ], tone(0.9), 0.9);
+    // 工业识别片：左右门柱各加一组高反差信号刻面，线宽按远景可读性取 3px 级。
+    g.fillStyle(tone(0.98), 0.92);
+    g.fillPoints([
+      new Phaser.Math.Vector2(x - archW * 0.37, archTop + 44),
+      new Phaser.Math.Vector2(x - archW * 0.25, archTop + 50),
+      new Phaser.Math.Vector2(x - archW * 0.25, archTop + 60),
+      new Phaser.Math.Vector2(x - archW * 0.37, archTop + 54)
+    ], true);
+    g.fillStyle(tone(0.82), 0.88);
+    g.fillPoints([
+      new Phaser.Math.Vector2(x + archW * 0.25, archTop + 50),
+      new Phaser.Math.Vector2(x + archW * 0.37, archTop + 44),
+      new Phaser.Math.Vector2(x + archW * 0.37, archTop + 54),
+      new Phaser.Math.Vector2(x + archW * 0.25, archTop + 60)
+    ], true);
+    g.lineStyle(3.2, tone(0.96), 0.88);
+    g.lineBetween(x - archW * 0.35, archTop + 70, x - archW * 0.25, archTop + 65);
+    g.lineBetween(x + archW * 0.25, archTop + 65, x + archW * 0.35, archTop + 70);
     // 正面暗面排线
     g.lineStyle(1.2, tone(0.1), 0.5);
     for (let i = 1; i <= 5; i += 1) {
@@ -9404,103 +9147,12 @@ export class GameScene extends Phaser.Scene {
     // T07：把地形块烘成房间级静态 AO（墙脚 / 凹角）。
     // 障碍块在屏幕平面上是「宽 w、高 h 的矩形」，取其半宽作为足迹半径。
     // 只在这里烘一次，运行期只做子窗口拷贝 + 动态接触 splat。
-    const terrainGfx = this.add.graphics().setDepth(-1.5); // 网格之下、环境光之上：透过半透明网格读出地形
-    for (const t of terrain.tints) {
-      terrainGfx.fillStyle(t.color, t.alpha);
-      // isometric 菱形块，与网格晶格同构
-      terrainGfx.beginPath();
-      terrainGfx.moveTo(t.x, t.y - t.h / 2);
-      terrainGfx.lineTo(t.x + t.w / 2, t.y);
-      terrainGfx.lineTo(t.x, t.y + t.h / 2);
-      terrainGfx.lineTo(t.x - t.w / 2, t.y);
-      terrainGfx.closePath();
-      terrainGfx.fillPath();
-    }
+    // 地面染色 + 瓦片 + 立体金属棱柱在进房时一次性烘成 CanvasTexture 拼片（depth -1.5，网格之下）。
+    // 避免 78k 条静态 Graphics 命令每帧 CPU 重新三角化；通行语义仍由下方 collidable 静态体决定。
+    bakeTerrainLayer(this, terrain, this.worldWidth, this.worldHeight, {
+      cx: this.diamondCx, cy: this.diamondCy, a: this.diamondA, b: this.diamondB,
+    }, this.runSeed);
 
-    // ---- 体积化地形（v0.2.3）：高地格绘制等距棱柱（顶面菱形 + 左右侧面挤出厚度）----
-    // 三阶色板：顶面 = accent 原色，左面 darken(28)，右面 darken(45)；厚度 20/28 两档立体、12px 平铺
-    // 12px 是"可走上的浅台"——能走上去的就不该挤出侧壁：侧壁暗示会被挡住，实际却无碰撞，
-    // 视觉与通行规则相反。故矮台只画平贴地面的顶面菱形，只有 20/28 的高地才立起来。
-    const isoBlock = (gx: Phaser.GameObjects.Graphics, x: number, y: number, w: number, h: number, height: number, top: number, rim: number, collidable: boolean): void => {
-      // 顶面菱形：立起的块上移 height，平铺的浅台贴地（height 归零）
-      const lift = height <= 12 ? 0 : height;
-      gx.fillStyle(top, 1);
-      gx.beginPath();
-      gx.moveTo(x, y - h / 2 - lift);
-      gx.lineTo(x + w / 2, y - lift);
-      gx.lineTo(x, y + h / 2 - lift);
-      gx.lineTo(x - w / 2, y - lift);
-      gx.closePath();
-      gx.fillPath();
-      // 顶面边缘线（群系强调色，勾勒体积轮廓）。
-      // 不可通过的块把描边提亮加粗——这是「这里过不去」最主要的视觉信号：
-      // 玩家扫一眼地图，亮边围出来的就是墙，其余全是格栅地。
-      gx.lineStyle(collidable ? 2.2 : 1.2, rim, collidable ? 0.85 : 0.5);
-      gx.strokePath();
-      // 侧壁（= "这里过不去" 的实体暗示）只对真正有碰撞的块画。
-      // 计划 §7.2：块可以在 height>=20 时仍 collidable=false（走廊/间距规则），
-      // 那种块若也画侧壁，玩家会看到一面穿不过去的墙、却能直接走过去——视觉欺骗。
-      // 因此判定用 collidable 而不是 height。
-      if (!collidable) return;
-      const sideL = Phaser.Display.Color.IntegerToColor(top).darken(28).color;
-      const sideR = Phaser.Display.Color.IntegerToColor(top).darken(45).color;
-      // 侧面：从顶面（上移 height）的两条前棱，垂直落到地面菱形——上下严丝合缝。
-      // 原实现把地面菱形的前棱再往下挤出 height，而顶面在上方 height 处，
-      // 两者之间空出 height 像素，渲染成"顶面悬浮在侧壁上方"的缝隙。
-      // 左侧面（朝左下的可见面）
-      gx.fillStyle(sideL, 1);
-      gx.beginPath();
-      gx.moveTo(x - w / 2, y - lift);
-      gx.lineTo(x, y + h / 2 - lift);
-      gx.lineTo(x, y + h / 2);
-      gx.lineTo(x - w / 2, y);
-      gx.closePath();
-      gx.fillPath();
-      // 右侧面（朝右下的可见面）
-      gx.fillStyle(sideR, 1);
-      gx.beginPath();
-      gx.moveTo(x + w / 2, y - lift);
-      gx.lineTo(x, y + h / 2 - lift);
-      gx.lineTo(x, y + h / 2);
-      gx.lineTo(x + w / 2, y);
-      gx.closePath();
-      gx.fillPath();
-      // 垂直化（v0.2.4，用户 m03170「房间看起来太扁，改成垂直的正常样式」）：
-      // 侧壁此前是两块纯色梯形，除了整体色差没有任何「竖直方向」的信息，
-      // 于是整块读作一张压扁的贴图。这里补两样只在竖直面上成立的东西——
-      // ① 两条水平层理线（沿侧壁等距横切，像岩层/货架层板，只在立面上成立）；
-      // ② 前棱的高光竖线（把左右两个面的交界读成一条真实的角）。
-      // 两者都随 lift 等比分布，所以块越高越像墙，矮台自然什么都不会画。
-      if (lift > 0) {
-        gx.lineStyle(1, rim, 0.16);
-        for (let step = 1; step <= 2; step += 1) {
-          const yy = y + h / 2 - (lift * step) / 3;
-          gx.beginPath();
-          gx.moveTo(x - w / 2, y - (lift * step) / 3);
-          gx.lineTo(x, yy);
-          gx.lineTo(x + w / 2, y - (lift * step) / 3);
-          gx.strokePath();
-        }
-        gx.lineStyle(1.4, rim, 0.3);
-        gx.beginPath();
-        gx.moveTo(x, y + h / 2 - lift);
-        gx.lineTo(x, y + h / 2);
-        gx.strokePath();
-      }
-      // 斜纹警示（仅不可通过的块）：顶面画两条低透明度斜线，与地面的"网格通透"
-      // 形成对比。Hades 对不可走区域的惯用做法也是纹理密度差而非颜色突变——
-      // 颜色突变会被误读成"另一种地面"，密度差才读作"这里不能走"。
-      gx.lineStyle(1.5, rim, 0.35);
-      gx.beginPath();
-      gx.moveTo(x - w / 4, y - h / 4 - lift);
-      gx.lineTo(x + w / 4, y - lift);
-      gx.moveTo(x - w / 4, y + h / 4 - lift - 8);
-      gx.lineTo(x + w / 4, y - 8 - lift);
-      gx.strokePath();
-    };
-    for (const blk of terrain.blocks) {
-      isoBlock(terrainGfx, blk.x, blk.y, blk.w, blk.h, blk.height, blk.top, blk.rim, blk.collidable);
-    }
     // 碰撞体积（v0.2.3）：仅较高棱柱可碰撞——静态体略小于视觉（留出贴边走位空间）；
     // 敌人不与之碰撞（电子体穿行，避免 AI 卡死），玩家需要绕行
     const obstacles = this.physics.add.staticGroup();
@@ -9537,17 +9189,7 @@ export class GameScene extends Phaser.Scene {
       // 见 rooms.ts 的 ROOM_ICON_TEXTURES 与 LobbyScene 的站点图标。
     }
 
-    // ---- 实物瓦片投影（v0.2.3）：群系专属地形实物，iso 倾斜贴地 + 深度按 y 排序 ----
-    for (const tile of terrain.tiles) {
-      const tileImg = this.add.image(tile.x, tile.y, tile.texture)
-        .setOrigin(0.5, 1)
-        .setAlpha(0.9)
-        .setRotation(tile.rot);
-      // 2.5D：scaleY 压缩 + 倾斜固定值模拟斜俯视；depth 按 y（越靠下越靠前）
-      tileImg.setScale(0.55, 0.42);
-      tileImg.setDepth(tile.y * 0.001 + 0.2);
-      this.registerCullable(tileImg, 0, 220);
-    }
+    // 群系地面瓦片已由上方 bakeTerrainLayer 一次性烘成对齐 2:1 格心的工业嵌板贴图，运行期无逐瓦片命令重放或补间。
 
     // 群系大型地物已移除（用户要求）：原纹理改作图标使用，见 ROOM_ICON_TEXTURES。
 

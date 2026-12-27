@@ -34,6 +34,7 @@ import { FlyFx } from './FlyFx';
 import { MotifFx } from './MotifFx';
 import { TrailFx, type TrailFxConfig } from './TrailFx';
 import { ParticleFx } from './ParticleFx';
+import { WeaponHitFx } from './WeaponHitFx';
 import { ShockFx } from './ShockFx';
 import { CinematicFx } from './CinematicFx';
 import { VisualDirector } from './VisualDirector';
@@ -68,6 +69,8 @@ export class FxKit {
   /** 冲刺残影：用实体本身纹理留影（通用，调用方决定时机）。 */
   public readonly afterimage: AfterimageFx;
   public readonly particles: ParticleFx;
+  /** 武器命中打击反馈：近战劈砍 / 弹体命中 / 激光灼伤的纯视觉粒子层（走 FxPool，不改玩法）。 */
+  public readonly weaponHit: WeaponHitFx;
   /** 空爆/冲击波：预压 → 爆开 → 余波 → 碎屑尘（有质量感的爆发形状）。 */
   public readonly shock: ShockFx;
   public readonly cinematic: CinematicFx;
@@ -82,6 +85,7 @@ export class FxKit {
     this.trail = new TrailFx(deps.scene, deps.sweep, deps.now, deps.trail);
     this.afterimage = new AfterimageFx(deps.scene, deps.sweep, deps.now);
     this.particles = new ParticleFx(deps.fxPool, deps.rng);
+    this.weaponHit = new WeaponHitFx(deps.fxPool, deps.rng);
     this.shock = new ShockFx(deps.scene, this.glint, this.particles);
     this.timeWarp = new TimeWarp();
     this.cinematic = new CinematicFx(deps.scene, {
@@ -114,7 +118,7 @@ export class FxKit {
 }
 
 export {
-  GlintFx, FlyFx, MotifFx, TrailFx, AfterimageFx, ParticleFx, ShockFx, CinematicFx, VisualDirector, TimeWarp
+  GlintFx, FlyFx, MotifFx, TrailFx, AfterimageFx, ParticleFx, WeaponHitFx, ShockFx, CinematicFx, VisualDirector, TimeWarp
 };
 export type { GlintOptions } from './GlintFx';
 export type { FlyPoint, FlyOptions } from './FlyFx';
@@ -122,6 +126,7 @@ export type { MotifTarget, MotifHandle, BreatheOptions } from './MotifFx';
 export type { TrailSource, TrailFxConfig } from './TrailFx';
 export type { AfterimageSource, AfterimageOptions } from './AfterimageFx';
 export type { ShatterOptions, FxRandom } from './ParticleFx';
+export type { SlashHitSpec, BulletHitSpec } from './specs';
 export type { BlastOptions } from './ShockFx';
 export type { CinematicDeps } from './CinematicFx';
 export type { DirectorSinks } from './VisualDirector';

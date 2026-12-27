@@ -5,8 +5,12 @@ import { allSfxFiles } from '../data/sfx';
 export function loadGameAssets(scene: Phaser.Scene): void {
   scene.load.setPath('assets');
   for (const [key, sheet] of Object.entries(fieldSheets)) {
-    scene.load.spritesheet(fieldKey(key), `fields/${key}.webp`, {
-      frameWidth: sheet.width, frameHeight: sheet.height, endFrame: sheet.frames - 1
+    const pages = sheet.pages ?? [{ frameStart: 0, frames: sheet.frames, cols: sheet.cols }];
+    pages.forEach((page, pageIndex) => {
+      const suffix = pageIndex ? `-p${pageIndex}` : '';
+      scene.load.spritesheet(fieldKey(key, pageIndex), `fields/${key}${suffix}.webp`, {
+        frameWidth: sheet.width, frameHeight: sheet.height, endFrame: page.frames - 1
+      });
     });
   }
   scene.load.svg('hydrogen-core', 'sprites/actors/hydrogen-core.svg', { width: 128, height: 128 });
@@ -66,6 +70,8 @@ export function loadGameAssets(scene: Phaser.Scene): void {
   for (const key of ROOM_ICON_KEYS) {
     scene.load.svg(key, `sprites/icons/${key}.svg`, { width: 80, height: 88 });
   }
+  // 地图宝箱专用的工业几何锁舱标识：粗结构线 + 流动信号轨，另由 bake-fields 烘焙动画。
+  scene.load.svg('map-chest', 'sprites/icons/map-chest.svg', { width: 96, height: 96 });
   scene.load.svg('boon-pickup', 'sprites/icons/boon-pickup.svg', { width: 96, height: 96 });
   // 地面实物瓦片（v0.2.3）：tloor 中性石板 / tbc 群系色地表，2.5D 投影贴地
   scene.load.svg('biome-tloor', 'sprites/decor/tile-slab.svg', { width: 64, height: 64 });

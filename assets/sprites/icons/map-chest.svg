@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" fill="none" stroke-linejoin="round" stroke-linecap="round">
+  <title>战术储物箱 · 几何锁舱</title>
+  <path d="M17 39 48 20 79 39 48 58Z" fill="#17364a" stroke="#f6d85c" stroke-width="4"/>
+  <path d="M17 39 48 58V79L17 59Z" fill="#0b1b2a" stroke="#c99b2e" stroke-width="4"/>
+  <path d="M48 58 79 39V59L48 79Z" fill="#07111c" stroke="#8d6824" stroke-width="4"/>
+  <path d="M22 37 48 22 74 37 48 53Z" fill="#27465a" stroke="#ffe879" stroke-width="3.4"/>
+  <path d="M21 43 48 59 75 43M27 58 48 71 69 58" stroke="#f5d44e" stroke-width="3.2"/>
+  <path d="M30 32 48 42 66 32M30 48V58M66 48V58" stroke="#91aab5" stroke-width="2.2"/>
+  <path d="M48 43 55 48 48 53 41 48Z" fill="#ffdf58" stroke="#fff7c7" stroke-width="3"/>
+  <path data-flow="1" d="M24 39 48 53 72 39" stroke="#fff6b0" stroke-width="3.4" stroke-dasharray="8 20"/>
+  <path d="M48 27V33M36 34 39 36M60 34 57 36" stroke="#fff7cf" stroke-width="2.4"/>
+  <path d="M19 64 25 68M71 64 77 60M45 78V84M52 78V84" stroke="#67e8f9" stroke-width="2.6"/>
+</svg>

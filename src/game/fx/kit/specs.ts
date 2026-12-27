@@ -10,6 +10,7 @@
 
 import { TIER_BUDGETS } from '../../visual/renderProfile';
 import type { VisualTier } from '../../visual/visualEvent';
+import { P } from '../../../config/params';
 
 function clamp01(value: number): number {
   if (!Number.isFinite(value)) return 0;
@@ -107,4 +108,194 @@ export function trailIntervalMs(baseMs: number, speed: number, minSpeed: number)
 /** 事件强度 → 备用缩放（越强越大，但不超过 1.6 倍）。 */
 export function intensityScale(intensity: number): number {
   return 0.8 + 0.8 * clamp01(intensity);
+}
+
+/** fx-glow 帧边长（px）：白热核/亮线直径折算缩放时用它做分母（见 BootScene.createFxTextures）。 */
+const glowFramePx = 24;
+
+/**
+ * 光束轴上距离目标最近的接触点（纯几何，不碰判定）：
+ * 把 `(targetX, targetY)` 投影到从 `(originX, originY)` 出发、方向 `(dirX, dirY)`、
+ * 长度 `maxLength` 的射线段上。激光命中特效画在光束表面而不是敌人中心，
+ * 玩家才能看出「光束烧在这一段」，而不是敌人自己冒火。
+ */
+export function beamContactPoint(
+  originX: number,
+  originY: number,
+  dirX: number,
+  dirY: number,
+  maxLength: number,
+  targetX: number,
+  targetY: number
+): { x: number; y: number; t: number } {
+  const len = Math.hypot(dirX, dirY);
+  const ux = len > 1e-6 ? dirX / len : 1;
+  const uy = len > 1e-6 ? dirY / len : 0;
+  const reach = Number.isFinite(maxLength) && maxLength > 0 ? maxLength : 0;
+  const raw = (targetX - originX) * ux + (targetY - originY) * uy;
+  const t = Math.max(0, Math.min(reach, Number.isFinite(raw) ? raw : 0));
+  return { x: originX + ux * t, y: originY + uy * t, t };
+}
+
+/** 定向光丝火花扇配方（速度直接以 px/s 给出，不再经 `size×speed` 复合倍率换算）。 */
+export interface SparkFanSpec {
+  count: number;
+  spread: number;
+  speedMin: number;
+  speedMax: number;
+  drag: number;
+  sizeMin: number;
+  sizeMax: number;
+  taper: number;
+  lifeMin: number;
+  lifeMax: number;
+  gravity: number;
+  whiteChance: number;
+  squashX: number;
+}
+
+function sparkFanFrom(c: {
+  sparkCount: number; sparkSpread: number; sparkSpeedMin: number; sparkSpeedMax: number;
+  sparkDrag: number; sparkSizeMin: number; sparkSizeMax: number; sparkTaper: number;
+  sparkLifeMin: number; sparkLifeMax: number; sparkGravity: number;
+  sparkWhiteChance: number; sparkSquashX: number;
+}): SparkFanSpec {
+  return {
+    count: c.sparkCount,
+    spread: c.sparkSpread,
+    speedMin: c.sparkSpeedMin,
+    speedMax: c.sparkSpeedMax,
+    drag: c.sparkDrag,
+    sizeMin: c.sparkSizeMin,
+    sizeMax: c.sparkSizeMax,
+    taper: c.sparkTaper,
+    lifeMin: c.sparkLifeMin,
+    lifeMax: c.sparkLifeMax,
+    gravity: c.sparkGravity,
+    whiteChance: c.sparkWhiteChance,
+    squashX: c.sparkSquashX
+  };
+}
+
+/** 近战劈砍命中的完整粒子配方（尺寸/颗数已按轻/重击分档）。 */
+export interface SlashHitSpec {
+  spark: SparkFanSpec;
+  crossSx: number;
+  crossS0: number;
+  crossS1: number;
+  crossLife: number;
+  ringFrom: number;
+  ringTo: number;
+  ringLife: number;
+  coreS0: number;
+  coreLife: number;
+  /** 额外交叉斜刃亮线的旋转角（相对 angle 的偏移，rad）与起始缩放；普攻为空、重击两笔。 */
+  flareOffsets: number[];
+  flareS0: number;
+  /** 既有切割亮线（白芯 + 彩晕）的原始手调参数，原样保留不削弱。 */
+  coreLineSx: number;
+  coreLineS0: number;
+  coreLineS1: number;
+  haloLineSx: number;
+  haloLineS0: number;
+  haloLineS1: number;
+  lineLife: number;
+}
+
+export function slashHitSpec(heavy = false): SlashHitSpec {
+  const c = P.fx.weaponHit.slash;
+  const k = heavy ? c.heavyScale : 1;
+  const spark = sparkFanFrom(c);
+  return {
+    spark: {
+      ...spark,
+      count: Math.round(spark.count * (heavy ? 1.2 : 1)),
+      speedMin: spark.speedMin * k,
+      speedMax: spark.speedMax * k,
+      sizeMin: spark.sizeMin * k,
+      sizeMax: spark.sizeMax * k
+    },
+    crossSx: c.crossSx,
+    crossS0: c.crossS0 * k,
+    crossS1: c.crossS1 * k,
+    crossLife: c.crossLife,
+    ringFrom: c.ringFrom * k,
+    ringTo: c.ringTo * k,
+    ringLife: c.ringLife,
+    coreS0: (c.coreDiameter * k) / glowFramePx,
+    coreLife: c.coreLife,
+    flareOffsets: heavy ? [-c.heavyFlareOffset, c.heavyFlareOffset] : [],
+    flareS0: c.heavyFlareS0 * k,
+    coreLineSx: 0.125,
+    coreLineS0: 3,
+    coreLineS1: 3.5,
+    haloLineSx: 0.24,
+    haloLineS0: 2.7,
+    haloLineS1: 3.2,
+    lineLife: 0.15
+  };
+}
+
+/** 弹体命中的粒子配方；`intensity` 经 min/max 钳制后同时缩放尺寸与颗数。 */
+export interface BulletHitSpec {
+  scale: number;
+  spark: SparkFanSpec;
+  ringFrom: number;
+  ringTo: number;
+  ringLife: number;
+  alongSx: number;
+  alongS0: number;
+  crossSx: number;
+  crossS0: number;
+  crossLife: number;
+  coreS0: number;
+  coreLife: number;
+}
+
+export function bulletHitSpec(intensity = P.fx.weaponHit.bullet.primaryIntensity): BulletHitSpec {
+  const c = P.fx.weaponHit.bullet;
+  const finite = Number.isFinite(intensity) ? intensity : c.primaryIntensity;
+  const k = Math.max(c.minIntensity, Math.min(c.maxIntensity, finite));
+  const spark = sparkFanFrom(c);
+  return {
+    scale: k,
+    spark: {
+      ...spark,
+      count: Math.max(1, Math.round(spark.count * k)),
+      sizeMin: spark.sizeMin * k,
+      sizeMax: spark.sizeMax * k
+    },
+    ringFrom: c.ringFrom * k,
+    ringTo: c.ringTo * k,
+    ringLife: c.ringLife,
+    alongSx: c.alongSx,
+    alongS0: c.alongS0 * k,
+    crossSx: c.crossSx,
+    crossS0: c.crossS0 * k,
+    crossLife: c.crossLife,
+    coreS0: (c.coreDiameter * k) / glowFramePx,
+    coreLife: c.coreLife
+  };
+}
+
+/** 激光灼烧接触点的小束反馈配方（低频触发，低量短促）。 */
+export interface BeamHitSpec {
+  spark: SparkFanSpec;
+  ringFrom: number;
+  ringTo: number;
+  ringLife: number;
+  coreS0: number;
+  coreLife: number;
+}
+
+export function beamHitSpec(): BeamHitSpec {
+  const c = P.fx.weaponHit.beam;
+  return {
+    spark: sparkFanFrom(c),
+    ringFrom: c.ringFrom,
+    ringTo: c.ringTo,
+    ringLife: c.ringLife,
+    coreS0: c.coreDiameter / glowFramePx,
+    coreLife: c.coreLife
+  };
 }

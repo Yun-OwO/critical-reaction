@@ -2,169 +2,371 @@
   "hydrogen-core": {
     "width": 128,
     "height": 128,
-    "frames": 64,
-    "cols": 8,
-    "duration": 6400
+    "frames": 384,
+    "cols": 20,
+    "duration": 6400,
+    "pages": [
+      {
+        "frameStart": 0,
+        "frames": 384,
+        "cols": 20
+      }
+    ]
   },
   "acid-drop": {
     "width": 96,
     "height": 96,
-    "frames": 16,
-    "cols": 4,
-    "duration": 1400
+    "frames": 84,
+    "cols": 10,
+    "duration": 1400,
+    "pages": [
+      {
+        "frameStart": 0,
+        "frames": 84,
+        "cols": 10
+      }
+    ]
   },
   "boss-chain": {
     "width": 384,
     "height": 384,
-    "frames": 16,
-    "cols": 4,
-    "duration": 2100
+    "frames": 126,
+    "cols": 10,
+    "duration": 2100,
+    "pages": [
+      {
+        "frameStart": 0,
+        "frames": 100,
+        "cols": 10
+      },
+      {
+        "frameStart": 100,
+        "frames": 26,
+        "cols": 10
+      }
+    ]
   },
   "boss-electrolysis": {
     "width": 384,
     "height": 384,
-    "frames": 25,
-    "cols": 5,
-    "duration": 2400
+    "frames": 144,
+    "cols": 10,
+    "duration": 2400,
+    "pages": [
+      {
+        "frameStart": 0,
+        "frames": 100,
+        "cols": 10
+      },
+      {
+        "frameStart": 100,
+        "frames": 44,
+        "cols": 10
+      }
+    ]
   },
   "boss-oxidation": {
     "width": 384,
     "height": 384,
-    "frames": 16,
-    "cols": 4,
-    "duration": 2100
+    "frames": 126,
+    "cols": 10,
+    "duration": 2100,
+    "pages": [
+      {
+        "frameStart": 0,
+        "frames": 100,
+        "cols": 10
+      },
+      {
+        "frameStart": 100,
+        "frames": 26,
+        "cols": 10
+      }
+    ]
   },
   "boss-titration": {
     "width": 384,
     "height": 384,
-    "frames": 16,
-    "cols": 4,
-    "duration": 2100
+    "frames": 126,
+    "cols": 10,
+    "duration": 2100,
+    "pages": [
+      {
+        "frameStart": 0,
+        "frames": 100,
+        "cols": 10
+      },
+      {
+        "frameStart": 100,
+        "frames": 26,
+        "cols": 10
+      }
+    ]
   },
   "catalyst": {
     "width": 96,
     "height": 96,
-    "frames": 16,
-    "cols": 4,
-    "duration": 1400
+    "frames": 84,
+    "cols": 10,
+    "duration": 1400,
+    "pages": [
+      {
+        "frameStart": 0,
+        "frames": 84,
+        "cols": 10
+      }
+    ]
   },
   "free-radical": {
     "width": 96,
     "height": 96,
-    "frames": 32,
-    "cols": 6,
-    "duration": 3000
+    "frames": 180,
+    "cols": 14,
+    "duration": 3000,
+    "pages": [
+      {
+        "frameStart": 0,
+        "frames": 180,
+        "cols": 14
+      }
+    ]
   },
   "monomer": {
     "width": 96,
     "height": 96,
-    "frames": 16,
-    "cols": 4,
-    "duration": 1400
+    "frames": 84,
+    "cols": 10,
+    "duration": 1400,
+    "pages": [
+      {
+        "frameStart": 0,
+        "frames": 84,
+        "cols": 10
+      }
+    ]
   },
   "oxidizer": {
     "width": 96,
     "height": 96,
-    "frames": 16,
-    "cols": 4,
-    "duration": 1400
+    "frames": 84,
+    "cols": 10,
+    "duration": 1400,
+    "pages": [
+      {
+        "frameStart": 0,
+        "frames": 84,
+        "cols": 10
+      }
+    ]
   },
   "photom": {
     "width": 96,
     "height": 96,
-    "frames": 16,
-    "cols": 4,
-    "duration": 1400
+    "frames": 84,
+    "cols": 10,
+    "duration": 1400,
+    "pages": [
+      {
+        "frameStart": 0,
+        "frames": 84,
+        "cols": 10
+      }
+    ]
   },
   "polymer": {
     "width": 112,
     "height": 112,
-    "frames": 16,
-    "cols": 4,
-    "duration": 1400
+    "frames": 84,
+    "cols": 10,
+    "duration": 1400,
+    "pages": [
+      {
+        "frameStart": 0,
+        "frames": 84,
+        "cols": 10
+      }
+    ]
   },
   "reducer": {
     "width": 96,
     "height": 96,
-    "frames": 16,
-    "cols": 4,
-    "duration": 1400
+    "frames": 84,
+    "cols": 10,
+    "duration": 1400,
+    "pages": [
+      {
+        "frameStart": 0,
+        "frames": 84,
+        "cols": 10
+      }
+    ]
   },
   "boon-pickup": {
     "width": 96,
     "height": 96,
-    "frames": 16,
-    "cols": 4,
-    "duration": 1800
+    "frames": 108,
+    "cols": 11,
+    "duration": 1800,
+    "pages": [
+      {
+        "frameStart": 0,
+        "frames": 108,
+        "cols": 11
+      }
+    ]
+  },
+  "map-chest": {
+    "width": 96,
+    "height": 96,
+    "frames": 108,
+    "cols": 11,
+    "duration": 1800,
+    "pages": [
+      {
+        "frameStart": 0,
+        "frames": 108,
+        "cols": 11
+      }
+    ]
   },
   "room-boss": {
     "width": 80,
     "height": 88,
-    "frames": 16,
-    "cols": 4,
-    "duration": 1800
+    "frames": 108,
+    "cols": 11,
+    "duration": 1800,
+    "pages": [
+      {
+        "frameStart": 0,
+        "frames": 108,
+        "cols": 11
+      }
+    ]
   },
   "room-combat": {
     "width": 80,
     "height": 88,
-    "frames": 16,
-    "cols": 4,
-    "duration": 1800
+    "frames": 108,
+    "cols": 11,
+    "duration": 1800,
+    "pages": [
+      {
+        "frameStart": 0,
+        "frames": 108,
+        "cols": 11
+      }
+    ]
   },
   "room-dye": {
     "width": 80,
     "height": 88,
-    "frames": 16,
-    "cols": 4,
-    "duration": 1800
+    "frames": 108,
+    "cols": 11,
+    "duration": 1800,
+    "pages": [
+      {
+        "frameStart": 0,
+        "frames": 108,
+        "cols": 11
+      }
+    ]
   },
   "room-elite": {
     "width": 80,
     "height": 88,
-    "frames": 16,
-    "cols": 4,
-    "duration": 1800
+    "frames": 108,
+    "cols": 11,
+    "duration": 1800,
+    "pages": [
+      {
+        "frameStart": 0,
+        "frames": 108,
+        "cols": 11
+      }
+    ]
   },
   "room-event": {
     "width": 80,
     "height": 88,
-    "frames": 16,
-    "cols": 4,
-    "duration": 1800
+    "frames": 108,
+    "cols": 11,
+    "duration": 1800,
+    "pages": [
+      {
+        "frameStart": 0,
+        "frames": 108,
+        "cols": 11
+      }
+    ]
   },
   "room-extraction": {
     "width": 80,
     "height": 88,
-    "frames": 16,
-    "cols": 4,
-    "duration": 1800
+    "frames": 108,
+    "cols": 11,
+    "duration": 1800,
+    "pages": [
+      {
+        "frameStart": 0,
+        "frames": 108,
+        "cols": 11
+      }
+    ]
   },
   "room-finalBoss": {
     "width": 80,
     "height": 88,
-    "frames": 16,
-    "cols": 4,
-    "duration": 1800
+    "frames": 108,
+    "cols": 11,
+    "duration": 1800,
+    "pages": [
+      {
+        "frameStart": 0,
+        "frames": 108,
+        "cols": 11
+      }
+    ]
   },
   "room-pool": {
     "width": 80,
     "height": 88,
-    "frames": 16,
-    "cols": 4,
-    "duration": 1800
+    "frames": 108,
+    "cols": 11,
+    "duration": 1800,
+    "pages": [
+      {
+        "frameStart": 0,
+        "frames": 108,
+        "cols": 11
+      }
+    ]
   },
   "room-shop": {
     "width": 80,
     "height": 88,
-    "frames": 16,
-    "cols": 4,
-    "duration": 1800
+    "frames": 108,
+    "cols": 11,
+    "duration": 1800,
+    "pages": [
+      {
+        "frameStart": 0,
+        "frames": 108,
+        "cols": 11
+      }
+    ]
   },
   "room-treasure": {
     "width": 80,
     "height": 88,
-    "frames": 16,
-    "cols": 4,
-    "duration": 1800
+    "frames": 108,
+    "cols": 11,
+    "duration": 1800,
+    "pages": [
+      {
+        "frameStart": 0,
+        "frames": 108,
+        "cols": 11
+      }
+    ]
   }
 }

@@ -185,8 +185,9 @@ describe('T07 接地阴影已接入 GameScene', () => {
   it('玩家阴影用 MULTIPLY 而非 ADD', () => {
     // 真实缺陷：原实现是 ADD + 深色，ADD 只能加亮——那从来不是阴影，
     // 而是贴在脚下的一圈淡青色辉光，反而破坏了「主体亮背景暗」。
-    expect(game).toMatch(/playerShadowOuter[\s\S]{0,400}?BlendModes\.MULTIPLY/);
-    const shadowBlock = game.slice(game.indexOf('this.playerShadowOuter ='), game.indexOf('this.playerShadowOuter =') + 900);
+    const shadowBlock = readFileSync(resolve(__dirname, '..', 'src/game/visual/playerField.ts'), 'utf8');
+    expect(shadowBlock).toContain('createLightPoolTexture(scene)');
+    expect(shadowBlock).toContain('BlendModes.MULTIPLY');
     expect(shadowBlock).not.toMatch(/BlendModes\.ADD/);
   });
 
@@ -198,7 +199,8 @@ describe('T07 接地阴影已接入 GameScene', () => {
   });
 
   it('阴影偏移随模型给出，而不是硬编码 +36/+38/+40', () => {
-    const shadowBlock = game.slice(game.indexOf('this.playerShadowOuter ='), game.indexOf('this.playerShadowOuter =') + 900);
-    expect(shadowBlock).not.toMatch(/this\.player\.y \+ 3[68]/);
+    expect(game).toContain('playerShadow.setPosition(this.player.x, this.player.y + csNow.outer.offsetY)');
+    const pilot = readFileSync(resolve(__dirname, '..', 'assets/sprites/actors/hydrogen-core.svg'), 'utf8');
+    expect(pilot).not.toContain('<ellipse');
   });
 });

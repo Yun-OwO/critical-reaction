@@ -209,6 +209,19 @@ describe('spawnDisc 尺寸换算', () => {
 });
 
 describe('flush 写槽', () => {
+  it('静止成员不重复提交，字段变化后只重写该成员槽', () => {
+    const { world, drops } = setup();
+    const item = world.spawn('drops', WL_TEX.electron, 40, 60);
+    world.flush();
+    expect(drops().edits).toHaveLength(1);
+    world.flush();
+    expect(drops().edits).toHaveLength(1);
+    item.x = 52;
+    world.flush();
+    expect(drops().edits).toHaveLength(2);
+    expect(drops().slot(0).x).toBe(52);
+  });
+
   it('写槽顺序 = depth 升序 → y 升序 → 创建序（焦痕 11 永远压在碎屑 12 下面）', () => {
     const { world, ground } = setup();
     // 乱序创建：碎屑（12）先、焦痕（11）后；同 depth 内 y 乱序
@@ -385,10 +398,10 @@ describe('虚拟分带（敌人主体夹住固定深度的玩家）', () => {
     a.destroy();
     world.flush();
     expect(world.getBandCount('enemyView')).toBe(1);
-    // back 本帧零写入；front 重写存活成员（每帧全量重写是既定语义）
+    // back 只清尾巴；front 的存活成员未变，不重复提交。
     expect(back().edits.length).toBe(backEdits1 + 1); // +1 = 尾巴清零
     expect(back().slot(0).alpha).toBe(0);
-    expect(front().edits.length).toBe(frontEdits1 + 1);
+    expect(front().edits.length).toBe(frontEdits1);
   });
 
   it('虚拟带内排序键仍生效（同侧成员按 depth→y→seq 排）', () => {

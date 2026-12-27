@@ -14,8 +14,8 @@ import { P } from '../../config/params';
  *
  * 与 `FxPool`（粒子池）同一套性能纪律，两点不同：
  *  1. **数据写入与缓冲提交分离**：`MemberSprite` 的属性 setter 只写内存（tween、
- *     磁吸、物理都能直接写），每帧 `PRE_RENDER` 时统一 `editMember` 落盘——
- *     比 FxPool 的「每写一次提交一次」少一半提交调用；
+ *     磁吸、物理都能直接写）；每帧 `PRE_RENDER` 排序后只对状态或槽位变化的成员
+ *     调用 `editMember`，静止成员不重复写入 GPU 缓冲；
  *  2. **带内排序**：`SpriteGPULayer` 没有成员级 depth，层级 = 写入顺序，所以每帧
  *     flush 按「depth → y → 创建序」排序后顺序写槽（残渣的焦痕 11 < 碎屑 12，
  *     焦痕永远压在碎屑下面）。ADD 带的顺序在视觉上无关紧要（加法可交换），
@@ -76,7 +76,7 @@ const FRAME_SIZE: Record<string, { w: number; h: number }> = {
 export const DISC_FRAME_PX = P.world.discFramePx;
 export const DISC_CONTENT_R = P.world.discContentRadius;
 
-import { fieldFrame, fieldSheets, fieldKey } from '../visual/fieldMotion';
+import { fieldFrame, fieldPageForFrame, fieldSheets, fieldKey } from '../visual/fieldMotion';
 
 /** 敌人帧格：112px 内容 + 16px 侧向留白（防采样接缝），纵向再留一格。 */
 const ENEMY_CELL = P.world.enemyCellPx;
@@ -105,8 +105,11 @@ const ENEMY_GRID_Y = P.world.enemyGridYPx;
 export function bakeWorldAtlas(scene: Phaser.Scene, enemyKeys: readonly string[] = []): void {
   if (scene.textures.exists(WORLD_ATLAS)) return;
   const count = enemyKeys.reduce((n, k) => n + (fieldSheets[k]?.frames ?? 0), 0);
-  const cols = count ? 16 : 4;
   const start = ENEMY_GRID_Y + Math.ceil(enemyKeys.length / 4) * ENEMY_PITCH;
+  // Keep the atlas under 4096px in both axes. Sixty-Hz enemy flipbooks contain
+  // hundreds of frames, so the old 16-column layout would exceed mobile limits.
+  const maxRows = Math.max(1, Math.floor((4096 - start) / ENEMY_PITCH));
+  const cols = count ? Math.ceil(count / maxRows) : 4;
   const tex = scene.textures.createCanvas(WORLD_ATLAS, cols * ENEMY_PITCH,
     Math.max(512, start + Math.ceil(count / cols) * ENEMY_PITCH));
   if (!tex) return;
@@ -146,6 +149,7 @@ export function bakeWorldAtlas(scene: Phaser.Scene, enemyKeys: readonly string[]
   if (!tex.has(WL_TEX.pip)) tex.add(WL_TEX.pip, 0, 96, 64, 16, 16);
 
   let slot = 0;
+  const sourcePages = new Map<string, CanvasImageSource>();
   enemyKeys.forEach((key, i) => {
     if (!scene.textures.exists(key) || tex.has(key)) return;
     const img = scene.textures.get(key).getSourceImage() as CanvasImageSource & { width: number; height: number };
@@ -159,11 +163,18 @@ export function bakeWorldAtlas(scene: Phaser.Scene, enemyKeys: readonly string[]
     FRAME_SIZE[key] = { w, h };
     const sheet = fieldSheets[key];
     if (!sheet || !scene.textures.exists(fieldKey(key))) return;
-    const source = scene.textures.get(fieldKey(key)).getSourceImage() as CanvasImageSource;
     for (let j = 0; j < sheet.frames; j++, slot++) {
+      const page = fieldPageForFrame(sheet, j);
+      const sourceKey = fieldKey(key, page.pageIndex);
+      if (!scene.textures.exists(sourceKey)) continue;
+      let source = sourcePages.get(sourceKey);
+      if (!source) {
+        source = scene.textures.get(sourceKey).getSourceImage() as CanvasImageSource;
+        sourcePages.set(sourceKey, source);
+      }
       const x = slot % cols * ENEMY_PITCH + (ENEMY_CELL - w) / 2;
       const y = start + Math.floor(slot / cols) * ENEMY_PITCH + (ENEMY_CELL - h) / 2;
-      ctx.drawImage(source, j % sheet.cols * w, Math.floor(j / sheet.cols) * h, w, h, x, y, w, h);
+      ctx.drawImage(source, page.localFrame % page.cols * w, Math.floor(page.localFrame / page.cols) * h, w, h, x, y, w, h);
       tex.add(`${key}:${j}`, 0, x, y, w, h);
     }
   });
@@ -182,6 +193,21 @@ export interface SpriteGPULayerLike {
   addMember(member: Partial<Phaser.Types.GameObjects.SpriteGPULayer.Member>): unknown;
   editMember(index: number, member: Partial<Phaser.Types.GameObjects.SpriteGPULayer.Member>): unknown;
   destroy(): unknown;
+}
+
+interface SubmittedMemberState {
+  layer: SpriteGPULayerLike;
+  index: number;
+  x: number;
+  y: number;
+  rotation: number;
+  scaleX: number;
+  scaleY: number;
+  alpha: number;
+  frame: string;
+  scrollFactorX: number;
+  scrollFactorY: number;
+  tint: number;
 }
 
 /** 一个带的规格：同一带 = 同一纹理帧集 + 同一混合模式 + 同一深度（1 个显示对象）。 */
@@ -365,6 +391,10 @@ export class WorldLayer {
   private readonly scene: Phaser.Scene;
   private readonly bands = new Map<string, WorldBand>();
   private readonly cycles = new Map<string, string[]>();
+  private readonly submitted = new WeakMap<MemberSprite, SubmittedMemberState>();
+  /** Same texture frame is shared by every member during one PRE_RENDER pass. */
+  private readonly cycleFrameTime = new Map<string, number>();
+  private readonly cycleFrameIndex = new Map<string, number>();
   private readonly scratch: Partial<Phaser.Types.GameObjects.SpriteGPULayer.Member> = {};
   private seqCounter = 0;
   /** 分带锚点（玩家 y）。每帧由场景写入；比较时量化到 10px 桶。 */
@@ -445,6 +475,7 @@ export class WorldLayer {
 
   /** 每帧一次：把所有带的成员按遮挡关系写进缓冲，尾巴清零。挂在 PRE_RENDER。 */
   public flush(): void {
+    let frameTime: number | undefined;
     const qAnchor = Math.round(this.splitAnchorY * 0.01);
     // pass 0：清空全部 pending（虚拟带的分发可能发生在任意带处理顺序之后）
     for (const band of this.bands.values()) band.pending.length = 0;
@@ -489,16 +520,63 @@ export class WorldLayer {
         m.scaleY = s.scaleY;
         // 不可见的成员不跳过而是 alpha 0 写入：槽位必须持续占用，否则
         // 后面的成员会顶上来改变其它成员的槽位索引（无增量、但语义更脆）
-        m.alpha = s.visible ? s.alpha : 0;
+        const alpha = s.visible ? s.alpha : 0;
         const cycle = this.cycles.get(s.frame);
-        m.frame = cycle ? cycle[fieldFrame(s.frame, this.scene.time.now)] : s.frame;
+        let frame = s.frame;
+        if (cycle) {
+          frameTime ??= this.scene.time?.now ?? 0;
+          if (this.cycleFrameTime.get(s.frame) !== frameTime) {
+            this.cycleFrameTime.set(s.frame, frameTime);
+            this.cycleFrameIndex.set(s.frame, fieldFrame(s.frame, frameTime));
+          }
+          frame = cycle[this.cycleFrameIndex.get(s.frame) ?? 0];
+        }
+        const tint = s.tint;
+        m.alpha = alpha;
+        m.frame = frame;
         m.scrollFactorX = s.scrollFactorX;
         m.scrollFactorY = s.scrollFactorY;
-        m.tintBottomLeft = s.tint;
-        m.tintTopLeft = s.tint;
-        m.tintBottomRight = s.tint;
-        m.tintTopRight = s.tint;
+        m.tintBottomLeft = tint;
+        m.tintTopLeft = tint;
+        m.tintBottomRight = tint;
+        m.tintTopRight = tint;
+        const previous = this.submitted.get(s);
+        const changed = !previous || previous.layer !== band.layer || previous.index !== i ||
+          previous.x !== s.x || previous.y !== s.y || previous.rotation !== s.rotation ||
+          previous.scaleX !== s.scaleX || previous.scaleY !== s.scaleY || previous.alpha !== alpha ||
+          previous.frame !== frame || previous.scrollFactorX !== s.scrollFactorX ||
+          previous.scrollFactorY !== s.scrollFactorY || previous.tint !== tint;
+        if (!changed) continue;
         band.layer.editMember(i, m);
+        if (previous) {
+          previous.layer = band.layer;
+          previous.index = i;
+          previous.x = s.x;
+          previous.y = s.y;
+          previous.rotation = s.rotation;
+          previous.scaleX = s.scaleX;
+          previous.scaleY = s.scaleY;
+          previous.alpha = alpha;
+          previous.frame = frame;
+          previous.scrollFactorX = s.scrollFactorX;
+          previous.scrollFactorY = s.scrollFactorY;
+          previous.tint = tint;
+        } else {
+          this.submitted.set(s, {
+            layer: band.layer,
+            index: i,
+            x: s.x,
+            y: s.y,
+            rotation: s.rotation,
+            scaleX: s.scaleX,
+            scaleY: s.scaleY,
+            alpha,
+            frame,
+            scrollFactorX: s.scrollFactorX,
+            scrollFactorY: s.scrollFactorY,
+            tint
+          });
+        }
       }
       // 缩水后的尾巴清零：否则上一帧的数据会以最后一帧的样子留在屏幕上
       if (list.length < band.written) {

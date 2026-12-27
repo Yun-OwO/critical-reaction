@@ -59,9 +59,9 @@ describe('玩家主体：体积感（普通混合下可读）', () => {
     expect(a.total).toBeGreaterThan(1000);
   });
 
-  it('光管与阴影共存，避免加白成实心块', () => {
+  it('去掉独立地面阴影后，光管本身仍保留暗部与中间调', () => {
     const volume = (a.dark + a.mid) / a.total;
-    expect(volume).toBeGreaterThan(0.3);
+    expect(volume).toBeGreaterThan(0.2);
   });
 
   it('线芯和光晕具备足够高亮覆盖', () => {
@@ -109,12 +109,9 @@ describe('渲染规则：主体普通混合，发光层 ADD', () => {
   });
 
   it('光晕层仍然是 ADD（发光是辅助，不是主体）', () => {
-    // playerGlow 三件套（M3a 后是 enemyFx 带成员）：带必须 ADD；
-    // α 经 playerGlow() 配平（玩家 −50%），数值仍是 0.06 基础值
     expect(src).toContain("{ key: 'enemyFx', depth: 96.8, blend: Phaser.BlendModes.ADD, capacity: 192 }");
-    expect(src).toContain("glowDisc(80, playerGlow(0.06), 97.4)");
-    expect(src).toContain("glowDisc(32, playerGlow(0.18), 98.6)");
-    expect(src).toContain("glowDisc(56, playerGlow(0.12), 98.4)");
+    expect(src).not.toMatch(/playerInnerGlow|playerGlowOuter|glowDisc\(/);
+    expect(src).toContain('playerGlow(PLAYER_LIGHT_POOL.intensity)');
   });
 
   it('Boss aura 层仍然是 ADD', () => {

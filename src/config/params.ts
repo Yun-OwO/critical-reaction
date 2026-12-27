@@ -506,6 +506,8 @@ export const P = freeze({
 
   /** 房间几何与 2.5D 投影：门、撤离柱、裂变半径、卫星轨道 z 分量、世界层栅格。 */
   world: freeze({
+    /** 世界物件纹理倍率：与主角核心一致，避免新绘制图标显得偏小。 */
+    fieldTextureScale: 1.2,
     /** 房门图标的基础绘制尺寸（实际显示 53px）。 */
     roomIconSize: 70,
     /** 通往下一房间的拱门宽高（px）。 */
@@ -533,7 +535,25 @@ export const P = freeze({
     discContentRadius: 30,
     /** 站点标签的前后图层深度。 */
     stationDepthBehind: 98,
-    stationDepthFront: 101
+    stationDepthFront: 101,
+    /**
+     * 地板（等距晶格贴图）的存在感。
+     *
+     * 用户 2026-12-21「增加地板透明度，淡化其存在感」：地板是环境衬层，
+     * 不该和角色/敌人抢注意力，所以整体压低透明度；战斗里保留极缓明暗呼吸，
+     * 让实验室「通电」感还在、但不显形。
+     */
+    deck: freeze({
+      /** 战斗地板基准 alpha：基准越低越退进背景。 */
+      battleAlpha: 0.45,
+      /** 战斗地板 6.5s 明暗呼吸的区间（alpha），围绕基准收拢。 */
+      battleBreathMin: 0.39,
+      battleBreathMax: 0.51,
+      /** 明暗呼吸周期（ms）。 */
+      breathMs: 6500,
+      /** 大厅地板基准 alpha。 */
+      lobbyAlpha: 0.5
+    })
   }),
 
   /** 表现层：击杀残渣、残影、粒子、时间扭曲、辉光批次容量。 */
@@ -587,6 +607,101 @@ export const P = freeze({
       spinDeg: 220,
       /** 吸回时的深度偏移（负数 = 沉到角色本体之后，被本体挡住）。 */
       depthOffset: -3
+    }),
+    /**
+     * 武器命中打击反馈（纯视觉层，不影响伤害/击退/顿帧）：
+     * 近战劈砍、弹体命中、激光灼伤三类的粒子扇、十字亮线、冲击环与白热核参数。
+     * 全部走共享 FxPool（零显示对象插拔），粒子寿命均 ≤0.25s。
+     */
+    weaponHit: freeze({
+      slash: freeze({
+        /** 定向火花速度区间（px/s）、数量、半张角（rad）与阻力（每秒衰减比例）。 */
+        sparkCount: 14,
+        sparkSpread: 0.62,
+        sparkSpeedMin: 440,
+        sparkSpeedMax: 760,
+        sparkDrag: 2.6,
+        sparkSizeMin: 1.8,
+        sparkSizeMax: 2.8,
+        sparkTaper: 0.22,
+        sparkLifeMin: 0.18,
+        sparkLifeMax: 0.26,
+        sparkGravity: 360,
+        /** 火花中混入白热亮丝的比例（0–1）。 */
+        sparkWhiteChance: 0.32,
+        /** 横向压扁系数（局部 X 窄、局部 +Y 沿速度方向拉长成光丝）。 */
+        sparkSquashX: 0.3,
+        /** 十字亮线顺受力方向那一轴的压扁与起止缩放（24px glow 纹理基准）。 */
+        crossSx: 0.14,
+        crossS0: 2.6,
+        crossS1: 3.2,
+        crossLife: 0.14,
+        /** 冲击环起止像素半径与寿命（秒）。 */
+        ringFrom: 14,
+        ringTo: 78,
+        ringLife: 0.2,
+        /** 白热命中核直径（px）与寿命（秒）。 */
+        coreDiameter: 96,
+        coreLife: 0.1,
+        /** 重击（旋斩）尺寸/速度倍率与交叉斜刃偏角（rad，±对称两笔）。 */
+        heavyScale: 1.28,
+        heavyFlareOffset: 0.58,
+        heavyFlareS0: 3
+      }),
+      bullet: freeze({
+        /** 主弹强度基准；多重副弹强度倍率（副弹保留弹着反馈但不盖过主弹）。 */
+        primaryIntensity: 1,
+        secondaryIntensity: 0.68,
+        /** 跳弹火花参数（沿弹体飞行方向喷溅，速度单位 px/s）。 */
+        sparkCount: 11,
+        sparkSpread: 0.78,
+        sparkSpeedMin: 480,
+        sparkSpeedMax: 860,
+        sparkDrag: 3,
+        sparkSizeMin: 1.5,
+        sparkSizeMax: 2.4,
+        sparkTaper: 0.22,
+        sparkLifeMin: 0.15,
+        sparkLifeMax: 0.23,
+        sparkGravity: 420,
+        sparkWhiteChance: 0.35,
+        sparkSquashX: 0.3,
+        ringFrom: 8,
+        ringTo: 58,
+        ringLife: 0.17,
+        /** 沿弹道与垂直弹道的十字亮线参数。 */
+        alongSx: 0.28,
+        alongS0: 2.8,
+        crossSx: 0.18,
+        crossS0: 2.2,
+        crossLife: 0.13,
+        coreDiameter: 72,
+        coreLife: 0.09,
+        /** 强度钳制区间（防异常构筑把单发命中放大成闪光弹）。 */
+        minIntensity: 0.4,
+        maxIntensity: 1.4
+      }),
+      beam: freeze({
+        /** 激光伤害 tick 接触点的小束火花与亮核（高频低量，不糊屏，速度 px/s）。 */
+        sparkCount: 7,
+        sparkSpread: 0.85,
+        sparkSpeedMin: 320,
+        sparkSpeedMax: 560,
+        sparkDrag: 3,
+        sparkSizeMin: 1.3,
+        sparkSizeMax: 2,
+        sparkTaper: 0.25,
+        sparkLifeMin: 0.12,
+        sparkLifeMax: 0.2,
+        sparkGravity: 260,
+        sparkWhiteChance: 0.3,
+        sparkSquashX: 0.32,
+        ringFrom: 8,
+        ringTo: 38,
+        ringLife: 0.15,
+        coreDiameter: 58,
+        coreLife: 0.11
+      })
     })
   }),
 

@@ -64,16 +64,45 @@ describe('地形数据：高度与碰撞是两件事', () => {
 });
 
 describe('渲染规则：侧壁只画在 collidable 上', () => {
-  const src = readFileSync(resolve(__dirname, '../src/game/scenes/GameScene.ts'), 'utf8');
+  const blockSrc = readFileSync(resolve(__dirname, '../src/game/visual/MapStructures.ts'), 'utf8');
+  const gameSrc = readFileSync(resolve(__dirname, '../src/game/scenes/GameScene.ts'), 'utf8');
 
-  it('isoBlock 的侧壁守卫用 collidable，不是 height', () => {
-    // 修复后：if (!collidable) return;  （而不是 if (lift === 0) return;）
-    expect(src, '侧壁守卫必须是 collidable').toContain('if (!collidable) return;');
-    expect(src, '不得再用 lift===0 作为侧壁守卫（会把假墙画出来）').not.toContain('if (lift === 0) return;');
+  it('planTerrainBlock 只为 collidable 块生成侧立面，且侧壁严丝合缝落在地面菱形上', async () => {
+    const { planTerrainBlock } = await import('../src/game/visual/MapStructures');
+    const gen = generateTerrain(7, W, H, A, B, CX, CY, {});
+    const highFakeWalls = gen.blocks.filter((b) => b.height >= 20 && !b.collidable);
+    expect(highFakeWalls.length).toBeGreaterThan(0);
+    for (const blk of gen.blocks) {
+      const plan = planTerrainBlock(blk);
+      if (!blk.collidable) {
+        expect(plan.lift).toBe(0);
+        expect(plan.leftFace).toEqual([]);
+        expect(plan.rightFace).toEqual([]);
+        expect(plan.shadow).toBeNull();
+        continue;
+      }
+      expect(plan.leftFace).toHaveLength(4);
+      expect(plan.rightFace).toHaveLength(4);
+      // 顶棱来自抬升顶面、底棱落在原地面格心（无悬浮缝、无下沉幻影墙）
+      expect(plan.leftFace[1]).toEqual(plan.topFace[2]);
+      expect(plan.rightFace[0]).toEqual(plan.topFace[2]);
+      expect(plan.leftFace[3]).toEqual([blk.x - blk.w / 2, blk.y]);
+      expect(plan.leftFace[2]).toEqual([blk.x, blk.y + blk.h / 2]);
+      expect(plan.rightFace[2]).toEqual([blk.x + blk.w / 2, blk.y]);
+      expect(plan.leftFace[2][1] - plan.leftFace[1][1]).toBe(blk.height);
+    }
   });
 
-  it('不可通过块的描边更粗更亮（主要的视觉信号）', () => {
-    expect(src).toContain('collidable ? 2.2 : 1.2');
+  it('渲染器侧壁守卫用 collidable，且不可碰撞描边线宽低于可碰撞墙', () => {
+    expect(blockSrc).toMatch(/blk\.collidable\s*\?/);
+    expect(blockSrc).toContain('plan.collidable ? 2.2 : 1.2');
+    expect(blockSrc).not.toContain('if (lift === 0) return;');
+  });
+
+  it('物理碰撞盒尺寸与地面内接矩形保持不变', () => {
+    expect(gameSrc).toContain('if (!blk.collidable) continue;');
+    expect(gameSrc).toContain('body.setDisplaySize(blk.w / 2, blk.h / 2);');
+    expect(gameSrc).toContain('this.physics.add.collider(this.playerBody, this.terrainObstacles)');
   });
 });
 

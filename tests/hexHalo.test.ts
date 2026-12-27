@@ -68,21 +68,21 @@ describe('光晕真实绘制行为（不是仅存在配置字段）', () => {
   });
 });
 
-describe('T-HALO 已接入战斗场景', () => {
+describe('玩家光场不再叠旧六边形或状态色', () => {
   const src = readFileSync(resolve(__dirname, '..', 'src/game/scenes/GameScene.ts'), 'utf8');
 
-  it('玩家持有并创建了六边形光晕', () => {
-    expect(src).toContain('playerHexHalo');
-    expect(src).toMatch(/new HexHalo\(/);
+  it('不叠加旧轮廓和滤镜', () => {
+    expect(src).not.toMatch(/playerHexHalo|playerFilterGlow|new HexHalo\(/);
   });
 
-  it('逐帧跟随玩家位置', () => {
-    expect(src).toMatch(/playerHexHalo\.setPosition\(this\.player\.x, this\.player\.y\)/);
+  it('地面补光使用氢核色', () => {
+    expect(src).toContain('color: PLAYER_FIELD.cyan');
+    expect(src).not.toContain('playerLightPool.setColor(this.orbitColor)');
   });
 
-  it('推进动画时做了秒→毫秒换算（否则光晕不动或疯转）', () => {
-    // 场景主循环的 dt 是秒，HexHalo 内部按毫秒计周期；漏换算是最可能的错
-    expect(src).toMatch(/playerHexHalo\.update\(delta \* 1000\)/);
+  it('受击闪色后还原纹理颜色', () => {
+    expect(src).toContain('this.player.clearTint()');
+    expect(src).not.toContain('this.player.setTint(gameState.mode');
   });
 });
 

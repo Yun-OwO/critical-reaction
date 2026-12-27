@@ -1,3 +1,4 @@
+import { P } from '../../config/params';
 import { deckKey } from '../visual/isoDeck';
 import { animateField } from '../visual/fieldMotion';
 import Phaser from 'phaser';
@@ -18,6 +19,7 @@ import { hudPlacement, hudStackedLineY } from '../visual/hudSpace';
 import { LightPool, PLAYER_LIGHT_POOL, createLightPoolTexture } from '../visual/LightPool';
 import { WorldPostFx } from '../visual/WorldPostFx';
 import { contactShadow } from '../visual/AoBaker';
+import { PLAYER_FIELD, createPlayerShadow, playerFootprint } from '../visual/playerField';
 import { createStation } from '../visual/Stations';
 import type { StationView } from '../visual/Stations';
 import { CAMERA_ZOOM_IN, cameraZoomFor } from '../visual/cameraZoom';
@@ -76,10 +78,8 @@ export class LobbyScene extends Phaser.Scene {
 
   private player!: Phaser.GameObjects.Image;
   private playerBody!: Phaser.Physics.Arcade.Body;
-  private playerShadowOuter!: Phaser.GameObjects.Ellipse;
-  private playerShadowMid!: Phaser.GameObjects.Ellipse;
-  private playerShadowInner!: Phaser.GameObjects.Ellipse;
-  private playerBaseScale = 76 / 128;
+  private playerShadow!: Phaser.GameObjects.Image;
+  private playerBaseScale = PLAYER_FIELD.lobby / PLAYER_FIELD.source * PLAYER_FIELD.spriteScale;
   private ambientLight!: Phaser.GameObjects.Rectangle;
   private playerLightPool!: LightPool;
   private stationLightPools: LightPool[] = [];
@@ -452,8 +452,9 @@ export class LobbyScene extends Phaser.Scene {
 
   private drawIsometricGrid(): void {
     // 从晶格交点起铺，薄描线只负责勾出实验室内区。
+    // 地板按 P.world.deck 压透明度，淡化存在感，不盖过大厅里的展示柜与操作台。
     this.add.tileSprite(this.cx, this.cy, this.worldWidth, this.worldHeight, deckKey(this.textures))
-      .setAlpha(0.76);
+      .setAlpha(P.world.deck.lobbyAlpha);
     const g = this.add.graphics();
     g.lineStyle(1, 0x4287a4, 0.17);
     const segments = isometricLatticeSegments(this.cx, this.cy, this.halfTileW, this.halfTileH, this.tileN);
@@ -709,20 +710,15 @@ export class LobbyScene extends Phaser.Scene {
   private createPlayer(): void {
     const scr = this.toScreen(0, 0);
     this.player = animateField(this.add.image(scr.x, scr.y, 'hydrogen-core'))
-      .setDisplaySize(76, 76)
+      .setDisplaySize(PLAYER_FIELD.lobby * PLAYER_FIELD.spriteScale, PLAYER_FIELD.lobby * PLAYER_FIELD.spriteScale)
       .setBlendMode(Phaser.BlendModes.NORMAL);
-    this.playerLightPool = new LightPool(this, createLightPoolTexture(this), scr.x, scr.y + 34);
-    this.playerShadowOuter = this.add.ellipse(scr.x, scr.y + 38, 100, 30, 0x000000, 0.06)
-      .setBlendMode(Phaser.BlendModes.MULTIPLY)
-      .setDepth(-1);
-    this.playerShadowMid = this.add.ellipse(scr.x, scr.y + 36, 74, 24, 0x000000, 0.1)
-      .setBlendMode(Phaser.BlendModes.MULTIPLY)
-      .setDepth(-1);
-    this.playerShadowInner = this.add.ellipse(scr.x, scr.y + 34, 56, 18, 0x000000, 0.16)
-      .setBlendMode(Phaser.BlendModes.MULTIPLY)
-      .setDepth(-1);
+    this.playerShadow = createPlayerShadow(this, this.player, PLAYER_FIELD.lobby);
+    this.playerLightPool = new LightPool(this, createLightPoolTexture(this), scr.x, this.playerShadow.y,
+      { ...PLAYER_LIGHT_POOL, color: PLAYER_FIELD.cyan });
     this.physics.add.existing(this.player);
     this.playerBody = this.player.body as Phaser.Physics.Arcade.Body;
+    const foot = playerFootprint(true);
+    this.playerBody.setSize(foot.width, foot.height).setOffset(foot.x, foot.y);
     this.playerBody.setCollideWorldBounds(true).setDrag(1200, 1200).setMaxVelocity(400, 400);
     this.keys = {
       up: this.input.keyboard!.addKey('W'),
@@ -733,9 +729,7 @@ export class LobbyScene extends Phaser.Scene {
     this.interactKey = this.input.keyboard!.addKey('E');
 
     this.player.setDepth(depthFromXZ(scr.depth, 100));
-    this.playerShadowOuter.setDepth(depthFromXZ(scr.y, 80));
-    this.playerShadowMid.setDepth(depthFromXZ(scr.y, 80));
-    this.playerShadowInner.setDepth(depthFromXZ(scr.y, 80));
+    this.playerShadow.setDepth(depthFromXZ(scr.y, 80));
   }
 
   private updatePlayerAnimation(dt: number): void {
@@ -747,13 +741,12 @@ export class LobbyScene extends Phaser.Scene {
     // Shadow tracks player
     // player.x/y 已是屏幕空间，不能再次投影。
     const sDepth = depthFromXZ(this.player.y, 80);
-    this.playerShadowOuter.setPosition(this.player.x, this.player.y + 38).setDepth(sDepth);
-    this.playerShadowMid.setPosition(this.player.x, this.player.y + 36).setDepth(sDepth);
-    this.playerShadowInner.setPosition(this.player.x, this.player.y + 34).setDepth(sDepth);
+    const groundY = this.player.y + contactShadow(0, PLAYER_FIELD.lobby).outer.offsetY;
+    this.playerShadow.setPosition(this.player.x, groundY).setDepth(sDepth);
 
     // Depth sort
     this.player.setDepth(depthFromXZ(this.player.y, 100));
-    this.playerLightPool.setPosition(this.player.x, this.player.y + 34);
+    this.playerLightPool.setPosition(this.player.x, groundY);
 
     if (moving) {
       // 正圆主形不通过非等比 squash / stretch 变成椭圆（R01）。
@@ -775,13 +768,7 @@ export class LobbyScene extends Phaser.Scene {
     const intensity = settings.ambientEnabled ? profile.glowAlpha : 0;
     this.playerLightPool.setIntensityScale(intensity);
     for (const pool of this.stationLightPools) pool.setIntensityScale(intensity);
-    const shadow = contactShadow(0, 76, {
-      radius: 16, strength: 0.28,
-      contactAlpha: settings.shadowEnabled ? profile.shadowAlpha : 0
-    });
-    this.playerShadowOuter.setAlpha(shadow.outer.alpha).setDepth(80);
-    this.playerShadowMid.setAlpha(shadow.inner.alpha * 0.55).setDepth(80);
-    this.playerShadowInner.setAlpha(shadow.inner.alpha).setDepth(80);
+    this.playerShadow.setAlpha(settings.shadowEnabled && profile.shadowsEnabled ? profile.shadowAlpha : 0);
   }
 
   private interact(action: LobbyPoint['action']): void {

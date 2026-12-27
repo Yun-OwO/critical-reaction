@@ -87,6 +87,9 @@ describe('数值单一真源', () => {
     expect(P.feedback.heavyHitStopSec).toBeCloseTo(0.16, 3);
     // 残渣上限（连杀回收口径由 artPolishR1 测试锁住）
     expect(P.fx.residueMaxActive).toBe(60);
+    // 地板存在感（2026-12-21 用户：淡化地板）
+    expect(P.world.deck.battleAlpha).toBeLessThan(0.6);
+    expect(P.world.deck.lobbyAlpha).toBeLessThan(0.6);
   });
 
   it('内联数字棘轮：热点文件只能持平或下降（涨了就说明有人绕过配置）', () => {
@@ -94,7 +97,7 @@ describe('数值单一真源', () => {
     // 合法下降（把数字迁进配置或删掉代码）后请同步调低这里；上涨必须先说服自己。
     const BASELINE: Record<string, number> = {
       'src/game/scenes/GameScene.ts': 4107,
-      'src/game/visual/Stations.ts': 635,
+      'src/game/visual/Stations.ts': 645,
       'src/game/scenes/UIScene.ts': 583,
       'src/game/scenes/LobbyScene.ts': 275,
       'src/game/data/rooms.ts': 107

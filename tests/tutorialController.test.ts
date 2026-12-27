@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { TutorialController, resetTutorialResume } from '../src/game/tutorial/TutorialController';
+import { profileState } from '../src/game/state/ProfileState';
 
-type TutorialModule = typeof import('../src/game/tutorial/TutorialController');
-type Controller = TutorialModule['TutorialController'];
+type Controller = typeof TutorialController;
 type SceneArg = ConstructorParameters<Controller>[0];
 
 /** 私有方法在原型上，可直接替换以隔离 Phaser UI/事件/完成副作用。 */
@@ -22,18 +23,13 @@ function stubPrivateMethods(cls: Controller) {
   };
 }
 
-let TutorialController: Controller;
-let profileState: { tutorialDone: boolean };
-
-// 该钩子要 vi.resetModules() 后动态 import TutorialController/ProfileState（连带重型依赖图），
-// 全量并发下偶超 vitest 默认 10s 钩子超时（单跑 ~6s）。显式放宽到 30s，避免 flaky 掩盖真实回归。
-beforeEach(async () => {
-  // resumeStepIndex 是模块级状态；每个用例重置模块，从「首次进入」的真实起点开始。
-  vi.resetModules();
-  ({ TutorialController } = await import('../src/game/tutorial/TutorialController'));
-  ({ profileState } = await import('../src/game/state/ProfileState'));
+// resumeStepIndex 是模块级状态：逐用例显式复位，等价于「页面刷新后的首次进入」。
+// 这里不再用 vi.resetModules() + 动态 import——那会让每个用例重新求值 Phaser 依赖图
+// （单跑 12s、全量并发下顶爆钩子超时），是本项目反复出现的 flaky 根因。
+beforeEach(() => {
+  resetTutorialResume();
   profileState.tutorialDone = false;
-}, 30000);
+});
 
 afterEach(() => {
   vi.restoreAllMocks();

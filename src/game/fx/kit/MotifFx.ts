@@ -118,6 +118,37 @@ export class MotifFx {
     );
   }
 
+  /**
+   * Phaser 原生属性关键帧插值：按 Catmull-Rom 曲线连续经过给定值，适合
+   * 门芯、灯芯、仪器浮标等常驻世界物体。关键帧是变换/透明度，不生成额外位图帧。
+   */
+  public interpolate(
+    target: MotifTarget | MotifTarget[],
+    tracks: Readonly<Record<string, readonly number[]>>,
+    options: { durationMs?: number; delayMs?: number; ease?: string } = {},
+  ): MotifHandle {
+    const props: Record<string, number[]> = {};
+    for (const [key, values] of Object.entries(tracks)) {
+      if (values.length < 3 || values.some((value) => !Number.isFinite(value))) continue;
+      props[key] = [...values];
+    }
+    if (Object.keys(props).length === 0) return { stop: () => undefined };
+    const handle = this.track(this.scene.tweens.add({
+      targets: target,
+      props,
+      interpolation: 'catmull',
+      duration: options.durationMs ?? 1800,
+      delay: options.delayMs ?? 0,
+      repeat: -1,
+      ease: options.ease ?? 'Sine.easeInOut',
+    }));
+    for (const item of Array.isArray(target) ? target : [target]) {
+      const object = item as Partial<Phaser.GameObjects.GameObject>;
+      object.once?.('destroy', () => handle.stop());
+    }
+    return handle;
+  }
+
   /** 悬浮：沿 Y 轴小幅往复（商人图标、掉落物、指示标记）。 */
   public float(
     target: MotifTarget,

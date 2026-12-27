@@ -95,8 +95,6 @@
 </g>
 </defs>
 <g transform="translate(64 64) scale(0.32)">
-<ellipse cy="133" rx="103" ry="16" fill="#000" opacity=".88" filter="url(#b0)"/>
-<ellipse cy="127" rx="59" ry="5" fill="#34efff" opacity=".22" filter="url(#b0)"/>
 <g class="float" transform="translate(0 -8) rotate(0)">
 <use href="#art0" filter="url(#b0)" opacity=".95"/>
 <use href="#art0" filter="url(#n0)" opacity=".85"/>

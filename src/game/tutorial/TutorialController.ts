@@ -92,6 +92,17 @@ const STEPS: TutorialStep[] = [
 /** 跨场景/跨死亡的步骤进度（模块级：随页面刷新重置，随 profile 完成标记永久关闭）。 */
 let resumeStepIndex = 0;
 
+/**
+ * 供测试把续接进度复位（等价于页面刷新）。
+ *
+ * 原先测试靠 `vi.resetModules()` + 动态 import 拿干净状态，但那会让**每个用例**重新
+ * 求值一遍 Phaser 依赖图：单跑 12s，全量并发下顶爆钩子超时，长期以 flaky 的形式
+ * 掩盖真实回归。有了这个显式入口，测试只需静态 import 一次、逐用例复位状态。
+ */
+export function resetTutorialResume(): void {
+  resumeStepIndex = 0;
+}
+
 interface Unlisten {
   (): void;
 }
