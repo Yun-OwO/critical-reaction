@@ -1,5 +1,11 @@
 apply plugin: 'com.android.application'
 
+// CI/nightly 可通过环境变量覆盖签名密钥；本地不设时保持原 release.keystore 行为。
+def keystorePath = System.getenv('CR_KEYSTORE_PATH') ?: 'release.keystore'
+def keystorePassword = System.getenv('CR_KEYSTORE_PASSWORD') ?: 'criticalreaction2026'
+def keystoreAlias = System.getenv('CR_KEY_ALIAS') ?: 'criticalreaction'
+def keystoreKeyPassword = System.getenv('CR_KEY_PASSWORD') ?: 'criticalreaction2026'
+
 android {
     namespace = "com.criticalreaction.game"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -18,10 +24,10 @@ android {
     }
     signingConfigs {
         release {
-            storeFile file('release.keystore')
-            storePassword 'criticalreaction2026'
-            keyAlias 'criticalreaction'
-            keyPassword 'criticalreaction2026'
+            storeFile file(keystorePath)
+            storePassword keystorePassword
+            keyAlias keystoreAlias
+            keyPassword keystoreKeyPassword
         }
     }
     buildTypes {

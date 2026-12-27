@@ -3,7 +3,7 @@
  * 发布 APK 到 GitHub Release（gh CLI 未安装时用 REST API）
  *
  * 用法：
- *   node scripts/publish-release.mjs <tag> <apk路径> [说明]
+ *   node scripts/publish-release.mjs <tag> <apk路径> [说明...] [--prerelease]
  *
  * 例：
  *   node scripts/publish-release.mjs v0.2.3 android/app/build/outputs/apk/debug/app-debug.apk
@@ -23,7 +23,9 @@ import { resolve } from 'node:path';
 
 const REPO = 'Yun-OwO/critical-reaction';
 
-const [tag, apkPath, ...noteParts] = process.argv.slice(2);
+const args = process.argv.slice(2);
+const isPrerelease = args.includes('--prerelease');
+const [tag, apkPath, ...noteParts] = args.filter((a) => a !== '--prerelease');
 if (!tag || !apkPath) {
   console.error('用法: node scripts/publish-release.mjs <tag> <apk路径> [说明]');
   process.exit(2);
@@ -33,7 +35,7 @@ if (!existsSync(apkPath)) {
   process.exit(2);
 }
 
-const token = readFileSync(resolve(homedir(), '.ghtoken'), 'utf8').trim();
+const token = process.env.GITHUB_TOKEN || readFileSync(resolve(homedir(), '.ghtoken'), 'utf8').trim();
 const headers = {
   Authorization: `Bearer ${token}`,
   Accept: 'application/vnd.github+json',
@@ -66,7 +68,8 @@ async function main() {
         name: tag,
         body,
         draft: false,
-        prerelease: false
+        prerelease: isPrerelease,
+        make_latest: isPrerelease ? 'false' : 'true'
       })
     });
     if (!createRes.ok) {

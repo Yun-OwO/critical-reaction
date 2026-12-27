@@ -1,0 +1,103 @@
+name: Nightly Build
+
+# 每天北京时间 00:00（UTC 16:00）自动构建 debug + release APK，
+# 覆盖发布到滚动预发布标签 `nightly`（不作为 Latest 正式版）。
+# 也可在 Actions 页面手动 workflow_dispatch 触发。
+on:
+  schedule:
+    - cron: '0 16 * * *'
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+concurrency:
+  group: nightly-apk
+  cancel-in-progress: false
+
+env:
+  # CI 临时签名口令；仅用于 nightly 自签密钥，不复用正式发布密钥
+  CR_KEYSTORE_PASSWORD: nightly-ci-2026
+  CR_KEY_ALIAS: nightly
+  CR_KEY_PASSWORD: nightly-ci-2026
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: 安装 Android SDK / Build Tools 36
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools "build-tools;36.0.0" "platforms;android-36"'
+
+      - name: 安装 Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: 安装依赖
+        run: npm ci
+
+      - name: 门禁（类型检查 + 全量测试）
+        run: |
+          npm run typecheck
+          npm run typecheck:tests
+          npm run test
+
+      - name: 构建 Web 资产并同步到 Android 工程
+        run: |
+          npm run build
+          npx cap sync android
+
+      - name: 生成 CI 临时签名密钥（release.keystore 不入库）
+        run: |
+          keytool -genkeypair -v -keystore "$RUNNER_TEMP/nightly.keystore" \
+            -alias "$CR_KEY_ALIAS" -keyalg RSA -keysize 2048 -validity 3650 \
+            -storepass "$CR_KEYSTORE_PASSWORD" -keypass "$CR_KEY_PASSWORD" \
+            -dname 'CN=Critical Reaction Nightly, O=CI, C=CN' -noprompt
+          echo "CR_KEYSTORE_PATH=$RUNNER_TEMP/nightly.keystore" >> "$GITHUB_ENV"
+
+      - name: 打包 Debug 与 Release APK
+        run: |
+          # 国内镜像在 GitHub Runner 上不可达，CI 内切回官方 Gradle 发行源
+          perl -pi -e 's{mirrors\.tencent\.com/gradle}{services.gradle.org}' android/gradle/wrapper/gradle-wrapper.properties
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug assembleRelease --no-daemon --stacktrace
+
+      - name: 重命名并校验签名
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk critical-reaction-nightly-debug.apk
+          cp android/app/build/outputs/apk/release/app-release.apk critical-reaction-nightly-release.apk
+          SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          APKSIGNER="$(find "$SDK" -path '*/build-tools/36.0.0/apksigner' -type f | head -n 1)"
+          test -n "$APKSIGNER"
+          "$APKSIGNER" verify --verbose critical-reaction-nightly-debug.apk
+          "$APKSIGNER" verify --verbose critical-reaction-nightly-release.apk
+
+      - name: 上传 Actions 构建产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: critical-reaction-nightly-apk
+          path: critical-reaction-nightly-*.apk
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: 发布滚动预发布 nightly
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          NOTE="Nightly $(date -u +%Y-%m-%d) · $(git rev-parse --short HEAD) · v$(node -p "require('./package.json').version")"
+          node scripts/publish-release.mjs nightly critical-reaction-nightly-debug.apk "$NOTE" --prerelease
+          node scripts/publish-release.mjs nightly critical-reaction-nightly-release.apk "$NOTE" --prerelease
